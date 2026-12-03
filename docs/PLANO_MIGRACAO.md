@@ -9,7 +9,7 @@ Consulte [o andamento e os percentuais por fase](STATUS_IMPLEMENTACAO.md). Uma f
 5. Fase 4: demais módulos, filtro a filtro, gráfico a gráfico.
 6. Fase 5: empacotamento Windows, teste paralelo, plano de corte e reversão.
 
-Em 09/11/2026, o responsável determinou a retirada do aplicativo anterior. As cópias de recuperação locais foram preservadas em `D:\Projetos\ARQUIVO-DADOS-LEGADO-2026-11-09`. O Firebase Spark existente continua ativo para identidade e consulta online do GTB 2.0; excluir o projeto Firebase interromperia esse acesso. A validação de paridade e dos dados históricos ainda está pendente.
+Em 09/11/2026, o responsável determinou a retirada do aplicativo anterior. As cópias de recuperação locais foram preservadas em `D:\Projetos\ARQUIVO-DADOS-LEGADO-2026-11-09`; em 03/12/2026 a pasta foi movida, sem alteração de conteúdo, para `D:\Projetos\_ARQUIVO-SISTEMAS-ANTIGOS\ARQUIVO-DADOS-LEGADO-2026-11-09`, junto com o repositório legado `PROJETO TAVARES`. O Firebase Spark existente continua ativo para identidade e consulta online do GTB 2.0; excluir o projeto Firebase interromperia esse acesso. A validação de paridade e dos dados históricos ainda está pendente.
 
 ## Evidências exigidas antes da troca
 

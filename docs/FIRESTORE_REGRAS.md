@@ -2,7 +2,7 @@
 
 ## Onde ficam
 
-As regras de segurança do Firestore são publicadas a partir do repositório legado arquivado (`PROJETO TAVARES`), arquivo `firestore.rules`, referenciado pelo `firebase.json` desse repositório. O GTB 2.0 não mantém uma cópia própria para evitar duas versões divergentes. Qualquer mudança de regra exige autorização específica do responsável, conforme o `AGENTS.md` deste projeto, e continua no plano Spark.
+As regras de segurança do Firestore são publicadas a partir do repositório legado arquivado (`PROJETO TAVARES`, guardado em `D:\Projetos\_ARQUIVO-SISTEMAS-ANTIGOS\PROJETO TAVARES`), arquivo `firestore.rules`, referenciado pelo `firebase.json` desse repositório. O GTB 2.0 não mantém uma cópia própria para evitar duas versões divergentes. Qualquer mudança de regra exige autorização específica do responsável, conforme o `AGENTS.md` deste projeto, e continua no plano Spark.
 
 ## O que protege `sharedBases/gtb2-online`
 
