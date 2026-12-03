@@ -19,6 +19,12 @@ Depois de instalar, entre com sua conta local e abra **Administração → Sincr
 
 Arquivos originais, backups, contas locais, quarentena e divergências permanecem locais. Tabelas processadas, análises e histórico MVI são consultáveis online depois do primeiro envio. Nenhum dado real entra no Git ou nos arquivos públicos do GitHub Pages. Veja [sincronização](docs/SYNC_LOCAL.md) e [instalador](docs/EMPACOTAMENTO_WINDOWS.md).
 
+### Central de inteligência
+
+Em **Inteligência → Central de inteligência**, o sistema mostra alertas de aumento fora do padrão por batalhão, município e bairro, o quadro dia × hora, os pontos quentes comparados com o período anterior, possíveis séries de casos semelhantes, os marcadores lidos nos relatos, a projeção do ano com as metas do comando e a comparação entre policiamento e crime. **Relatórios e dados → Boletim semanal** gera o boletim da última semana fechada em PDF ou WhatsApp, e **Painel para TV** abre a tela cheia para a sala de situação. As metas são definidas pelo administrador no aplicativo local. Os cálculos não usam nomes, documentos nem o texto dos relatos e indicam onde olhar, sem substituir a análise humana.
+
+Em **Materiais apreendidos**, a lista de providências registra, no banco local, o que foi feito com os itens apreendidos cujo processo já foi encerrado no ESAJ. A planilha de controle não é alterada.
+
 ### Importação alternativa do CAD
 
 Na aplicação **local**, em Importações, use **Importar bases do CAD**. Marque Ocorrências, Drogas ou ambas e escolha as datas. O navegador oficial do CAD abre no computador e baixa cada XLS para a base correspondente, após selecionar o 10º BPM e todas as colunas. Para drogas, a consulta usa Unidade de Despacho 10º BPM e Titular. O perfil local do navegador preserva a sessão CAD válida entre aberturas; quando ela expira, informe novamente a senha e o token solicitado. A última conta fica preenchida, sem guardar senha no GTB. Os XLS ficam em `data/cad-downloads`, fora do Git. O Chrome ou Edge precisa estar instalado. A consulta online informa que a importação é feita no aplicativo local. A conferência oficial das bases permanece pendente.

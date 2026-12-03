@@ -7,11 +7,23 @@ from tempfile import TemporaryDirectory
 from gtb.comparisons import comparison_dataset
 from gtb.db.store import Store
 from gtb.ingestion.adapters.normalize import SOURCES
+from gtb.insights import insights_dataset
 from gtb.reports import report_dataset
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "frontend" / "public" / "demo-data.json"
 VERSION = "0.1.100"
+
+
+def demo_insights(store: Store) -> dict:
+    """Metas fictícias para a demonstração; datas fixas mantêm o arquivo estável."""
+    for indicator, change in (("cvp", -10.0), ("mvi-cad", -15.0), ("mandados", 20.0)):
+        store.save_goal(indicator, 2026, "", change, "demonstração")
+    data = insights_dataset(store)
+    data["updatedAt"] = "2026-10-23 09:00:00"
+    for goal in data["goals"]:
+        goal["updated_at"] = "2026-10-23 09:00:00"
+    return data
 
 
 def export() -> dict:
@@ -90,7 +102,8 @@ def export() -> dict:
         reports["sourceUpdatedAt"] = {source: "2026-10-23 09:00:00" for source in SOURCES}
         return {"version": VERSION, "years": years, "cities": cities, "views": views,
                 "records": records, "evidence": evidence, "details": details,
-                "batches": batches, "audit": audit, "reports": reports, "comparisons": comparison_dataset(store)}
+                "batches": batches, "audit": audit, "reports": reports, "comparisons": comparison_dataset(store),
+                "insights": demo_insights(store)}
 
 
 if __name__ == "__main__":

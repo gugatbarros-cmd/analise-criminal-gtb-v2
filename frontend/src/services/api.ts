@@ -3,6 +3,21 @@ import { demoFetch } from './static-demo'
 import { cloudFetch, isCloud } from './cloud'
 import { getSessionToken } from './auth'
 
+export async function getInsightsDataset(): Promise<import('./insights-model').InsightsDataset> {
+  return json(await apiFetch(`${baseUrl}/insights/dataset`))
+}
+export async function saveGoal(indicator: string, year: number, city: string, changePercent: number | null): Promise<{ items: import('./insights-model').Goal[] }> {
+  return json(await apiFetch(`${baseUrl}/insights/goals`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ indicator, year, city, change_percent: changePercent }) }))
+}
+export type SeizedFollowup = { status: string; note: string; updated_by: string; updated_at: string }
+export async function getSeizedFollowups(): Promise<{ items: Record<string, SeizedFollowup>; localOnly?: boolean }> {
+  return json(await apiFetch(`${baseUrl}/seized/followups`))
+}
+export async function saveSeizedFollowup(itemId: string, status: string, note: string): Promise<{ items: Record<string, SeizedFollowup> }> {
+  return json(await apiFetch(`${baseUrl}/seized/followups/${encodeURIComponent(itemId)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status, note }) }))
+}
 export async function getComparisonDataset(): Promise<import('./comparison-model').ComparisonDataset> {
   return json(await apiFetch(`${baseUrl}/comparisons/dataset`))
 }

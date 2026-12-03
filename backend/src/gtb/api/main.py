@@ -22,7 +22,7 @@ from gtb.ops.auto_update import AutoUpdater, latest_release_version
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.124"
+APP_VERSION = "0.1.125"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -355,6 +355,59 @@ def reports_dataset() -> dict:
 def comparisons_dataset() -> dict:
     from gtb.comparisons import comparison_dataset
     return comparison_dataset(store)
+
+
+@app.get('/insights/dataset')
+def insights_dataset_route() -> dict:
+    from gtb.insights import insights_dataset
+    return insights_dataset(store)
+
+
+class GoalRequest(BaseModel):
+    indicator: str
+    year: int
+    city: str = ""
+    change_percent: float | None = None
+
+
+def request_username(request: Request) -> str:
+    user = getattr(request.state, "user", None)
+    return user["username"] if user else "demonstração"
+
+
+@app.get('/insights/goals')
+def list_goals() -> dict:
+    return {"items": store.goals()}
+
+
+@app.post('/insights/goals', dependencies=ADMIN_ONLY)
+def save_goal(body: GoalRequest, request: Request) -> dict:
+    try:
+        store.save_goal(body.indicator, body.year, body.city, body.change_percent,
+                        request_username(request))
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    return {"items": store.goals()}
+
+
+class FollowupRequest(BaseModel):
+    status: str
+    note: str = ""
+
+
+@app.get('/seized/followups')
+def list_seized_followups() -> dict:
+    return {"items": store.seized_followups()}
+
+
+@app.post('/seized/followups/{item_id}', dependencies=WRITERS_ONLY)
+def save_seized_followup(item_id: str, body: FollowupRequest, request: Request) -> dict:
+    try:
+        store.save_seized_followup(unquote(item_id), body.status, body.note,
+                                   request_username(request))
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    return {"items": store.seized_followups()}
 
 
 @app.post("/auth/login")

@@ -9,7 +9,7 @@ export type SeizedReportInfo = { scopeLabel: string; author: string; version: st
 
 const PALETTE = ['#0a3d75', '#d5a83e', '#c1121f', '#3f7cc0', '#2a9d8f', '#7a5195', '#ef8a17', '#8c9bab']
 const AGE_COLORS = ['#2a9d8f', '#8ab17d', '#e9c46a', '#f4a261', '#c1121f']
-const CLOSED_STAGES = ['ARQUIVADO', 'JULGADO', 'DEVOLVIDO']
+export const CLOSED_STAGES = ['ARQUIVADO', 'JULGADO', 'DEVOLVIDO']
 const n = (value: number) => value.toLocaleString('pt-BR')
 const pct = (part: number, total: number) => total ? `${(100 * part / total).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%` : '0%'
 const h = escapeHtml

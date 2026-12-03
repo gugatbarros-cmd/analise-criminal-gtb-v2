@@ -9,6 +9,7 @@ from gtb.comparisons import comparison_dataset
 from gtb.db.store import Store
 from gtb.ingestion.adapters.mvi_fields import project_mvi_fields
 from gtb.ingestion.adapters.normalize import SOURCES
+from gtb.insights import insights_dataset
 from gtb.reports import report_dataset
 
 
@@ -96,4 +97,5 @@ def build_snapshot(store: Store, version: str) -> dict:
         return {'version': version, 'syncedAt': datetime.now(UTC).isoformat(),
             'years': years, 'cities': cities, 'views': views, 'records': records, 'details': details,
             'evidence': evidence, 'batches': batches, 'audit': {}, 'auditLocalOnly': True,
-            'reports': report_dataset(store), 'comparisons': comparison_dataset(store)}
+            'reports': report_dataset(store), 'comparisons': comparison_dataset(store),
+            'insights': insights_dataset(store)}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnalysisChart } from './AnalysisChart'
 import { useSeizedMaterials } from './useSeizedMaterials'
+import { SeizedFollowups } from './SeizedFollowups'
 import { logActivity } from '../services/api'
 import { printReport } from '../services/report-document'
 import {
@@ -27,7 +28,7 @@ function DepotCard({ title, total, seized, returned, featured, onSelect, active 
   </button>
 }
 
-export function SeizedMaterials({ demo, username, version }: { demo: boolean; username?: string; version: string }) {
+export function SeizedMaterials({ demo, username, version, canEdit = false }: { demo: boolean; username?: string; version: string; canEdit?: boolean }) {
   const query = useSeizedMaterials(demo)
   const items = useMemo(() => query.data || [], [query.data])
   const [filters, setFilters] = useState<SeizedFilters>(emptyFilters)
@@ -152,6 +153,8 @@ export function SeizedMaterials({ demo, username, version }: { demo: boolean; us
         <article><h3>Município do fato</h3><AnalysisChart title="Itens por município do fato" items={countBy(filtered, item => item.city, 8)} /></article>
         <article><h3>Andamento no ESAJ</h3><AnalysisChart title="Andamento no ESAJ" items={countBy(filtered, item => processStage(item.processStatus), 8)} /></article>
       </div>
+
+      <SeizedFollowups items={items} demo={demo} canEdit={canEdit} />
 
       <h3 className="seized-list-title">Relação de materiais <small>{n(filtered.length)} registro(s)</small></h3>
       {!filtered.length ? <p className="empty">Nenhum material neste recorte.</p> : <>

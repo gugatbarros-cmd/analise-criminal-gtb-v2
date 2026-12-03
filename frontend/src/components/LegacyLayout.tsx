@@ -32,14 +32,18 @@ const menuGroups: MenuGroup[] = [
     { label: 'Municípios do 10º BPM', target: 'municipios' },
   ] },
   { label: 'Inteligência', items: [
+    { label: 'Central de inteligência', target: 'inteligencia', icon: 'chart' },
     { label: 'Mapa criminal', target: 'mapa-criminal', icon: 'compass' },
     { label: 'Análise avançada', target: 'tabela-geral' },
     { label: 'Inteligência estatística', target: 'indicadores', icon: 'chart' },
     { label: 'Soluções IA', target: 'assistente-local' },
     { label: 'Stiven', target: 'assistente-local' },
+    { label: 'Metas e tendências', target: 'metas-indicadores', icon: 'chart' },
+    { label: 'Painel para TV', target: 'painel-tv', icon: 'chart' },
   ] },
   { label: 'Relatórios e dados', items: [
     { label: 'Relatórios e apresentações', target: 'relatorios', icon: 'report' },
+    { label: 'Boletim semanal', target: 'boletim-semanal', icon: 'report' },
     { label: 'Importações', target: 'importacoes' },
     { label: 'Tabela geral consolidada', target: 'tabela-geral' },
   ] },

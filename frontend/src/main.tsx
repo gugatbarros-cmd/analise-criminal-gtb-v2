@@ -2,7 +2,7 @@ import { IndicatorComparisons } from './components/IndicatorComparisons'
 import './comparisons.css'
 import './system-icons.css'
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { pageForTarget, pagesWithoutFilters } from './services/pages'
+import { intelligenceTargets, pageForTarget, pagesWithoutFilters } from './services/pages'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query'
 import { SourceTable } from './components/SourceTable'
@@ -36,6 +36,9 @@ import { MunicipalityOverview } from './components/MunicipalityOverview'
 import { ProfilePanel } from './components/ProfilePanel'
 import { PasswordChange } from './components/PasswordChange'
 import { LocalAssistant } from './components/LocalAssistant'
+import { DashboardAlerts } from './components/DashboardAlerts'
+import type { IntelligenceTab } from './components/IntelligenceCenter'
+import './intelligence.css'
 import { CadImport } from './components/CadImport'
 import { StorageStatus } from './components/StorageStatus'
 import { CriminalOverview } from './components/CriminalOverview'
@@ -70,6 +73,8 @@ const queryClient = new QueryClient()
 const MonthlyChart = lazy(() => import('./components/MonthlyChart').then(module => ({ default: module.MonthlyChart })))
 const SummaryReport = lazy(() => import('./components/SummaryReport').then(module => ({ default: module.SummaryReport })))
 const SpecializedReport = lazy(() => import('./components/SpecializedReport').then(module => ({ default: module.SpecializedReport })))
+const IntelligenceCenter = lazy(() => import('./components/IntelligenceCenter').then(module => ({ default: module.IntelligenceCenter })))
+const TvPanel = lazy(() => import('./components/IntelligenceCenter').then(module => ({ default: module.TvPanel })))
 const ReportCenter = lazy(() => import('./components/ReportCenter').then(module => ({ default: module.ReportCenter })))
 
 /** Mostra somente o conteúdo da tela escolhida no menu lateral. */
@@ -128,14 +133,22 @@ function App() {
   const [comparisonsReady, setComparisonsReady] = useState(false)
   const [activeSource, setActiveSource] = useState<'mvi_cad' | 'mvi_neac'>('mvi_cad')
   const [page, setPage] = useState(() => pageForTarget(window.location.hash.slice(1)))
+  const [intelligenceTab, setIntelligenceTab] = useState<IntelligenceTab>(
+    () => intelligenceTargets[window.location.hash.slice(1)] || 'alertas',
+  )
   const filtersVisible = !pagesWithoutFilters.has(page)
   useEffect(() => {
-    const follow = () => setPage(pageForTarget(window.location.hash.slice(1)))
+    const follow = () => {
+      const target = window.location.hash.slice(1)
+      setPage(pageForTarget(target))
+      if (intelligenceTargets[target]) setIntelligenceTab(intelligenceTargets[target])
+    }
     window.addEventListener('hashchange', follow)
     return () => window.removeEventListener('hashchange', follow)
   }, [])
   const navigateToIndicator = useCallback((target: string) => {
     setPage(pageForTarget(target))
+    if (intelligenceTargets[target]) setIntelligenceTab(intelligenceTargets[target])
     if (target === 'mvi-cad') setActiveSource('mvi_cad')
     if (target === 'mvi-neac') setActiveSource('mvi_neac')
     if (target === 'relatorios') setReportCenterOpen(true)
@@ -338,6 +351,13 @@ function App() {
             demo={!!demo}
             cloud={isCloud}
           />
+          {canRead && (
+            <DashboardAlerts
+              onOpen={() => {
+                window.location.hash = 'inteligencia'
+              }}
+            />
+          )}
           {isCloud && (
             <section className="notice" aria-label="Atualização online">
               <p>
@@ -660,7 +680,12 @@ function App() {
                 </section>
               }
             >
-              <SeizedMaterials demo={!!demo} username={auth.data?.username} version={health.data?.version || APP_VERSION} />
+              <SeizedMaterials
+                demo={!!demo}
+                username={auth.data?.username}
+                version={health.data?.version || APP_VERSION}
+                canEdit={canImport}
+              />
             </Suspense>
           </div>
         </Page>
@@ -840,6 +865,41 @@ function App() {
           <DeferredRegion id="tabela-geral">
             <ConsolidatedTable year={year ? Number(year) : undefined} municipality={municipality || undefined} />
           </DeferredRegion>
+        </Page>
+        <Page show={page === 'inteligencia'}>
+          <Suspense
+            fallback={
+              <section className="panel" role="status">
+                Preparando a central de inteligência…
+              </section>
+            }
+          >
+            <IntelligenceCenter
+              year={year ? Number(year) : undefined}
+              municipality={municipality || undefined}
+              canEditGoals={!isCloud && !demo && auth.data?.role === 'admin'}
+              tab={intelligenceTab}
+              onTab={setIntelligenceTab}
+              onOpenTv={() => {
+                window.location.hash = 'painel-tv'
+              }}
+            />
+          </Suspense>
+        </Page>
+        <Page show={page === 'painel-tv'}>
+          <Suspense
+            fallback={
+              <section className="panel" role="status">
+                Preparando o painel…
+              </section>
+            }
+          >
+            <TvPanel
+              onClose={() => {
+                window.location.hash = 'inteligencia'
+              }}
+            />
+          </Suspense>
         </Page>
         <Page show={page === 'assistente-local'}>
           <div id="assistente-local">

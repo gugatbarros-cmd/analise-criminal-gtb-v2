@@ -17,19 +17,21 @@ from gtb.db.store_common import (  # noqa: F401 - reexportados para compatibilid
     source_adapter_version,
 )
 from gtb.db.store_imports import StoreImportMixin
+from gtb.db.store_planning import StorePlanningMixin
 from gtb.db.store_records import StoreRecordsMixin
 from gtb.db.store_reviews import StoreReviewMixin
 from gtb.db.store_schema import StoreSchemaMixin
 
 
 class Store(StoreSchemaMixin, StoreReviewMixin, StoreImportMixin, StoreAnalysisMixin,
-            StoreRecordsMixin):
+            StoreRecordsMixin, StorePlanningMixin):
     def __init__(self, path: Path):
         self.path = path
         self.lock = threading.RLock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
             self._schema(db)
+            self._planning_schema(db)
         self._upgrade_occurrences()
         self._upgrade_cad()
         upgrade_neac(self)

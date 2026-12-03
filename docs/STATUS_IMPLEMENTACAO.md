@@ -1,6 +1,26 @@
 # Andamento da implantação — 03/12/2026
 
-> **Resumo atual (0.1.124).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.125).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## Central de inteligência, metas, boletim semanal e painel para TV — 0.1.125
+
+Nova tela **Central de inteligência** (menu Inteligência), também aberta pelos itens **Metas e tendências**, **Boletim semanal** e **Painel para TV**. Os cálculos usam um novo conjunto de fatos (`/insights/dataset`) com data, hora informada, município, bairro, rua sem número, coordenadas, classificação e marcadores derivados do relato. Nomes, documentos, números de ocorrência e o texto dos relatos não entram nesse conjunto. A hora nunca é deduzida de uma data sem horário. Tudo funciona igual no aplicativo local, na consulta online (a cópia sincronizada passa a incluir os fatos) e na demonstração sintética.
+
+- **Alertas.** Cada indicador criminal é comparado, no batalhão, em cada município e em cada bairro, com as 12 janelas anteriores de mesmo tamanho (7, 14 ou 28 dias). O alerta exige pelo menos 3 registros, 1,5 vez a média e 2 desvios acima dela (3 desvios = alta); o desvio nunca é menor que o esperado para contagens pequenas. Os três alertas mais fortes aparecem também no Dashboard criminal.
+- **Dia × hora.** Quadro de 7 dias × 24 horas por indicador e período, com as faixas de 4 horas mais críticas para orientar a escala. Registros sem hora ficam fora do quadro e são informados.
+- **Pontos quentes.** Bairros, ruas ou áreas de ~550 m com mais registros no período, comparados com o período anterior de mesmo tamanho, com os locais que mais aqueceram e esfriaram.
+- **Possíveis séries.** Reúne 3 ou mais casos do mesmo indicador no mesmo bairro ou área, com horários próximos (até 4 horas) e intervalo curto entre eles, e mostra os marcadores em comum. É um indício para análise, não uma conclusão.
+- **Leitura dos relatos.** Marcadores explícitos procurados no relato e no meio empregado: arma de fogo, arma branca, motocicleta, automóvel, residência, via pública, comércio, celular, dois ou mais autores e embriaguez.
+- **Tendência e metas.** Projeção do ano pelo ritmo atual corrigido pela sazonalidade do ano anterior, com faixa provável de 95% e tabela mensal. O administrador define, no aplicativo local, metas em percentual sobre o ano anterior (negativas para reduzir crimes, positivas para aumentar ações) por indicador e município; o status compara a projeção com a meta (no rumo, atenção ou fora da meta). As metas ficam no banco local e são exibidas na consulta online.
+- **Policiamento × crime.** Compara a parcela de crimes (CVP, tentativas e MVI CAD) com a parcela de atendimentos das guarnições da escala, por município ou faixa de 4 horas. Atendimento depende do acionamento e não mede patrulhamento preventivo.
+- **Boletim semanal.** A última semana fechada (segunda a domingo) fica pronta a cada segunda-feira, com indicadores da semana, semana anterior e média de 4 semanas, municípios e bairros com mais crimes, faixa de maior incidência e alertas. Sai em PDF ou em mensagem para WhatsApp com emojis, sem dados pessoais; a geração entra na auditoria de relatórios do aplicativo local.
+- **Painel para TV.** Tela cheia para a sala de situação, alternando a cada 15 segundos os acumulados do ano, os alertas e os municípios e horários mais críticos dos últimos 30 dias; atualiza a cada 5 minutos e fecha com Esc.
+
+**Assistente.** O Stiven passou a interpretar perguntas em português por indicador, município, mês, ano, semana, "últimos N dias", comparação com o período anterior ou o ano passado, e perguntas de onde, quando, alertas, séries e projeção, sempre calculando no próprio computador.
+
+**Materiais apreendidos.** Nova lista de providências para os itens ainda apreendidos cujo processo consta como arquivado, julgado ou devolvido no ESAJ: pendente, ofício enviado, restituído, destinado ou não se aplica, com observação. A situação fica somente no banco local do GTB (`seized_followups`), não vai para a consulta online e a planilha de controle continua sem qualquer alteração.
+
+Testes com dados sintéticos cobrem a ausência de dados pessoais no novo conjunto, a hora não imputada, os marcadores, a validação de metas e providências, os alertas (inclusive cidades fora do batalhão e registros inelegíveis), o quadro dia × hora, os pontos quentes, as séries, a projeção, as metas, o policiamento × crime, o boletim e o assistente. As telas foram conferidas no navegador com a demonstração sintética. A conferência com bases operacionais depende do uso no aplicativo local. Implementação funcional: **100% concluída**; validação operacional: **90% concluída, 10% restante**.
 
 ## Caminhos do arquivo de sistemas antigos na documentação — 0.1.124
 
