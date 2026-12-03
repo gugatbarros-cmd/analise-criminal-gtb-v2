@@ -1,6 +1,12 @@
 # Andamento da implantação — 03/12/2026
 
-> **Resumo atual (0.1.126).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.127).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## Atualizador que não trava — 0.1.127
+
+No computador do administrador, um atualizador iniciado às 09:18 de 03/12/2026 ficou mais de duas horas com o download em 0 bytes. Ele segurava o bloqueio de "uma atualização por vez", e por isso todas as tentativas seguintes, inclusive a abertura pelo atalho, eram ignoradas sem aviso. O limite de 60 segundos sem dados dependia do cancelamento do .NET Framework, que pode ser ignorado em etapas como resolução de nome, proxy e TLS.
+
+Agora cada etapa do download (conexão, início do arquivo e cada bloco de dados) tem o tempo máximo imposto pelo próprio atualizador: se não houver resposta, a conexão é abandonada e uma nova é aberta, retomando a parte já baixada. O atualizador também tem um prazo total de 45 minutos. Além disso, o GTB encerra qualquer atualizador ou download antecipado que passe de 60 minutos, liberando o bloqueio para uma nova tentativa. Testes cobrem servidor que aceita a conexão e nunca responde e o encerramento do atualizador preso. Implementação funcional: **100% concluída**; validação operacional: **90% concluída, 10% restante**.
 
 ## Atualização mais rápida — 0.1.126
 

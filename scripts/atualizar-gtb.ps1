@@ -4,9 +4,10 @@
   [string]$ReleaseApi = 'https://api.github.com/repos/gugatbarros-cmd/analise-criminal-gtb-v2/releases/latest',
   [string]$DownloadBase = 'https://github.com/gugatbarros-cmd/analise-criminal-gtb-v2/releases/download',
   [string]$UpdatesDirectory = '',
-  [int]$StallSeconds = 60, [int]$DownloadAttempts = 5, [int]$RetryDelaySeconds = 10)
+  [int]$StallSeconds = 60, [int]$DownloadAttempts = 5, [int]$RetryDelaySeconds = 10, [int]$MaxMinutes = 45)
 
 $ErrorActionPreference = 'Stop'
+$deadline = [DateTime]::UtcNow.AddMinutes($MaxMinutes)
 $versionFile = Join-Path $PSScriptRoot 'version.txt'
 $logFile = Join-Path $env:LOCALAPPDATA 'GTB2\logs\updates.log'
 if (-not $UpdatesDirectory) { $UpdatesDirectory = Join-Path $env:LOCALAPPDATA 'GTB2\updates' }
@@ -87,19 +88,34 @@ function Get-Sha256([string]$Path) {
   finally { $sha.Dispose(); $stream.Dispose() }
 }
 
-# Baixa para "$Temporary", retomando de onde parou (cabeçalho Range) quando a conexão cai.
-# Só desiste quando nenhum dado chega por $StallSeconds em $DownloadAttempts tentativas seguidas.
-function Receive-Installer([string]$Url, [string]$Temporary, [long]$ExpectedSize, [string]$Version) {
-  Add-Type -AssemblyName System.Net.Http
+# Espera uma tarefa de rede por no máximo $StallSeconds. No .NET Framework, DNS, proxy e TLS
+# podem ignorar o cancelamento; por isso o tempo é imposto aqui e a conexão é abandonada.
+function Wait-NetworkTask($Task, [string]$Stage) {
+  if (-not $Task.Wait([TimeSpan]::FromSeconds($StallSeconds))) {
+    throw "Sem resposta do servidor ($Stage) em $StallSeconds segundos."
+  }
+  return $Task.Result
+}
+
+function New-DownloadClient {
   $handler = [System.Net.Http.HttpClientHandler]::new()
   $handler.AllowAutoRedirect = $true
   $client = [System.Net.Http.HttpClient]::new($handler)
   $client.Timeout = [System.Threading.Timeout]::InfiniteTimeSpan
   $client.DefaultRequestHeaders.UserAgent.ParseAdd('GTB2-Updater')
+  return $client
+}
+
+# Baixa para "$Temporary", retomando de onde parou (cabeçalho Range) quando a conexão cai.
+# Só desiste quando nenhum dado chega por $StallSeconds em $DownloadAttempts tentativas seguidas.
+function Receive-Installer([string]$Url, [string]$Temporary, [long]$ExpectedSize, [string]$Version) {
+  Add-Type -AssemblyName System.Net.Http
+  $client = New-DownloadClient
   $failures = 0
   $lastPercent = -5
   try {
     while ($true) {
+      if ([DateTime]::UtcNow -gt $deadline) { throw "A atualização excedeu $MaxMinutes minutos e foi interrompida." }
       $received = [long]0
       if (Test-Path -LiteralPath $Temporary -PathType Leaf) { $received = (Get-Item -LiteralPath $Temporary).Length }
       if ($received -gt $ExpectedSize) {
@@ -116,8 +132,9 @@ function Receive-Installer([string]$Url, [string]$Temporary, [long]$ExpectedSize
       $progressed = $false
       try {
         $watchdog.CancelAfter([TimeSpan]::FromSeconds($StallSeconds))
-        $response = $client.SendAsync($request, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead,
-          $watchdog.Token).GetAwaiter().GetResult()
+        $response = Wait-NetworkTask ($client.SendAsync($request, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead,
+          $watchdog.Token)) 'conexão'
+
         $response.EnsureSuccessStatusCode() | Out-Null
         if ($received -gt 0 -and [int]$response.StatusCode -ne 206) {
           # O servidor ignorou a retomada: recomeça do início.
@@ -127,12 +144,15 @@ function Receive-Installer([string]$Url, [string]$Temporary, [long]$ExpectedSize
           $mode = if ($received -gt 0) { [System.IO.FileMode]::Append } else { [System.IO.FileMode]::Create }
         }
         if ($received -gt 0) { Write-UpdateLog "Retomando o download da versão $Version a partir de $received bytes." }
-        $inputStream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+        $inputStream = Wait-NetworkTask ($response.Content.ReadAsStreamAsync()) 'início do arquivo'
+
         $outputStream = [System.IO.File]::Open($Temporary, $mode, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
         $buffer = New-Object byte[] (256 * 1024)
         while ($true) {
           $watchdog.CancelAfter([TimeSpan]::FromSeconds($StallSeconds))
-          $count = $inputStream.ReadAsync($buffer, 0, $buffer.Length, $watchdog.Token).GetAwaiter().GetResult()
+          if ([DateTime]::UtcNow -gt $deadline) { throw "A atualização excedeu $MaxMinutes minutos e foi interrompida." }
+          $count = Wait-NetworkTask ($inputStream.ReadAsync($buffer, 0, $buffer.Length, $watchdog.Token)) 'dados'
+
           if ($count -le 0) { break }
           $outputStream.Write($buffer, 0, $count)
           $received += $count
@@ -145,8 +165,13 @@ function Receive-Installer([string]$Url, [string]$Temporary, [long]$ExpectedSize
           }
         }
       } catch {
-        if ($_.Exception.Message -like '*excedeu o tamanho*') { throw }
-        Write-UpdateLog "Download da versão $Version interrompido em $received bytes: $($_.Exception.Message)"
+        $reason = $_.Exception.GetBaseException().Message
+        if ($reason -like '*excedeu o tamanho*' -or $reason -like '*excedeu * minutos*') { throw $reason }
+        Write-UpdateLog "Download da versão $Version interrompido em $received bytes: $reason"
+        # Conexão possivelmente presa em DNS/TLS: abandona o cliente e usa outro na próxima tentativa.
+        $watchdog.Cancel()
+        $client.Dispose()
+        $client = New-DownloadClient
       } finally {
         if ($outputStream) { $outputStream.Dispose() }
         if ($inputStream) { $inputStream.Dispose() }

@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from datetime import date
 from pathlib import Path
 from urllib.parse import unquote
@@ -22,7 +23,7 @@ from gtb.ops.auto_update import AutoUpdater, latest_release_version
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.126"
+APP_VERSION = "0.1.127"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -32,6 +33,10 @@ cad_import = CadImportManager(store, DATA_DIR, lambda: (cloud_sync.start(), clou
 update_lock = threading.Lock()
 update_process: subprocess.Popen | None = None
 prefetch_process: subprocess.Popen | None = None
+update_started_at = 0.0
+prefetch_started_at = 0.0
+# Um atualizador preso (rede que não responde) não pode segurar o bloqueio para sempre.
+UPDATER_MAX_SECONDS = 60 * 60
 active_data_operations = 0
 update_status_file = DATA_DIR / "update-status.json"
 prefetch_status_file = DATA_DIR / "update-prefetch.json"
@@ -184,7 +189,7 @@ async def authorize(request: Request, call_next):
         if data_operation:
             auto_updater.touch()
             with update_lock:
-                if update_process is not None and update_process.poll() is None:
+                if end_if_stuck(update_process, update_started_at):
                     return JSONResponse({"detail": "Aguarde a atualização do sistema terminar."}, status_code=409)
                 active_data_operations += 1
         try:
@@ -265,13 +270,27 @@ def cad_busy() -> bool:
 def system_busy() -> bool:
     """Importação, sessão CAD em execução ou atualização já em andamento."""
     with update_lock:
-        running = update_process is not None and update_process.poll() is None
+        running = end_if_stuck(update_process, update_started_at)
     return running or bool(active_data_operations) or cad_busy()
+
+
+def end_if_stuck(process: subprocess.Popen | None, started_at: float) -> bool:
+    """Encerra um atualizador além do prazo máximo; retorna True se ainda está rodando."""
+    if process is None or process.poll() is not None:
+        return False
+    if time.monotonic() - started_at < UPDATER_MAX_SECONDS:
+        return True
+    process.kill()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+    return False
 
 
 def updater_running() -> bool:
     with update_lock:
-        return update_process is not None and update_process.poll() is None
+        return end_if_stuck(update_process, update_started_at)
 
 
 def windows_powershell() -> Path:
@@ -279,7 +298,7 @@ def windows_powershell() -> Path:
 
 
 def prefetch_running() -> bool:
-    return prefetch_process is not None and prefetch_process.poll() is None
+    return end_if_stuck(prefetch_process, prefetch_started_at)
 
 
 def stop_prefetch() -> None:
@@ -296,14 +315,15 @@ def stop_prefetch() -> None:
 
 def launch_prefetch() -> None:
     """Baixa e confere o instalador da versão nova em segundo plano, sem instalar."""
-    global prefetch_process
+    global prefetch_process, prefetch_started_at
     script = installed_updater_path()
     if script is None or not script.is_file():
         return
     with update_lock:
-        if prefetch_running() or (update_process is not None and update_process.poll() is None):
+        if prefetch_running() or end_if_stuck(update_process, update_started_at):
             return
         prefetch_status_file.unlink(missing_ok=True)
+        prefetch_started_at = time.monotonic()
         try:
             prefetch_process = subprocess.Popen(
                 [str(windows_powershell()), "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
@@ -333,18 +353,19 @@ def prefetch_status() -> dict:
 
 def launch_updater() -> bool:
     """Inicia o atualizador que instala e reinicia. Retorna False se já estava em andamento."""
-    global update_process
+    global update_process, update_started_at
     script = installed_updater_path()
     if script is None:
         raise UpdateBlocked(409, "A instalação automática está disponível apenas no aplicativo Windows instalado.")
     if not script.is_file():
         raise UpdateBlocked(503, "O atualizador não foi encontrado nesta instalação.")
     with update_lock:
-        if update_process is not None and update_process.poll() is None:
+        if end_if_stuck(update_process, update_started_at):
             return False
         if cad_busy() or active_data_operations:
             raise UpdateBlocked(409, "Conclua a importação e encerre a sessão do CAD antes de atualizar.")
         stop_prefetch()
+        update_started_at = time.monotonic()
         update_status_file.write_text(json.dumps({"phase": "checking", "message": "Verificando nova versão…"}), encoding="utf-8")
         powershell = windows_powershell()
         try:

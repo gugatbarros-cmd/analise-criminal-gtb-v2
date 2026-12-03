@@ -216,3 +216,25 @@ def test_prefetch_status_reads_progress_and_ready(tmp_path, monkeypatch):
     assert main.prefetch_status() == {"phase": "ready", "progress": 100}
     status_file.write_text(json.dumps({"phase": "failed", "progress": 300}), encoding="utf-8")
     assert main.prefetch_status() == {"phase": "failed", "progress": None}
+
+
+def test_stuck_updater_is_killed_after_maximum_time(monkeypatch):
+    class Process:
+        def __init__(self):
+            self.alive, self.killed = True, False
+
+        def poll(self):
+            return None if self.alive else 1
+
+        def kill(self):
+            self.alive, self.killed = False, True
+
+        def wait(self, timeout=None):
+            return 1
+
+    process = Process()
+    monkeypatch.setattr(main.time, "monotonic", lambda: 10_000.0)
+    assert main.end_if_stuck(process, 10_000.0 - 60) is True and not process.killed
+    assert main.end_if_stuck(process, 10_000.0 - main.UPDATER_MAX_SECONDS - 1) is False
+    assert process.killed
+    assert main.end_if_stuck(None, 0) is False

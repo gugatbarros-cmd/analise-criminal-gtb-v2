@@ -21,7 +21,8 @@ NAME = f"GTB2-Instalador-{VERSION}.exe"
 PAYLOAD = bytes(range(256)) * 4096  # 1 MiB sintético
 
 
-def serve(drop_first: bool, honor_range: bool = True, hang_first: bool = False, manifest: dict | None | str = "valid"):
+def serve(drop_first: bool, honor_range: bool = True, hang_first: bool = False, manifest: dict | None | str = "valid",
+          silent_first: bool = False):
     state = {"requests": [], "dropped": False, "api": 0}
 
     class Handler(BaseHTTPRequestHandler):
@@ -56,6 +57,10 @@ def serve(drop_first: bool, honor_range: bool = True, hang_first: bool = False, 
                 return
             requested = self.headers.get("Range")
             state["requests"].append(requested)
+            if silent_first and len(state["requests"]) == 1:
+                # Aceita a conexão e nunca responde: o download fica em 0 bytes.
+                threading.Event().wait(40)
+                return
             start = 0
             if requested and honor_range:
                 start = int(requested.removeprefix("bytes=").split("-")[0])
@@ -128,6 +133,17 @@ def test_stalled_download_is_abandoned_and_resumed(tmp_path):
     assert status["phase"] == "ready", result.stdout + result.stderr
     assert (updates / NAME).read_bytes() == PAYLOAD
     assert state["requests"][1] == f"bytes={len(PAYLOAD) // 3}-"
+
+
+def test_download_without_any_response_is_abandoned_and_retried(tmp_path):
+    server, state = serve(drop_first=False, silent_first=True)
+    try:
+        result, status, updates = run_updater(tmp_path, server)
+    finally:
+        server.shutdown()
+    assert status["phase"] == "ready", result.stdout + result.stderr
+    assert (updates / NAME).read_bytes() == PAYLOAD
+    assert len(state["requests"]) == 2
 
 
 def test_server_without_resume_restarts_download_and_still_verifies(tmp_path):
