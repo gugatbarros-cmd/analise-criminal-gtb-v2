@@ -3,9 +3,14 @@
 O verificador consulta a release estável mais recente no GitHub pelo manifesto
 anexado a ela (endereço de download, sem o limite de 60 consultas por hora da API;
 a API fica como alternativa para releases sem manifesto). Quando existe
-versão nova com instalador publicado, aguarda o sistema ficar ocioso (sem
-interação na interface, importação ou sessão CAD) e então aciona o mesmo
-atualizador usado pelo botão "Atualizar agora", que instala e reinicia.
+versão nova com instalador publicado, já baixa o instalador em segundo plano,
+aguarda o sistema ficar ocioso (sem interação na interface, importação ou sessão
+CAD) e então aciona o mesmo atualizador usado pelo botão "Atualizar agora", que
+instala e reinicia. Com o download antecipado, a instalação leva cerca de um minuto.
+
+Se a versão nova ficar pendente além do prazo máximo (uso contínuo do sistema),
+basta uma pausa curta para instalar; qualquer usuário também pode pedir a
+instalação imediata.
 """
 
 import json
@@ -19,11 +24,14 @@ from urllib.request import Request, urlopen
 RELEASES_URL = "https://api.github.com/repos/gugatbarros-cmd/analise-criminal-gtb-v2/releases/latest"
 MANIFEST_URL = ("https://github.com/gugatbarros-cmd/analise-criminal-gtb-v2/releases/latest/download/"
                 "gtb2-atualizacao.json")
-CHECK_INTERVAL_SECONDS = 15 * 60
-FIRST_CHECK_SECONDS = 2 * 60
-IDLE_SECONDS = 10 * 60
-IDLE_POLL_SECONDS = 30
-RETRY_AFTER_FAILURE_SECONDS = 30 * 60
+CHECK_INTERVAL_SECONDS = 5 * 60
+FIRST_CHECK_SECONDS = 60
+IDLE_SECONDS = 3 * 60
+IDLE_POLL_SECONDS = 15
+RETRY_AFTER_FAILURE_SECONDS = 10 * 60
+# Pendente há mais que o prazo: uma pausa curta já basta para instalar.
+DEADLINE_SECONDS = 2 * 60 * 60
+DEADLINE_IDLE_SECONDS = 60
 
 
 def parse_version(value: str) -> tuple[int, int, int] | None:
@@ -76,6 +84,7 @@ class AutoUpdater:
     def __init__(self, current_version: str, *, fetch_latest: Callable[[], str | None],
                  is_busy: Callable[[], bool], launch: Callable[[], None],
                  still_installing: Callable[[], bool] = lambda: True,
+                 prefetch: Callable[[], None] | None = None,
                  clock: Callable[[], float] = time.monotonic,
                  idle_seconds: float = IDLE_SECONDS):
         self.current = parse_version(current_version)
@@ -83,11 +92,15 @@ class AutoUpdater:
         self.is_busy = is_busy
         self.launch = launch
         self.still_installing = still_installing
+        self.prefetch = prefetch
         self.clock = clock
         self.idle_seconds = idle_seconds
         self.lock = threading.Lock()
         self.last_activity = clock()
         self.pending: str | None = None
+        self.pending_since: float | None = None
+        self.prefetched_version: str | None = None
+        self.install_requested = False
         self.next_check = clock() + FIRST_CHECK_SECONDS
         self.started = False
         self.last_error = ""
@@ -101,12 +114,29 @@ class AutoUpdater:
         with self.lock:
             return self.clock() - self.last_activity
 
+    def overdue(self) -> bool:
+        return (self.pending is not None and self.pending_since is not None
+                and self.clock() - self.pending_since >= DEADLINE_SECONDS)
+
+    def required_idle(self) -> float:
+        return min(self.idle_seconds, DEADLINE_IDLE_SECONDS) if self.overdue() else self.idle_seconds
+
+    def request_install(self) -> bool:
+        """Instalação pedida por um usuário: dispensa a espera sem uso na próxima etapa."""
+        with self.lock:
+            if self.pending is None or self.started:
+                return False
+            self.install_requested = True
+            return True
+
     def status(self) -> dict:
-        remaining = max(0, round(self.idle_seconds - self.idle_for()))
+        required = self.required_idle()
+        remaining = max(0, round(required - self.idle_for()))
         return {"enabled": True, "pending_version": self.pending,
-                "idle_minutes_required": round(self.idle_seconds / 60),
+                "idle_minutes_required": max(1, round(required / 60)),
                 "seconds_until_install": remaining if self.pending else None,
-                "installing": self.started}
+                "installing": self.started, "overdue": self.overdue(),
+                "install_requested": self.install_requested}
 
     def tick(self) -> str:
         """Executa uma etapa e informa o que aconteceu (útil para testes e registro)."""
@@ -117,6 +147,7 @@ class AutoUpdater:
             # O atualizador terminou sem reiniciar este processo: houve falha; tenta depois.
             self.started = False
             self.pending = None
+            self.install_requested = False
             self.next_check = now + RETRY_AFTER_FAILURE_SECONDS
             return "install-failed"
         if self.pending is None or now >= self.next_check:
@@ -128,10 +159,23 @@ class AutoUpdater:
                 self.last_error = str(error)
                 return "check-failed"
             parsed = parse_version(latest) if latest else None
-            self.pending = latest if parsed and self.current and parsed > self.current else None
+            pending = latest if parsed and self.current and parsed > self.current else None
+            if pending != self.pending:
+                self.pending_since = now if pending else None
+            self.pending = pending
         if self.pending is None:
+            self.install_requested = False
             return "current"
-        if self.idle_for() < self.idle_seconds or self.is_busy():
+        if self.prefetch and self.prefetched_version != self.pending:
+            # Baixa já, com o sistema em uso: na hora de instalar só falta instalar.
+            self.prefetched_version = self.pending
+            try:
+                self.prefetch()
+            except (OSError, RuntimeError) as error:
+                self.last_error = str(error)
+        if self.is_busy():
+            return "waiting-idle"
+        if not self.install_requested and self.idle_for() < self.required_idle():
             return "waiting-idle"
         try:
             self.launch()
@@ -139,8 +183,10 @@ class AutoUpdater:
             self.last_error = str(error)
             self.next_check = now + RETRY_AFTER_FAILURE_SECONDS
             self.pending = None
+            self.install_requested = False
             return "launch-failed"
         self.started = True
+        self.install_requested = False
         return "installing"
 
     def run_forever(self, stop: threading.Event) -> None:

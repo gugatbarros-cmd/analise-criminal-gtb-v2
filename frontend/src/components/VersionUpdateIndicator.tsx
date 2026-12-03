@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { isCloud } from '../services/cloud'
 import { getMe, getSessionToken } from '../services/auth'
 import {
-  APP_VERSION, IDLE_RELOAD_MINUTES, autoUpdateStatus, getPublishedVersion, installedVersion, isNewerVersion,
-  localUpdateRequest, millisecondsSinceInteraction, startInteractionTracking, type AutoUpdateStatus,
+  APP_VERSION, IDLE_RELOAD_MINUTES, autoUpdateHint, autoUpdateStatus, getPublishedVersion, installedVersion, isNewerVersion,
+  localUpdateRequest, millisecondsSinceInteraction, requestAutoInstall, startInteractionTracking, type AutoUpdateStatus,
 } from '../services/version-update'
 
 type UpdateState = 'checking' | 'current' | 'available' | 'ahead' | 'unavailable' | 'updating'
@@ -13,12 +13,6 @@ function reloadWithVersion(version: string) {
   const url = new URL(window.location.href)
   url.searchParams.set('appVersion', version)
   window.location.replace(url.href)
-}
-
-function minutesText(seconds: number | null | undefined) {
-  if (!seconds) return 'em instantes'
-  const minutes = Math.ceil(seconds / 60)
-  return minutes <= 1 ? 'em cerca de 1 minuto sem uso' : `após ${minutes} minutos sem uso`
 }
 
 export function VersionUpdateIndicator() {
@@ -143,17 +137,22 @@ export function VersionUpdateIndicator() {
     }, 1500)
   }
 
+  const requestInstall = async () => {
+    try { setMessage(await requestAutoInstall()); setAutomatic(current => current ? { ...current, install_requested: true } : current) }
+    catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível pedir a instalação.') }
+  }
   const pendingVersion = automatic?.pending_version || published
   const autoInstalling = restarting || !!automatic?.installing
   const shownState: UpdateState = autoInstalling ? 'updating' : state
   const availableHint = isCloud
     ? `A página será atualizada sozinha após ${IDLE_RELOAD_MINUTES} minutos sem uso.`
     : automatic?.enabled && automatic.pending_version
-      ? `Instalação e reinício automáticos ${minutesText(automatic.seconds_until_install)}.`
+      ? autoUpdateHint(automatic)
       : automatic?.enabled
         ? 'O sistema confere a publicação e instala sozinho quando ficar sem uso.'
         : canInstall ? 'Use “Atualizar agora” para instalar.' : 'Peça ao administrador para instalar a atualização.'
-  return <aside className={`version-update-indicator version-update-${shownState}`} aria-live="polite" aria-label="Estado da versão do sistema">
+  const autoPending = !isCloud && !!automatic?.enabled && !!automatic.pending_version && !automatic.install_requested
+  return <aside className={`version-update-indicator version-update-${shownState}${automatic?.overdue && shownState === 'available' ? ' version-update-overdue' : ''}`} aria-live="polite" aria-label="Estado da versão do sistema">
     <span className="version-update-dot" aria-hidden="true" />
     <div><strong>{shownState === 'available' ? `Nova versão ${pendingVersion} disponível`
       : shownState === 'updating' ? `Atualizando para ${pendingVersion}…`
@@ -169,6 +168,7 @@ export function VersionUpdateIndicator() {
       {state === 'unavailable' && <small>Versão em uso: {APP_VERSION}</small>}
     </div>
     {shownState === 'available' && isCloud && <button type="button" onClick={() => reloadWithVersion(published)}>Atualizar agora</button>}
-    {shownState === 'available' && !isCloud && canInstall && <button type="button" onClick={() => { void installLocal() }}>Atualizar agora</button>}
+    {shownState === 'available' && autoPending && <button type="button" onClick={() => { void requestInstall() }}>Instalar agora</button>}
+    {shownState === 'available' && !isCloud && canInstall && !automatic?.enabled && <button type="button" onClick={() => { void installLocal() }}>Atualizar agora</button>}
   </aside>
 }

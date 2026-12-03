@@ -1,6 +1,14 @@
 # Andamento da implantação — 03/12/2026
 
-> **Resumo atual (0.1.125).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.126).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## Atualização mais rápida — 0.1.126
+
+Até a 0.1.125, uma versão nova levava de 30 minutos a horas para chegar aos computadores: o aplicativo consultava a publicação a cada 15 minutos, exigia 10 minutos seguidos sem nenhum movimento do mouse ou tecla (num computador usado o dia todo, isso podia não acontecer) e só então começava a baixar os 79 MB do instalador.
+
+Agora o aplicativo consulta a cada 5 minutos e, ao encontrar versão nova, **baixa e confere o instalador em segundo plano** enquanto o sistema é usado (`-DownloadOnly` do atualizador, com retomada do download). A instalação acontece depois de **3 minutos sem uso**, levando cerca de um minuto, porque o arquivo já está pronto. Se a versão ficar pendente por mais de **2 horas** por uso contínuo, 1 minuto sem uso basta, e o aviso fica destacado em vermelho. **Qualquer usuário** pode clicar em **Instalar agora** no aviso de versão; a instalação continua esperando o fim de importações e da sessão do CAD. Se o administrador iniciar a atualização durante o download antecipado, o download é interrompido e a instalação retoma a parte já baixada. A consulta online recarrega com a versão nova após 3 minutos sem uso, em vez de 10. Uma nova tentativa após falha ocorre em 10 minutos, em vez de 30.
+
+Os computadores com a 0.1.125 ainda recebem esta versão pelo método anterior; as próximas já usam o novo. Testes cobrem o download antecipado único, o prazo máximo, o pedido de instalação respeitando importações e CAD, a recusa fora do aplicativo instalado e a leitura do andamento do download. Implementação funcional: **100% concluída**; validação operacional: **90% concluída, 10% restante**.
 
 ## Central de inteligência, metas, boletim semanal e painel para TV — 0.1.125
 

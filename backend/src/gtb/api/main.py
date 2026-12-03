@@ -22,7 +22,7 @@ from gtb.ops.auto_update import AutoUpdater, latest_release_version
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.125"
+APP_VERSION = "0.1.126"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -31,8 +31,10 @@ cloud_sync = CloudSync(store, DATA_DIR, APP_VERSION)
 cad_import = CadImportManager(store, DATA_DIR, lambda: (cloud_sync.start(), cloud_sync.wake.set()))
 update_lock = threading.Lock()
 update_process: subprocess.Popen | None = None
+prefetch_process: subprocess.Popen | None = None
 active_data_operations = 0
 update_status_file = DATA_DIR / "update-status.json"
+prefetch_status_file = DATA_DIR / "update-prefetch.json"
 
 
 def installed_updater_path() -> Path | None:
@@ -272,6 +274,63 @@ def updater_running() -> bool:
         return update_process is not None and update_process.poll() is None
 
 
+def windows_powershell() -> Path:
+    return Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+
+
+def prefetch_running() -> bool:
+    return prefetch_process is not None and prefetch_process.poll() is None
+
+
+def stop_prefetch() -> None:
+    """A instalação retoma o arquivo parcial; o download antecipado não pode segurar o bloqueio."""
+    global prefetch_process
+    if prefetch_running():
+        prefetch_process.terminate()
+        try:
+            prefetch_process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            prefetch_process.kill()
+    prefetch_process = None
+
+
+def launch_prefetch() -> None:
+    """Baixa e confere o instalador da versão nova em segundo plano, sem instalar."""
+    global prefetch_process
+    script = installed_updater_path()
+    if script is None or not script.is_file():
+        return
+    with update_lock:
+        if prefetch_running() or (update_process is not None and update_process.poll() is None):
+            return
+        prefetch_status_file.unlink(missing_ok=True)
+        try:
+            prefetch_process = subprocess.Popen(
+                [str(windows_powershell()), "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+                 "-File", str(script), "-AllowRunning", "-DownloadOnly", "-StatusFile", str(prefetch_status_file)],
+                cwd=str(script.parent), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+        except OSError as error:
+            raise RuntimeError("Não foi possível iniciar o download antecipado.") from error
+
+
+def prefetch_status() -> dict:
+    """Andamento do download antecipado: downloading, ready, failed ou idle."""
+    try:
+        status = json.loads(prefetch_status_file.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {"phase": "downloading" if prefetch_running() else "idle", "progress": None}
+    phase = status.get("phase")
+    progress = status.get("progress")
+    if type(progress) is not int or not 0 <= progress <= 100:
+        progress = None
+    if phase == "ready" and not prefetch_running():
+        return {"phase": "ready", "progress": 100}
+    if phase == "failed":
+        return {"phase": "failed", "progress": progress}
+    return {"phase": "downloading" if prefetch_running() else "idle", "progress": progress}
+
+
 def launch_updater() -> bool:
     """Inicia o atualizador que instala e reinicia. Retorna False se já estava em andamento."""
     global update_process
@@ -285,8 +344,9 @@ def launch_updater() -> bool:
             return False
         if cad_busy() or active_data_operations:
             raise UpdateBlocked(409, "Conclua a importação e encerre a sessão do CAD antes de atualizar.")
+        stop_prefetch()
         update_status_file.write_text(json.dumps({"phase": "checking", "message": "Verificando nova versão…"}), encoding="utf-8")
-        powershell = Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        powershell = windows_powershell()
         try:
             update_process = subprocess.Popen(
                 [str(powershell), "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
@@ -317,7 +377,8 @@ def _auto_launch() -> None:
 
 
 auto_updater = AutoUpdater(APP_VERSION, fetch_latest=latest_release_version, is_busy=system_busy,
-                           launch=_auto_launch, still_installing=updater_running)
+                           launch=_auto_launch, still_installing=updater_running,
+                           prefetch=launch_prefetch)
 auto_update_stop = threading.Event()
 
 
@@ -341,8 +402,21 @@ def register_system_activity() -> dict:
 def auto_update_status() -> dict:
     if installed_updater_path() is None:
         return {"enabled": False, "pending_version": None, "idle_minutes_required": None,
-                "seconds_until_install": None, "installing": False}
-    return auto_updater.status()
+                "seconds_until_install": None, "installing": False, "overdue": False,
+                "install_requested": False, "download": {"phase": "idle", "progress": None}}
+    return {**auto_updater.status(), "download": prefetch_status()}
+
+
+@app.post("/system/auto-update/install")
+def request_auto_install() -> dict:
+    """Qualquer conta logada pode antecipar a instalação de uma versão já publicada."""
+    if installed_updater_path() is None:
+        raise HTTPException(409, "A instalação automática está disponível apenas no aplicativo Windows instalado.")
+    if not auto_updater.request_install():
+        raise HTTPException(409, "Nenhuma versão nova pendente para instalar.")
+    if system_busy():
+        return {"status": "queued", "message": "A instalação começa quando a importação ou a sessão do CAD terminar."}
+    return {"status": "queued", "message": "Instalando a versão nova em instantes. O sistema reinicia sozinho."}
 
 
 @app.get('/reports/dataset', dependencies=ADMIN_ONLY)

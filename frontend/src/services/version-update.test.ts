@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getPublishedVersion, isNewerVersion } from './version-update'
+import { autoUpdateHint, getPublishedVersion, IDLE_RELOAD_MINUTES, isNewerVersion } from './version-update'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -34,5 +34,16 @@ describe('uso do sistema para a atualização automática', () => {
     expect(calls).toHaveLength(2)
     expect(calls[0]).toContain('/system/activity')
     expect(millisecondsSinceInteraction(start + 61_000 + 5_000)).toBe(5_000)
+  })
+})
+
+describe('estado da instalação automática', () => {
+  const base = { enabled: true, pending_version: '0.1.126', idle_minutes_required: 3, seconds_until_install: 150, installing: false }
+  it('informa o download antecipado e a espera curta sem uso', () => {
+    expect(autoUpdateHint({ ...base, download: { phase: 'downloading', progress: 40 } })).toBe('Baixando em segundo plano: 40% Instala e reinicia sozinho após 3 minutos sem uso.')
+    expect(autoUpdateHint({ ...base, seconds_until_install: 30, download: { phase: 'ready', progress: 100 } })).toBe('Instalador já baixado e conferido. Instala e reinicia sozinho após cerca de 1 minuto sem uso.')
+    expect(autoUpdateHint({ ...base, overdue: true })).toContain('prazo máximo atingido')
+    expect(autoUpdateHint({ ...base, install_requested: true })).toContain('Instalação pedida')
+    expect(IDLE_RELOAD_MINUTES).toBe(3)
   })
 })

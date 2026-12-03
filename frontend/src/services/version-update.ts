@@ -45,7 +45,8 @@ export async function getPublishedVersion(): Promise<string> {
 }
 
 export type AutoUpdateStatus = { enabled: boolean; pending_version: string | null; idle_minutes_required: number | null;
-  seconds_until_install: number | null; installing: boolean }
+  seconds_until_install: number | null; installing: boolean; overdue?: boolean; install_requested?: boolean
+  download?: { phase: 'idle' | 'downloading' | 'ready' | 'failed'; progress: number | null } }
 
 /** Situação da atualização automática do aplicativo local (qualquer conta logada). */
 export async function autoUpdateStatus(): Promise<AutoUpdateStatus> {
@@ -56,8 +57,30 @@ export async function autoUpdateStatus(): Promise<AutoUpdateStatus> {
   return response.json() as Promise<AutoUpdateStatus>
 }
 
+/** Qualquer conta logada pede a instalação imediata da versão já detectada pelo aplicativo local. */
+export async function requestAutoInstall(): Promise<string> {
+  const response = await fetch(`${localApi}/system/auto-update/install`, {
+    method: 'POST', headers: { Authorization: `Bearer ${getSessionToken()}` }, cache: 'no-store',
+  })
+  const body = await response.json() as { message?: string; detail?: string }
+  if (!response.ok) throw new Error(body.detail || 'Não foi possível pedir a instalação.')
+  return body.message || 'Instalando a versão nova em instantes.'
+}
+
+/** Texto do estado da instalação automática, com o download antecipado. */
+export function autoUpdateHint(status: AutoUpdateStatus): string {
+  const download = status.download
+  const prepared = download?.phase === 'ready' ? 'Instalador já baixado e conferido. '
+    : download?.phase === 'downloading' ? `Baixando em segundo plano${download.progress !== null ? `: ${download.progress}%` : '…'} `
+      : ''
+  if (status.install_requested) return `${prepared}Instalação pedida: começa em instantes.`
+  const seconds = status.seconds_until_install
+  const wait = !seconds ? 'em instantes' : seconds <= 60 ? 'após cerca de 1 minuto sem uso' : `após ${Math.ceil(seconds / 60)} minutos sem uso`
+  return `${prepared}Instala e reinicia sozinho ${wait}${status.overdue ? ' (prazo máximo atingido)' : ''}.`
+}
+
 /** Minutos sem uso antes de recarregar a página online com a versão nova. */
-export const IDLE_RELOAD_MINUTES = 10
+export const IDLE_RELOAD_MINUTES = 3
 const ACTIVITY_REPORT_MS = 60 * 1000
 let lastInteraction = Date.now()
 let lastReport = 0

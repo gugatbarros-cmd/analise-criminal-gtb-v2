@@ -10,3 +10,4 @@
 .version-update-available .version-update-dot,.version-update-updating .version-update-dot{background:#d99721;box-shadow:0 0 0 3px #fff0d0}
 .version-update-unavailable .version-update-dot{background:#8393a1;box-shadow:0 0 0 3px #e9edf1}
 @media(max-width:560px){.version-update-indicator{right:12px;bottom:12px;left:12px;max-width:none;flex-wrap:wrap}.version-update-indicator button,.version-update-indicator a{margin-left:auto}}
+.version-update-overdue{border-color:#c1121f;background:#fff4f4;box-shadow:0 0 0 3px #fde4e4}.version-update-overdue strong{color:#a00d18}

@@ -17,7 +17,7 @@ class Clock:
 
 def make(latest="0.1.116", busy=False, current="0.1.115"):
     clock = Clock()
-    calls = {"launch": 0, "fetch": 0}
+    calls = {"launch": 0, "fetch": 0, "prefetch": 0}
     state = {"busy": busy, "latest": latest, "installing": True}
 
     def fetch():
@@ -27,8 +27,12 @@ def make(latest="0.1.116", busy=False, current="0.1.115"):
     def launch():
         calls["launch"] += 1
 
+    def prefetch():
+        calls["prefetch"] += 1
+
     updater = AutoUpdater(current, fetch_latest=fetch, is_busy=lambda: state["busy"], launch=launch,
-                          still_installing=lambda: state["installing"], clock=clock, idle_seconds=600)
+                          still_installing=lambda: state["installing"], prefetch=prefetch, clock=clock,
+                          idle_seconds=600)
     return updater, clock, calls, state
 
 
@@ -80,7 +84,7 @@ def test_network_failure_is_retried_later():
     updater.fetch_latest = offline
     assert updater.tick() == "check-failed"
     updater.fetch_latest = lambda: state["latest"]
-    clock.now += auto_update.CHECK_INTERVAL_SECONDS + 1
+    clock.now += max(auto_update.CHECK_INTERVAL_SECONDS, 600) + 1
     assert updater.tick() == "installing"
 
 
@@ -152,3 +156,63 @@ def test_latest_version_prefers_manifest_and_falls_back_to_api():
         finally:
             server.shutdown()
         assert calls["api"] == api_calls
+
+
+def test_new_version_is_downloaded_in_background_once_while_in_use():
+    updater, clock, calls, _ = make()
+    assert updater.tick() == "waiting-idle"
+    assert calls["prefetch"] == 1
+    for _ in range(5):
+        clock.now += auto_update.CHECK_INTERVAL_SECONDS + 1
+        updater.touch()
+        assert updater.tick() == "waiting-idle"
+    assert calls["prefetch"] == 1 and calls["launch"] == 0
+
+
+def test_after_deadline_a_short_pause_is_enough():
+    updater, clock, calls, _ = make()
+    assert updater.tick() == "waiting-idle"
+    # Uso contínuo: o sistema nunca fica 10 minutos parado.
+    for _ in range(int(auto_update.DEADLINE_SECONDS // 300)):
+        clock.now += 300
+        updater.touch()
+        assert updater.tick() == "waiting-idle"
+    assert updater.status()["overdue"] is True
+    clock.now += auto_update.DEADLINE_IDLE_SECONDS + 1
+    assert updater.tick() == "installing"
+    assert calls["launch"] == 1
+
+
+def test_user_request_installs_without_waiting_but_respects_busy_system():
+    updater, _clock, calls, state = make()
+    assert updater.request_install() is False  # nenhuma versão conhecida ainda
+    assert updater.tick() == "waiting-idle"
+    state["busy"] = True
+    assert updater.request_install() is True
+    assert updater.tick() == "waiting-idle"
+    state["busy"] = False
+    updater.touch()
+    assert updater.tick() == "installing"
+    assert calls["launch"] == 1 and updater.status()["install_requested"] is False
+
+
+def test_install_request_endpoint_is_refused_outside_installed_app():
+    client = TestClient(main.app)
+    response = client.post("/system/auto-update/install", headers={"Authorization": "Bearer sintetico"})
+    assert response.status_code == 409
+    status = client.get("/system/auto-update", headers={"Authorization": "Bearer sintetico"}).json()
+    assert status["download"] == {"phase": "idle", "progress": None}
+
+
+def test_prefetch_status_reads_progress_and_ready(tmp_path, monkeypatch):
+    import json
+    status_file = tmp_path / "update-prefetch.json"
+    monkeypatch.setattr(main, "prefetch_status_file", status_file)
+    monkeypatch.setattr(main, "prefetch_process", None)
+    assert main.prefetch_status() == {"phase": "idle", "progress": None}
+    status_file.write_text(json.dumps({"phase": "downloading", "progress": 40}), encoding="utf-8")
+    assert main.prefetch_status() == {"phase": "idle", "progress": 40}
+    status_file.write_text(json.dumps({"phase": "ready", "message": "ok"}), encoding="utf-8")
+    assert main.prefetch_status() == {"phase": "ready", "progress": 100}
+    status_file.write_text(json.dumps({"phase": "failed", "progress": 300}), encoding="utf-8")
+    assert main.prefetch_status() == {"phase": "failed", "progress": None}
