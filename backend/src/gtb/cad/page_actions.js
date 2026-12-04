@@ -194,48 +194,6 @@ function cadPageAction(action, options = {}) {
     radio.click();
     return radio.checked ? { ok: true } : { ok: false, reason: 'O CAD não confirmou Titular.' };
   }
-  if (action === 'mviNatures') {
-    // Só MVI e tentativas: a grade de envolvidos traz pessoas de todas as naturezas.
-    const wanted = (text) => /HOMICIDIO|FEMINICIDIO|LATROCINIO|LESAO CORPORAL SEGUIDA DE MORTE/.test(text)
-      && !/CULPOS|TRANSITO/.test(text);
-    const row = ['Tipificação no Despacho', 'Tipificação do Despacho', 'Tipificação', 'Natureza no Despacho', 'Natureza']
-      .map(rowFor).find((candidate) => candidate && [...candidate.querySelectorAll('select')].some(visible));
-    if (!row) return { ok: false, reason: 'O filtro de Tipificação não foi identificado. A consulta foi interrompida para não baixar envolvidos de todas as naturezas.' };
-    const lists = [...row.querySelectorAll('select')].filter(visible);
-    if (lists.length >= 2) {
-      const source = lists[0], target = lists.at(-1);
-      const extra = [...target.options].filter((item) => !wanted(normalize(item.textContent)));
-      if (extra.length) return { ok: false, reason: `O filtro de Tipificação já tem ${extra.length} opção(ões) fora de MVI. Remova-as da lista da direita.` };
-      const missing = [...source.options].filter((item) => wanted(normalize(item.textContent)));
-      if (missing.length) {
-        for (const item of source.options) item.selected = missing.includes(item);
-        source.dispatchEvent(new Event('change', { bubbles: true }));
-        const left = source.getBoundingClientRect(), right = target.getBoundingClientRect();
-        const arrows = [...row.querySelectorAll('button,a,input[type="button"],input[type="image"],img')]
-          .filter((item) => visible(item) && item.getBoundingClientRect().left >= left.right && item.getBoundingClientRect().right <= right.left)
-          .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
-        const arrow = row.querySelector('a#Bbpassfld_righ')
-          || arrows.find((item) => item.tagName === 'A' && normalize(item.title) === 'CAMPO MOVER PARA A DIREITA')
-          || arrows.find((item) => /^(>|▶|►)$/.test((item.textContent || item.alt || item.title || '').trim()))
-          || (arrows.length === 4 ? arrows[1] : null);
-        if (!arrow) return { ok: false, reason: 'A seta do filtro de Tipificação não foi identificada. Envie uma captura dessa parte da tela.' };
-        arrow.click();
-      }
-      const chosen = [...target.options].map((item) => normalize(item.textContent));
-      if (!chosen.length) return { ok: false, reason: 'Nenhuma tipificação de MVI aparece no filtro do CAD.' };
-      if (!chosen.every(wanted)) return { ok: false, reason: 'O filtro de Tipificação ficou com opções fora de MVI.' };
-      return { ok: true, count: chosen.length };
-    }
-    const list = lists[0];
-    if (!list.multiple) return { ok: false, reason: 'O filtro de Tipificação aceita uma opção por vez; informe como a tela permite marcar várias.' };
-    let count = 0;
-    for (const item of list.options) {
-      item.selected = wanted(normalize(item.textContent));
-      count += item.selected;
-    }
-    list.dispatchEvent(new Event('change', { bubbles: true }));
-    return count ? { ok: true, count } : { ok: false, reason: 'Nenhuma tipificação de MVI aparece no filtro do CAD.' };
-  }
   if (action === 'columnInventory' || action === 'columns') {
     const listAvailable = [...document.querySelectorAll('ul.sc_ui_fldsel_available')].find(visible);
     const listSelected = [...document.querySelectorAll('ul.sc_ui_fldsel_selected')].find(visible);

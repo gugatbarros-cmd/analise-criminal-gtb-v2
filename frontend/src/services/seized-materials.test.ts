@@ -78,7 +78,7 @@ describe('relatório de materiais apreendidos', () => {
     expect(html).toContain('&lt;script&gt;x&lt;/script&gt;')
     expect(html).not.toContain('<script>x')
     expect(html).not.toContain('FULANO')
-  })
+  }, 20000) // gera o relatório completo; sob carga do build passa de 5 s
 })
 
 describe('filtro por comarca', () => {

@@ -40,6 +40,8 @@ import { DashboardAlerts } from './components/DashboardAlerts'
 import type { IntelligenceTab } from './components/IntelligenceCenter'
 import './intelligence.css'
 import { CadImport } from './components/CadImport'
+import { FileImport, ImportOverview } from './components/FileImport'
+import './import.css'
 import { StorageStatus } from './components/StorageStatus'
 import { CriminalOverview } from './components/CriminalOverview'
 import { Ranking } from './components/Ranking'
@@ -278,9 +280,11 @@ function App() {
     },
   })
   const validator = useMutation({
-    mutationFn: async () => {
-      if (!file) throw new Error('Selecione um arquivo CSV, XLS ou XLSX.')
-      return validateUpload(source, file)
+    // Recebe o arquivo e a base escolhidos agora: a conferência começa logo ao escolher o arquivo.
+    mutationFn: async (chosen?: { file: File; source: Source }) => {
+      const target = chosen?.file || file
+      if (!target) throw new Error('Selecione um arquivo CSV, XLS ou XLSX.')
+      return validateUpload(chosen?.source || source, target)
     },
     onSuccess: data => setValidatedFile(`${data.source}:${data.sha256}`),
   })
@@ -922,143 +926,7 @@ function App() {
         </Page>
         <Page show={page === 'importacoes'}>
           <div id="importacoes" className="section-anchor" />
-          <div className="two-col">
-            <section className="panel">
-              <div className="section-head">
-                <div>
-                  <p className="eyebrow">Entrada de dados</p>
-                  <h2>
-                    {isCloud
-                      ? 'Importe pelo sistema local'
-                      : demo
-                        ? 'Importação desativada na prévia'
-                        : auth.data?.role === 'viewer'
-                          ? 'Importação restrita ao perfil de consulta'
-                          : 'Importar base real'}
-                  </h2>
-                </div>
-              </div>
-              <p className="muted">
-                A planilha é pré-validada antes da gravação. O arquivo bruto, o histórico e o backup automático anterior ao lote ficam
-                somente neste computador, fora do Git e das prévias online.
-              </p>
-              <form
-                onSubmit={event => {
-                  event.preventDefault()
-                  if (canImport && validationReady) importer.mutate()
-                }}
-              >
-                <label>
-                  Fonte
-                  <select
-                    value={source}
-                    onChange={event => {
-                      setSource(event.target.value as Source)
-                      setValidatedFile('')
-                      validator.reset()
-                      importer.reset()
-                    }}
-                  >
-                    {sources.map(item => (
-                      <option key={item} value={item}>
-                        {labels[item]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Escopo
-                  <select value={scope} onChange={event => setScope(event.target.value as 'partial' | 'complete')}>
-                    <option value="partial">Parcial — acrescenta e atualiza</option>
-                    <option value="complete">Completo — também aponta ausências para revisão</option>
-                  </select>
-                </label>
-                <label>
-                  Arquivo CSV, XLS ou XLSX
-                  <input
-                    type="file"
-                    accept=".csv,.xls,.xlsx"
-                    onChange={event => {
-                      setFile(event.target.files?.[0] || null)
-                      setValidatedFile('')
-                      validator.reset()
-                      importer.reset()
-                    }}
-                    required
-                  />
-                </label>
-                <div className="import-actions">
-                  <button
-                    type="button"
-                    onClick={() => validator.mutate()}
-                    disabled={!canImport || !file || validator.isPending || importer.isPending || !health.isSuccess}
-                  >
-                    {validator.isPending ? 'Validando…' : '1. Pré-validar arquivo'}
-                  </button>
-                  <button
-                    type="submit"
-                    className="primary"
-                    disabled={!canImport || !validationReady || importer.isPending || !health.isSuccess}
-                  >
-                    {importer.isPending ? 'Importando…' : '2. Importar base validada'}
-                  </button>
-                </div>
-              </form>
-              {validator.isError && (
-                <p className="error" role="alert">
-                  {validator.error.message}
-                </p>
-              )}
-              {validator.data && (
-                <div className={validator.data.quarantined ? 'validation-result warning' : 'validation-result success'} role="status">
-                  <strong>{validationReady ? 'Arquivo pronto para importação' : 'Validação expirada; valide novamente'}</strong>
-                  <span>
-                    {validator.data.row_count.toLocaleString('pt-BR')} linhas lidas · {validator.data.accepted.toLocaleString('pt-BR')}{' '}
-                    aceitas · {validator.data.quarantined.toLocaleString('pt-BR')} em quarentena ·{' '}
-                    {validator.data.ineligible.toLocaleString('pt-BR')} fora da regra do indicador
-                  </span>
-                  {validator.data.reasons.slice(0, 4).map(item => (
-                    <small key={item.reason}>
-                      {item.count.toLocaleString('pt-BR')} × {item.reason}
-                    </small>
-                  ))}
-                </div>
-              )}
-              {importer.isError && (
-                <p className="error" role="alert">
-                  {importer.error.message}
-                </p>
-              )}
-              {importer.data && (
-                <p className="success" role="status">
-                  {importer.data.repeated
-                    ? 'Arquivo já importado.'
-                    : `Lote concluído: ${importer.data.inserted} novos, ${importer.data.updated} atualizados, ${importer.data.quarantined} em quarentena.`}
-                </p>
-              )}
-            </section>
-            <ImportAudit
-              batches={batches.data?.items || []}
-              total={batches.data?.total || 0}
-              page={batchPage}
-              size={batches.data?.size || 20}
-              loading={batches.isPending}
-              onPageChange={setBatchPage}
-            />
-          </div>
-          {!isCloud && !demo && auth.data?.role === 'admin' && (
-            <RestorePoints
-              key={source}
-              source={source}
-              label={labels[source]}
-              onRestored={() => {
-                setValidatedFile('')
-                setBatchPage(1)
-                importer.reset()
-                validator.reset()
-              }}
-            />
-          )}
+          <ImportOverview sources={sources} labels={labels} lastImportedAt={summary.data?.last_imported_at} />
           {canImport && (
             <CadImport
               onComplete={() => {
@@ -1092,6 +960,71 @@ function App() {
                 </label>
               </fieldset>
             </section>
+          )}
+          <div className="two-col import-columns">
+            <FileImport
+              title={
+                isCloud
+                  ? 'Importe pelo sistema local'
+                  : demo
+                    ? 'Importação desativada na prévia'
+                    : auth.data?.role === 'viewer'
+                      ? 'Importação restrita ao perfil de consulta'
+                      : 'Importar arquivo'
+              }
+              enabled={canImport}
+              healthy={health.isSuccess}
+              sources={sources}
+              labels={labels}
+              source={source}
+              scope={scope}
+              file={file}
+              validation={validator.data}
+              validationReady={validationReady}
+              validating={validator.isPending}
+              validationError={validator.error}
+              importing={importer.isPending}
+              importError={importer.error}
+              result={importer.data}
+              onSource={value => {
+                setSource(value)
+                setValidatedFile('')
+                importer.reset()
+                if (file && canImport) validator.mutate({ file, source: value })
+                else validator.reset()
+              }}
+              onScope={setScope}
+              onFile={(chosen, detected) => {
+                const target = detected || source
+                setFile(chosen)
+                setSource(target)
+                setValidatedFile('')
+                importer.reset()
+                validator.mutate({ file: chosen, source: target })
+              }}
+              onImport={() => importer.mutate()}
+            />
+            <ImportAudit
+              batches={batches.data?.items || []}
+              total={batches.data?.total || 0}
+              page={batchPage}
+              size={batches.data?.size || 20}
+              loading={batches.isPending}
+              onPageChange={setBatchPage}
+            />
+          </div>
+          {!isCloud && !demo && auth.data?.role === 'admin' && (
+            <RestorePoints
+              key={source}
+              source={source}
+              label={labels[source]}
+              onRestored={() => {
+                setValidatedFile('')
+                setBatchPage(1)
+                importer.reset()
+                validator.reset()
+              }}
+            />
           )}
         </Page>
         <Page show={page === 'perfil'}>

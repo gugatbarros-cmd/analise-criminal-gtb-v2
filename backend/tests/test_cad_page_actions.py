@@ -263,68 +263,6 @@ def _browser(playwright):
     pytest.skip("Chrome ou Edge necessário para testar os controles CAD")
 
 
-NATURES = ["Homicídio doloso", "Homicídio culposo de trânsito", "Roubo a transeunte",
-           "Tentativa de homicídio", "Feminicídio", "Latrocínio",
-           "Lesão corporal seguida de morte", "Furto"]
-MVI_NATURES = ["Homicídio doloso", "Tentativa de homicídio", "Feminicídio", "Latrocínio",
-               "Lesão corporal seguida de morte"]
-
-
-@pytest.mark.parametrize("label", ["Tipificação no Despacho", "Tipificação"])
-def test_mvi_natures_moves_only_mvi_and_attempts(label):
-    options = "".join(f"<option>{name}</option>" for name in NATURES)
-    with sync_playwright() as playwright:
-        browser = _browser(playwright)
-        try:
-            page = browser.new_page()
-            page.set_content(f"""
-                <table><tr><td>{label}</td><td>
-                  <select multiple id="source" style="display:inline-block;width:220px;height:120px">{options}</select>
-                  <a title="Campo Mover para a direita" style="display:inline-block;width:30px;height:30px">&gt;</a>
-                  <select multiple id="target" style="display:inline-block;width:220px;height:120px"></select>
-                </td></tr></table>
-                <script>
-                  document.querySelector('a').onclick = () => {{
-                    const source = document.querySelector('#source');
-                    const target = document.querySelector('#target');
-                    for (const option of [...source.selectedOptions]) target.add(option);
-                  }};
-                </script>
-            """)
-            assert page.evaluate(f"({ACTIONS})('mviNatures')") == {"ok": True, "count": 5}
-            assert page.locator("#target option").all_text_contents() == MVI_NATURES
-        finally:
-            browser.close()
-
-
-def test_mvi_natures_refuses_missing_filter_or_foreign_choices():
-    with sync_playwright() as playwright:
-        browser = _browser(playwright)
-        try:
-            page = browser.new_page()
-            page.set_content("<table><tr><td>Data da Ocorrência</td><td><select><option>Intervalo</option></select></td></tr></table>")
-            result = page.evaluate(f"({ACTIONS})('mviNatures')")
-            assert result["ok"] is False and "interrompida" in result["reason"]
-            page.set_content("""
-                <table><tr><td>Tipificação</td><td>
-                  <select multiple style="width:200px;height:80px"><option>Homicídio doloso</option></select>
-                  <a title="Campo Mover para a direita" style="display:inline-block;width:30px;height:30px">&gt;</a>
-                  <select multiple style="width:200px;height:80px"><option>Furto</option></select>
-                </td></tr></table>""")
-            result = page.evaluate(f"({ACTIONS})('mviNatures')")
-            assert result["ok"] is False and "fora de MVI" in result["reason"]
-            page.set_content("""
-                <table><tr><td>Tipificação</td><td>
-                  <select multiple id="only" style="width:200px;height:120px">
-                    <option>Roubo</option><option>Feminicídio</option><option>Latrocínio</option>
-                  </select></td></tr></table>""")
-            assert page.evaluate(f"({ACTIONS})('mviNatures')") == {"ok": True, "count": 2}
-            assert page.evaluate("[...document.querySelector('#only').selectedOptions].map(o => o.text)") == [
-                "Feminicídio", "Latrocínio"]
-        finally:
-            browser.close()
-
-
 def test_mvi_columns_accept_both_cad_column_layouts():
     with sync_playwright() as playwright:
         browser = _browser(playwright)

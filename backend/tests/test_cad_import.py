@@ -414,7 +414,8 @@ def test_cad_mvi_uses_envolvidos_grid_with_unit_and_mvi_natures(tmp_path, monkey
     assert page.url.endswith("/cad_grid_tb_ocor_despc_envl_envolvidos_pesquisa/")
     assert ("wait", ("Pesquisa Avançada", "Pesquisar")) in actions
     assert (("scope", None) in actions) is not dispatch_unit
-    assert actions.index(("mviNatures", None)) < actions.index(("search", None))
+    assert ("mviNatures", None) not in actions  # como na exportação manual, sem filtro de tipificação
+    assert actions.index(("dateRangeValues", {"startDate": "2026-11-01", "endDate": "2026-11-30"})) < actions.index(("search", None))
     assert ("titular", None) not in actions
     assert ("columns", {"grade": "mvi_cad"}) in actions
     assert ("import", "mvi_cad", "cad_grid_tb_ocor_despc_envl_envolvidos_pesquisa.xls") in actions

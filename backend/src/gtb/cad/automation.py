@@ -521,11 +521,12 @@ class CadImportManager:
         self._action(page, "dateRangeValues", "Preenchendo as datas da consulta.",
                      {"startDate": start_date, "endDate": end_date}, progress=22)
         if source == "mvi_cad":
+            # Mesmo caminho da exportação manual: Pesquisar pessoas, datas, 10º BPM e todas as
+            # colunas. O arquivo traz pessoas de todas as naturezas; as regras do MVI CAD
+            # separam as vítimas na importação, como na importação manual.
             self._mvi_unit(page)
-            self._action(page, "mviNatures", "Selecionando as tipificações de MVI e tentativas.",
-                         progress=28)
             search_action = "search" if search_control == "Pesquisar" else "advancedSearch"
-            self._action(page, search_action, "Pesquisando envolvidos de MVI no CAD.", progress=32)
+            self._action(page, search_action, "Pesquisando pessoas do 10º BPM no CAD.", progress=32)
         elif source in {"drogas", "armas"}:
             self._action(page, "dispatchUnit", "Selecionando Unidade de Despacho 10º BPM.", progress=25)
             if source == "drogas":

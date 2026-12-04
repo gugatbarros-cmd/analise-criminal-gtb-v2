@@ -2,6 +2,22 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { cancelCadImport, disconnectCad, getCadStatus, startCadImport, submitCadToken, type CadSource } from '../services/api'
 import { cadPeriodError } from '../services/cad-period'
+import { cadStep, cadSteps, localToday, periodPresets, periodRange, type PeriodPreset } from '../services/import-helpers'
+
+const baseOptions: { id: CadSource; label: string; hint: string }[] = [
+  { id: 'ocorrencias', label: 'Ocorrências', hint: 'Consulta com cadastro · base geral' },
+  { id: 'drogas', label: 'Drogas', hint: 'Somente titular da ocorrência' },
+  { id: 'armas', label: 'Armas', hint: 'Armas por boletim' },
+  { id: 'mvi_cad', label: 'MVI CAD', hint: 'Pesquisar pessoas · as regras separam as vítimas' },
+]
+const SOURCES_KEY = 'gtb-v2-cad-sources'
+function savedSources(): CadSource[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SOURCES_KEY) || '[]')
+    const valid = Array.isArray(saved) ? saved.filter(item => baseOptions.some(option => option.id === item)) : []
+    return valid.length ? valid : ['ocorrencias']
+  } catch { return ['ocorrencias'] }
+}
 
 export function CadImport({ onComplete }: { onComplete: () => void }) {
   const cpf = useRef<HTMLInputElement>(null)
@@ -14,10 +30,8 @@ export function CadImport({ onComplete }: { onComplete: () => void }) {
   const [endDate, setEndDate] = useState('')
   const [localError, setLocalError] = useState('')
   const [dateError, setDateError] = useState('')
-  const [occurrences, setOccurrences] = useState(true)
-  const [drugs, setDrugs] = useState(false)
-  const [arms, setArms] = useState(false)
-  const [mvi, setMvi] = useState(false)
+  const [chosen, setChosen] = useState<CadSource[]>(savedSources)
+  const [preset, setPreset] = useState<PeriodPreset | ''>('')
   const [lastCpf, setLastCpf] = useState(() => { try { return localStorage.getItem('gtb-v2-last-cad-cpf') || '' } catch { return '' } })
   const status = useQuery({ queryKey: ['cad-status'], queryFn: getCadStatus, refetchInterval: 1500 })
   const start = useMutation({ mutationFn: ({ cpf, password, first, last, sources }: { cpf: string; password: string; first: string; last: string; sources: CadSource[] }) =>
@@ -42,11 +56,26 @@ export function CadImport({ onComplete }: { onComplete: () => void }) {
   const busy = start.isPending || verify.isPending ||
     !!status.data && !['idle', 'error', 'complete', 'cancelled', 'ready'].includes(status.data.phase)
   const canCancel = !!status.data && ['opening', 'token', 'verifying', 'filtering', 'downloading', 'validating'].includes(status.data.phase)
+  const step = cadStep(status.data?.phase)
+  const toggle = (id: CadSource) => {
+    const next = chosen.includes(id) ? chosen.filter(item => item !== id) : baseOptions.map(option => option.id).filter(item => item === id || chosen.includes(item))
+    setChosen(next)
+    try { localStorage.setItem(SOURCES_KEY, JSON.stringify(next)) } catch { /* armazenamento indisponível */ }
+  }
+  const choosePreset = (id: PeriodPreset) => {
+    const range = periodRange(id, localToday())
+    setPreset(id); setStartDate(range.start); setEndDate(range.end); setDateError('')
+  }
 
-  return <section className="panel" aria-labelledby="cad-import-title">
-    <div className="section-head"><div><p className="eyebrow">Alternativa de importação</p>
-      <h2 id="cad-import-title">Importar bases do CAD</h2></div></div>
-    <p className="muted">Escolha o intervalo e marque as bases. O sistema consulta o CAD em segundo plano, baixa cada XLS e importa na base local correspondente. Informe o token aqui quando solicitado. A sessão é reutilizada enquanto estiver válida; senha e token não são salvos.</p>
+  return <section className="panel cad-import" aria-labelledby="cad-import-title">
+    <div className="section-head"><div><p className="eyebrow">Importação automática</p>
+      <h2 id="cad-import-title">Importar do CAD</h2></div>
+      <span>Senha e token não são salvos</span></div>
+    <p className="muted">Marque as bases e o período. O GTB consulta o CAD em segundo plano, baixa cada XLS e importa na base correspondente; quando o CAD pedir, informe o token aqui.</p>
+    <ol className="cad-steps" aria-label="Etapas da importação">
+      {cadSteps.map((label, index) => <li key={label} className={index < step ? 'done' : index === step && step > 0 ? 'current' : ''}>
+        <span>{index < step ? '✓' : index + 1}</span>{label}</li>)}
+    </ol>
     <form noValidate onSubmit={event => {
       event.preventDefault()
       const first = startInput.current?.value || ''
@@ -54,11 +83,7 @@ export function CadImport({ onComplete }: { onComplete: () => void }) {
       const invalid = cadPeriodError(first, last)
       setDateError(invalid)
       if (invalid) return
-      const sources: CadSource[] = []
-      if (occurrences) sources.push('ocorrencias')
-      if (drugs) sources.push('drogas')
-      if (arms) sources.push('armas')
-      if (mvi) sources.push('mvi_cad')
+      const sources = baseOptions.map(option => option.id).filter(id => chosen.includes(id))
       if (!sources.length) { setLocalError('Marque pelo menos uma base do CAD.'); return }
       const value = password.current?.value || ''
       const documentId = (cpf.current?.value || '').replace(/\D/g, '')
@@ -74,20 +99,31 @@ export function CadImport({ onComplete }: { onComplete: () => void }) {
       setLocalError('')
       start.mutate({ cpf: documentId, password: value, first, last, sources })
     }}>
-      <fieldset className="cad-sources"><legend>Bases para baixar</legend>
-        <label><input type="checkbox" checked={occurrences} onChange={event => setOccurrences(event.target.checked)} /> Ocorrências</label>
-        <label><input type="checkbox" checked={drugs} onChange={event => setDrugs(event.target.checked)} /> Drogas</label>
-        <label><input type="checkbox" checked={arms} onChange={event => setArms(event.target.checked)} /> Armas</label>
-        <label title="Grade de envolvidos do CAD, só tipificações de MVI e tentativas"><input type="checkbox" checked={mvi} onChange={event => setMvi(event.target.checked)} /> MVI CAD (envolvidos)</label>
+      <fieldset className="cad-bases"><legend>1. Bases para baixar <button type="button" className="link-button" onClick={() => {
+        const all = chosen.length === baseOptions.length ? [] : baseOptions.map(option => option.id)
+        setChosen(all)
+        try { localStorage.setItem(SOURCES_KEY, JSON.stringify(all)) } catch { /* armazenamento indisponível */ }
+      }}>{chosen.length === baseOptions.length ? 'Desmarcar todas' : 'Marcar todas'}</button></legend>
+        {baseOptions.map(option => <label key={option.id} className={chosen.includes(option.id) ? 'cad-base selected' : 'cad-base'}>
+          <input type="checkbox" checked={chosen.includes(option.id)} onChange={() => toggle(option.id)} />
+          <strong>{option.label}</strong><small>{option.hint}</small></label>)}
       </fieldset>
-      <label>Data inicial<input ref={startInput} type="date" value={startDate} onChange={event => { setStartDate(event.target.value); setDateError('') }} onInput={event => { if (event.currentTarget.validity.badInput) setDateError('Confira a data inicial: o dia informado não existe neste mês.') }} aria-invalid={!!dateError} required /></label>
-      <label>Data final<input ref={endInput} type="date" value={endDate} min={startDate} onChange={event => { setEndDate(event.target.value); setDateError('') }} onInput={event => { if (event.currentTarget.validity.badInput) setDateError('Confira a data final: o dia informado não existe neste mês.') }} aria-invalid={!!dateError} required /></label>
-      {dateError && <p className="error" role="alert">{dateError}</p>}
-      {!status.data?.session_active && <><label>CPF do CAD<input ref={cpf} inputMode="numeric" autoComplete="off" maxLength={14} defaultValue={lastCpf} required /></label>
-      <label>Senha do CAD, se a sessão anterior expirou<input ref={password} type="password" autoComplete="off" /></label></>}
-      <div className="import-actions"><button type="submit" className="primary" disabled={!!busy}>Consultar e importar</button></div>
+      <fieldset className="cad-period"><legend>2. Período</legend>
+        <div className="cad-presets">{periodPresets.map(item => <button type="button" key={item.id} className={preset === item.id ? 'chip selected' : 'chip'} aria-pressed={preset === item.id} onClick={() => choosePreset(item.id)}>{item.label}</button>)}</div>
+        <div className="cad-dates">
+          <label>Data inicial<input ref={startInput} type="date" value={startDate} onChange={event => { setStartDate(event.target.value); setPreset(''); setDateError('') }} onInput={event => { if (event.currentTarget.validity.badInput) setDateError('Confira a data inicial: o dia informado não existe neste mês.') }} aria-invalid={!!dateError} required /></label>
+          <label>Data final<input ref={endInput} type="date" value={endDate} min={startDate} onChange={event => { setEndDate(event.target.value); setPreset(''); setDateError('') }} onInput={event => { if (event.currentTarget.validity.badInput) setDateError('Confira a data final: o dia informado não existe neste mês.') }} aria-invalid={!!dateError} required /></label>
+        </div>
+        {dateError && <p className="error" role="alert">{dateError}</p>}
+      </fieldset>
+      <fieldset className="cad-access"><legend>3. Acesso ao CAD</legend>
+        {status.data?.session_active ? <p className="success" role="status">Sessão do CAD ativa. Não é preciso informar CPF nem senha.</p>
+          : <div className="cad-dates"><label>CPF do CAD<input ref={cpf} inputMode="numeric" autoComplete="off" maxLength={14} defaultValue={lastCpf} required /></label>
+            <label>Senha (se a sessão expirou)<input ref={password} type="password" autoComplete="off" /></label></div>}
+      </fieldset>
+      <div className="cad-submit"><button type="submit" className="primary" disabled={!!busy}>Consultar e importar</button>
+        <small>{chosen.length ? `${chosen.length} base(s): ${baseOptions.filter(option => chosen.includes(option.id)).map(option => option.label).join(', ')}` : 'Nenhuma base marcada'}{startDate && endDate ? ` · ${startDate.split('-').reverse().join('/')} a ${endDate.split('-').reverse().join('/')}` : ''}</small></div>
     </form>
-    {status.data?.session_active && <p className="success" role="status">Sessão do CAD ativa. Escolha outro período para reutilizar o acesso.</p>}
     {status.data?.phase === 'token' && <form onSubmit={event => {
       event.preventDefault()
       const value = token.current?.value.trim() || ''

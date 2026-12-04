@@ -1,6 +1,22 @@
 # Andamento da implantação — 03/12/2026
 
-> **Resumo atual (0.1.135).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.136).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## Tela de Importações reorganizada e MVI CAD igual à exportação manual — 0.1.136
+
+**Nova tela de Importações.** A tela foi reorganizada para o uso diário:
+
+- **Situação das bases**, no topo: um cartão por base com a data da última importação, "Atualizado hoje", "Em dia" ou o aviso de dias sem atualizar a partir de 15 dias.
+- **Importar do CAD**, em destaque logo abaixo: bases em cartões clicáveis com "Marcar todas", atalhos de período (últimos 7 dias, mês atual e mês anterior), datas e acesso lado a lado, resumo do que será baixado ao lado do botão e as quatro etapas visíveis (bases e período, acesso ao CAD, consulta e download, importação). As bases escolhidas ficam lembradas para a próxima vez.
+- **Importar arquivo**: área para arrastar o arquivo ou clicar, base de destino reconhecida pelo nome do arquivo exportado (grades do CAD de ocorrências, drogas, armas e pessoas, e planilha CVLI do NEAC), conferência automática assim que o arquivo é escolhido e um único botão "Importar em <base>". O escopo parcial ou completo virou uma escolha em dois botões.
+- Auditoria das importações ao lado do arquivo manual e restauração por indicador no fim da tela.
+
+
+**O que mudou.** A opção **MVI CAD (envolvidos)** da tela Importar bases do CAD passou a repetir os passos da exportação manual informados pelo usuário: abre **Pesquisar pessoas** (grade `cad_grid_tb_ocor_despc_envl_envolvidos_pesquisa`, a mesma dos arquivos importados à mão), escolhe o intervalo de datas, seleciona a unidade **10º BPM**, pesquisa, marca **todas as colunas**, aplica, exporta em **XLS**, baixa e importa como MVI CAD.
+
+**Filtro de tipificação removido.** A versão 0.1.130 marcava só as tipificações de MVI antes de pesquisar e interrompia a consulta quando não encontrava esse filtro. A exportação manual não usa esse filtro: o arquivo traz pessoas de todas as naturezas e as regras do GTB separam as vítimas de MVI na importação. Na base local, o arquivo manual tinha 16.443 pessoas, das quais 58 entram no indicador; as demais ficam fora com o motivo registrado (não é vítima, natureza fora da regra ou óbito a confirmar no relato). A automação continua interrompendo a consulta se não encontrar o filtro de unidade, para não baixar pessoas de outras unidades.
+
+**Validação.** Testes da automação com páginas sintéticas (ordem dos passos, ausência do filtro de tipificação, unidade obrigatória, colunas nos dois layouts e importação), testes do frontend para o reconhecimento da base pelo nome do arquivo, os atalhos de período, as etapas do CAD e a situação das bases, e ensaio da tela em navegador com base sintética isolada (atalho de período, base lembrada, arquivo reconhecido como Drogas, conferência automática e importação concluída). A primeira execução na sessão oficial do CAD confirma os controles reais da tela.
 
 ## Navegação direta para a área clicada — 0.1.135
 
