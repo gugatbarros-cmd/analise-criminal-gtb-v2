@@ -20,6 +20,7 @@ from gtb.ai.assistant import interpret as ai_interpret
 from gtb.ai.assistant import rewrite as ai_rewrite
 from gtb.ai.narratives import NarrativeJob
 from gtb.ai.ollama import OllamaClient, OllamaError, OllamaUnavailable, suggested_model
+from gtb.ai.similar import EmbeddingJob, suggested_embedding_model
 from gtb.cad.automation import CadImportManager
 from gtb.db.store import MAX_UPLOAD_BYTES, Store
 from gtb.ingestion.adapters.normalize import SOURCES
@@ -27,7 +28,7 @@ from gtb.ops.auto_update import AutoUpdater, latest_release_version
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.131"
+APP_VERSION = "0.1.132"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -172,6 +173,15 @@ class AssistantRewriteRequest(BaseModel):
     answer: str
 
 
+class SimilarSearchRequest(BaseModel):
+    text: str
+    source: str | None = None
+    city: str | None = None
+    start: date | None = None
+    end: date | None = None
+    limit: int = 10
+
+
 app = FastAPI(title="Análise Criminal GTB 2.0", version=APP_VERSION)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
 app.add_middleware(
@@ -302,7 +312,8 @@ def system_busy() -> bool:
     """Importação, sessão CAD em execução ou atualização já em andamento."""
     with update_lock:
         running = end_if_stuck(update_process, update_started_at)
-    return running or bool(active_data_operations) or cad_busy() or narrative_job.running()
+    return (running or bool(active_data_operations) or cad_busy() or narrative_job.running()
+            or embedding_job.running())
 
 
 def end_if_stuck(process: subprocess.Popen | None, started_at: float) -> bool:
@@ -1028,6 +1039,106 @@ def assistant_rewrite(body: AssistantRewriteRequest) -> dict:
         raise HTTPException(422, str(error)) from error
     except (OllamaUnavailable, OllamaError) as error:
         raise HTTPException(503, str(error)) from error
+
+
+embedding_job = EmbeddingJob(store)
+
+
+def embedding_model(models: list[dict]) -> str | None:
+    chosen = store.ai_setting("embedding_model")
+    return chosen if chosen in {model["name"] for model in models} else suggested_embedding_model(models)
+
+
+def require_embedding_model() -> str:
+    try:
+        model = embedding_model(ollama_client().embedding_models())
+    except (OllamaUnavailable, OllamaError) as error:
+        raise HTTPException(503, str(error)) from error
+    if not model:
+        raise HTTPException(503, "Nenhum modelo de embeddings instalado. No terminal: ollama pull bge-m3")
+    return model
+
+
+@app.get('/ai/similar/status', dependencies=ADMIN_ONLY)
+def similar_status() -> dict:
+    try:
+        models = ollama_client().embedding_models()
+        available = True
+    except (OllamaUnavailable, OllamaError):
+        models, available = [], False
+    model = embedding_model(models) if available else store.ai_setting("embedding_model")
+    return {"available": available, "models": models, "model": model,
+            "job": embedding_job.status(), "summary": store.ai_embedding_summary(model)}
+
+
+@app.post('/ai/similar/settings', dependencies=ADMIN_ONLY)
+def save_similar_settings(body: AiSettingsRequest) -> dict:
+    try:
+        names = {model["name"] for model in ollama_client().embedding_models()}
+    except (OllamaUnavailable, OllamaError) as error:
+        raise HTTPException(503, str(error)) from error
+    if body.model not in names:
+        raise HTTPException(422, "Modelo de embeddings não instalado no Ollama.")
+    store.save_ai_setting("embedding_model", body.model)
+    return {"model": body.model}
+
+
+@app.post('/ai/similar/index', dependencies=ADMIN_ONLY)
+def index_similar(body: AiClassifyRequest) -> dict:
+    if body.limit is not None and not 1 <= body.limit <= 200_000:
+        raise HTTPException(422, "Limite inválido.")
+    model = require_embedding_model()
+    try:
+        return embedding_job.start(model, body.limit)
+    except RuntimeError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@app.post('/ai/similar/cancel', dependencies=ADMIN_ONLY)
+def cancel_similar() -> dict:
+    return embedding_job.cancel()
+
+
+@app.post('/ai/similar/search', dependencies=ADMIN_ONLY)
+def search_similar(body: SimilarSearchRequest) -> dict:
+    text = " ".join(body.text.split())
+    if not 5 <= len(text) <= 1000:
+        raise HTTPException(422, "Descreva o caso com 5 a 1.000 caracteres.")
+    model = require_embedding_model()
+    try:
+        vector = ollama_client().embed(model, [text])[0]
+        items = store.similar_cases(vector, model, source=body.source, city=body.city,
+                                    start=str(body.start) if body.start else None,
+                                    end=str(body.end) if body.end else None, limit=body.limit)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except (OllamaUnavailable, OllamaError) as error:
+        raise HTTPException(503, str(error)) from error
+    return {"model": model, "items": items}
+
+
+@app.get('/ai/similar/records/{source}/{natural_key}', dependencies=ADMIN_ONLY)
+def similar_to_record(source: str, natural_key: str, limit: int = Query(10, ge=1, le=50)) -> dict:
+    model = require_embedding_model()
+    vector = store.record_embedding(source, natural_key, model)
+    if vector is None:
+        raise HTTPException(404, "Este registro ainda não foi indexado.")
+    try:
+        items = store.similar_cases(vector, model, exclude=(source, natural_key), limit=limit)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    return {"model": model, "items": items}
+
+
+@app.get('/ai/similar/series', dependencies=ADMIN_ONLY)
+def similar_series(days: int = Query(90, ge=7, le=365), threshold: float = Query(0.8, ge=0.5, le=0.99),
+                   minimum: int = Query(3, ge=2, le=20)) -> dict:
+    model = require_embedding_model()
+    try:
+        return {"model": model, "items": store.similar_series(model, days=days, threshold=threshold,
+                                                              minimum=minimum)}
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
 
 
 @app.get("/records/{source}")

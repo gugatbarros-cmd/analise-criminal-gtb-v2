@@ -3,6 +3,7 @@
 import ipaddress
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
@@ -81,6 +82,33 @@ class OllamaClient:
                            "parameters": str(details.get("parameter_size", "")),
                            "thinking": "thinking" in capabilities})
         return sorted(models, key=lambda model: model["name"])
+
+    def embedding_models(self) -> list[dict]:
+        """Modelos que geram vetores (embeddings) para busca por semelhança."""
+        models = []
+        for item in self._request("/api/tags", timeout=5).get("models", []):
+            name = str(item.get("name", ""))
+            details = item.get("details") or {}
+            capabilities = item.get("capabilities")
+            family = str(details.get("family", "")).lower()
+            if capabilities is not None:
+                if "embedding" not in capabilities:
+                    continue
+            elif "bert" not in family and not re.search(r"embed|bge|minilm", name, re.IGNORECASE):
+                continue
+            models.append({"name": name, "size": int(item.get("size") or 0),
+                           "parameters": str(details.get("parameter_size", ""))})
+        return sorted(models, key=lambda model: model["name"])
+
+    def embed(self, model: str, texts: list[str]) -> list[list[float]]:
+        """Um vetor por texto; textos longos são cortados pelo próprio Ollama."""
+        reply = self._request("/api/embed", {"model": model, "input": texts, "truncate": True,
+                                             "keep_alive": "10m"})
+        vectors = reply.get("embeddings")
+        if (not isinstance(vectors, list) or len(vectors) != len(texts)
+                or any(not isinstance(vector, list) or not vector for vector in vectors)):
+            raise OllamaError("O Ollama não devolveu um vetor por texto.")
+        return [[float(value) for value in vector] for vector in vectors]
 
     def chat_json(self, model: str, system: str, user: str, schema: dict) -> dict:
         """Resposta em JSON validado pelo esquema, determinística e sem raciocínio exposto."""

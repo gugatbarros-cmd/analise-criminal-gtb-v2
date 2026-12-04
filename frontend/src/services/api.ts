@@ -341,3 +341,30 @@ export function logActivity(action: ActivityAction, detail = ''): void {
 export async function getActivity(page = 1): Promise<AuditPage<ActivityItem>> {
   return json(await apiFetch(`${baseUrl}/audit/activity?page=${page}&size=50`))
 }
+export type SimilarSource = 'ocorrencias' | 'mvi_cad' | 'mvi_neac'
+export type SimilarCase = { source: SimilarSource; natural_key: string; occurrence: string; event_date: string; municipality: string; nature: string; category: string; similarity: number | null; narratives: string[] }
+export type SimilarSeries = { municipality: string; cases: SimilarCase[]; start: string; end: string; natures: string[] }
+export type EmbeddingJob = { state: AiJob['state']; message: string; model: string | null; processed: number; total: number; failures: number; started_at: string | null; finished_at: string | null }
+export type SimilarStatus = { available: boolean; models: { name: string; size: number; parameters: string }[]; model: string | null; job: EmbeddingJob; summary: { indexed: number } }
+export async function getSimilarStatus(): Promise<SimilarStatus> {
+  return json(await apiFetch(`${baseUrl}/ai/similar/status`))
+}
+export async function saveEmbeddingModel(model: string): Promise<{ model: string }> {
+  return json(await apiFetch(`${baseUrl}/ai/similar/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) }))
+}
+export async function startEmbeddingIndex(limit?: number): Promise<EmbeddingJob> {
+  return json(await apiFetch(`${baseUrl}/ai/similar/index`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ limit: limit || null }) }))
+}
+export async function cancelEmbeddingIndex(): Promise<EmbeddingJob> {
+  return json(await apiFetch(`${baseUrl}/ai/similar/cancel`, { method: 'POST' }))
+}
+export async function searchSimilarCases(filters: { text: string; source?: SimilarSource; city?: string; start?: string; end?: string; limit?: number }): Promise<{ model: string; items: SimilarCase[] }> {
+  const body = Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== '' && value !== undefined))
+  return json(await apiFetch(`${baseUrl}/ai/similar/search`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
+}
+export async function getSimilarToRecord(item: Pick<SimilarCase, 'source' | 'natural_key'>, limit = 10): Promise<{ model: string; items: SimilarCase[] }> {
+  return json(await apiFetch(`${baseUrl}/ai/similar/records/${item.source}/${encodeURIComponent(item.natural_key)}?limit=${limit}`))
+}
+export async function getSimilarSeries(days = 90, threshold = 0.8): Promise<{ model: string; items: SimilarSeries[] }> {
+  return json(await apiFetch(`${baseUrl}/ai/similar/series?days=${days}&threshold=${threshold}`))
+}

@@ -1,6 +1,18 @@
 # Andamento da implantação — 03/12/2026
 
-> **Resumo atual (0.1.131).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.132).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## Casos parecidos e séries por modo de agir — 0.1.132
+
+Etapa 4 da frente de IA local. **Etapas 1, 2, 3 e 4 de 5 concluídas: 80% da frente concluída e 20% restante** (rascunhos de relatório e explicação de alertas).
+
+**Indexação local.** O painel "Casos parecidos e séries", em Soluções IA (somente administrador, no aplicativo local e fora da demonstração), transforma os relatos de ocorrências, MVI CAD e MVI NEAC em vetores com um modelo de embeddings do Ollama (recomendado: `ollama pull bge-m3`, cerca de 1,2 GB, multilíngue). O texto indexado é a natureza mais os primeiros 2.000 caracteres do relato; relatos com menos de 30 caracteres ficam de fora. A indexação roda em lotes de 8, salva a cada lote, pode ser interrompida e retomada, e só processa registros novos ou alterados: quando um registro é reimportado com outro conteúdo, o vetor antigo é descartado. Sem placa de vídeo, o bge-m3 indexa cerca de 4 relatos por segundo. Os vetores ficam só no banco local e não entram na sincronização online.
+
+**Busca pelo modo de agir.** O analista descreve o caso com as próprias palavras ("dupla em motocicleta aborda vítima a pé e leva o celular") e recebe os 10 registros mais parecidos, com filtros de base, município e período. Em cada resultado, "Ver casos parecidos com este" usa o próprio relato como ponto de partida. A semelhança aparece em faixas (muito parecido a partir de 85%, parecido a partir de 70%) e serve para indicar onde olhar; a confirmação é sempre a leitura dos relatos.
+
+**Possíveis séries de CVP.** Agrupa três ou mais CVP do mesmo município com relatos parecidos acima da exigência escolhida (75%, 80% ou 85%) e até 30 dias entre um caso e o próximo, nos últimos 30, 90, 180 ou 365 dias. Em teste com o bge-m3 e relatos sintéticos, relatos com o mesmo modo de agir ficaram entre 91% e 93%, e crimes diferentes, entre 53% e 73%; por isso a exigência padrão é 80%.
+
+**Validação.** 232 testes do backend (7 novos para indexação, retomada, descarte de vetor antigo, filtros, séries, falha do Ollama e permissões das rotas `/ai/similar/*`, que exigem administrador e ficam bloqueadas na demonstração), 128 testes do frontend, ruff, verificação de tipos e teste de ponta a ponta com o bge-m3 real sobre dados sintéticos.
 
 ## Stiven: continuações, mais sinônimos e IA local opcional — 0.1.131
 
