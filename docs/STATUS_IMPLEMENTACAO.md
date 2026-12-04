@@ -1,6 +1,14 @@
 # Andamento da implantação — 03/12/2026
 
-> **Resumo atual (0.1.136).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.137).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## MVI CAD: botão Filtrar da tela Pesquisar pessoas — 0.1.137
+
+**Problema.** Na primeira execução no CAD oficial, a importação do MVI CAD parou com "O CAD não mostrou Pesquisa Avançada ou Pesquisar após a etapa anterior". A tela Pesquisar pessoas abre como formulário de filtro e o botão que executa a consulta é **Filtrar**, como no passo a passo manual.
+
+**Correção.** Na base MVI CAD, a automação espera Filtrar, Pesquisa Avançada ou Pesquisar e clica no botão que a tela mostrar, depois de preencher as datas e o 10º BPM. As demais bases não mudam. Se um botão esperado não aparecer em qualquer etapa, a mensagem passa a listar os botões visíveis na tela (somente os rótulos, sem registros), para que o passo seja ajustado sem nova tentativa às cegas.
+
+**Validação.** Testes com página sintética no navegador para o botão Filtrar, teste da ordem dos passos do MVI CAD (datas, unidade e Filtrar) e teste da mensagem com os botões visíveis. A confirmação final depende de nova execução na sessão oficial do CAD.
 
 ## Tela de Importações reorganizada e MVI CAD igual à exportação manual — 0.1.136
 

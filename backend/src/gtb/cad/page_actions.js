@@ -277,5 +277,5 @@ function cadPageAction(action, options = {}) {
     setTimeout(() => target.parentElement.dispatchEvent(new Event('change', { bubbles: true })), 0);
     return { ok: true };
   }
-  return click({ search: 'Pesquisar', advancedSearch: 'Pesquisa Avançada', columnMenu: 'Colunas', exportMenu: 'Exportação', download: 'Baixar' }[action] || '');
+  return click({ search: 'Pesquisar', filter: 'Filtrar', advancedSearch: 'Pesquisa Avançada', columnMenu: 'Colunas', exportMenu: 'Exportação', download: 'Baixar' }[action] || '');
 }

@@ -401,7 +401,7 @@ def test_cad_mvi_uses_envolvidos_grid_with_unit_and_mvi_natures(tmp_path, monkey
         return {"ok": True}
 
     monkeypatch.setattr(manager, "_wait_control", lambda _page, label, *_args: (
-        actions.append(("wait", label)) or ("Pesquisar" if isinstance(label, tuple) else label)))
+        actions.append(("wait", label)) or ("Filtrar" if isinstance(label, tuple) else label)))
     monkeypatch.setattr(manager, "_action", action)
     monkeypatch.setattr(manager, "_select_all_columns", lambda _page, source: actions.append(("select_all", source)))
     monkeypatch.setattr(manager, "_request_xls_download", lambda _page: Download())
@@ -412,10 +412,10 @@ def test_cad_mvi_uses_envolvidos_grid_with_unit_and_mvi_natures(tmp_path, monkey
     page = Page()
     result = manager._download_and_import(page, "2026-11-01", "2026-11-30", "mvi_cad")
     assert page.url.endswith("/cad_grid_tb_ocor_despc_envl_envolvidos_pesquisa/")
-    assert ("wait", ("Pesquisa Avançada", "Pesquisar")) in actions
+    assert ("wait", ("Filtrar", "Pesquisa Avançada", "Pesquisar")) in actions
     assert (("scope", None) in actions) is not dispatch_unit
     assert ("mviNatures", None) not in actions  # como na exportação manual, sem filtro de tipificação
-    assert actions.index(("dateRangeValues", {"startDate": "2026-11-01", "endDate": "2026-11-30"})) < actions.index(("search", None))
+    assert actions.index(("dateRangeValues", {"startDate": "2026-11-01", "endDate": "2026-11-30"})) < actions.index(("filter", None))
     assert ("titular", None) not in actions
     assert ("columns", {"grade": "mvi_cad"}) in actions
     assert ("import", "mvi_cad", "cad_grid_tb_ocor_despc_envl_envolvidos_pesquisa.xls") in actions
@@ -433,3 +433,22 @@ def test_cad_mvi_stops_without_unit_filter(tmp_path, monkeypatch):
     monkeypatch.setattr(manager, "_action", action)
     with pytest.raises(ValueError, match="interrompida"):
         manager._mvi_unit(object())
+
+
+def test_cad_wait_timeout_lists_visible_buttons(tmp_path, monkeypatch):
+    from gtb.cad import automation
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+    monkeypatch.setattr(automation.time, "monotonic", iter([0, 1]).__next__)
+
+    class Page:
+        url = automation.CAD_ORIGIN + "/app/cad/cad_grid_tb_ocor_despc_envl_envolvidos_pesquisa/"
+        frames = None
+
+        def is_closed(self):
+            return False
+
+        def evaluate(self, _script):
+            return ["Limpar", "Filtrar"]
+
+    with pytest.raises(TimeoutError, match="Botões visíveis na tela: Limpar, Filtrar"):
+        manager._wait_control(Page(), ("Pesquisar",), timeout=0)

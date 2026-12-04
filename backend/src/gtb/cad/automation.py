@@ -358,7 +358,34 @@ class CadImportManager:
                         return found.json_value()
                     except PlaywrightError:
                         pass
-        raise TimeoutError(f"O CAD não mostrou {' ou '.join(labels)} após a etapa anterior.")
+        shown = self._visible_controls(page)
+        raise TimeoutError(f"O CAD não mostrou {' ou '.join(labels)} após a etapa anterior."
+                           + (f" Botões visíveis na tela: {', '.join(shown)}." if shown else ""))
+
+    def _visible_controls(self, page) -> list[str]:
+        """Rótulos dos botões visíveis, só para diagnosticar a tela; não lê registros."""
+        context = getattr(page, "context", None)
+        pages = context.pages if context else [page]
+        found: list[str] = []
+        for candidate in pages:
+            if candidate.is_closed() or not candidate.url.startswith(CAD_ORIGIN + "/"):
+                continue
+            for frame in getattr(candidate, "frames", None) or [candidate]:
+                if frame is not candidate and not frame.url.startswith(CAD_ORIGIN + "/"):
+                    continue
+                try:
+                    labels = frame.evaluate(r"""() => [...document.querySelectorAll(
+            'button,input[type="button"],input[type="submit"],a,[role="button"]')]
+              .filter(element => element.getClientRects().length && !element.disabled)
+              .map(element => String(element.textContent || element.value || element.title ||
+                element.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim())
+              .filter(label => label && label.length <= 40)""")
+                except PlaywrightError:
+                    continue
+                for label in labels or []:
+                    if label not in found:
+                        found.append(label)
+        return found[:25]
 
     def _action(self, page, action: str, message: str, options: dict | None = None,
                 progress: int | None = None) -> dict:
@@ -514,8 +541,10 @@ class CadImportManager:
         self._cad_control_frame = page
         if not page.url.startswith(url):
             raise ValueError("A consulta de " + source + " não abriu no CAD.")
-        search_control = self._wait_control(page, ("Pesquisa Avançada", "Pesquisar")
-                                            if source in GRID_SOURCES else "Pesquisar")
+        search_labels = ("Filtrar", "Pesquisa Avançada", "Pesquisar") if source == "mvi_cad" else (
+            ("Pesquisa Avançada", "Pesquisar") if source in GRID_SOURCES else "Pesquisar")
+        search_control = self._wait_control(page, search_labels)
+        search_action = {"Filtrar": "filter", "Pesquisar": "search"}.get(search_control, "advancedSearch")
         self._action(page, "dateRangeMode", "Selecionando o intervalo de datas.", progress=18)
         page.wait_for_timeout(800)
         self._action(page, "dateRangeValues", "Preenchendo as datas da consulta.",
@@ -525,13 +554,11 @@ class CadImportManager:
             # colunas. O arquivo traz pessoas de todas as naturezas; as regras do MVI CAD
             # separam as vítimas na importação, como na importação manual.
             self._mvi_unit(page)
-            search_action = "search" if search_control == "Pesquisar" else "advancedSearch"
             self._action(page, search_action, "Pesquisando pessoas do 10º BPM no CAD.", progress=32)
         elif source in {"drogas", "armas"}:
             self._action(page, "dispatchUnit", "Selecionando Unidade de Despacho 10º BPM.", progress=25)
             if source == "drogas":
                 self._action(page, "titular", "Marcando Titular na ocorrência.", progress=28)
-            search_action = "search" if search_control == "Pesquisar" else "advancedSearch"
             self._action(page, search_action, "Pesquisando " + source + " no CAD.", progress=32)
         else:
             self._action(page, "agency", "Selecionando Polícia Militar.", progress=25)

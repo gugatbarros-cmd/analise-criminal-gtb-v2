@@ -11,6 +11,7 @@ from gtb.db.store import Store
 @pytest.mark.parametrize("label,action", [
     ("Pesquisa Avançada", "advancedSearch"),
     ("Pesquisar", "search"),
+    ("Filtrar", "filter"),
 ])
 def test_drugs_search_accepts_available_cad_control(tmp_path, label, action):
     with sync_playwright() as playwright:
@@ -35,7 +36,7 @@ def test_drugs_search_accepts_available_cad_control(tmp_path, label, action):
                     return page.wait_for_function(*args, **kwargs)
 
             manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
-            assert manager._wait_control(CadPage(), ("Pesquisa Avançada", "Pesquisar")) == label
+            assert manager._wait_control(CadPage(), ("Filtrar", "Pesquisa Avançada", "Pesquisar")) == label
             assert page.evaluate(f"({ACTIONS})('{action}')") == {"ok": True}
             page.wait_for_function("window.clicked === true")
         finally:
