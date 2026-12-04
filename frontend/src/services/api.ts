@@ -101,6 +101,18 @@ export async function reviewAiNarrative(item: AiNarrativeCase, instrument: AiIns
     body: JSON.stringify({ row_hash: item.row_hash, instrument }),
   }))
 }
+export async function getAssistantStatus(): Promise<{ available: boolean; model: string | null }> {
+  return json(await apiFetch(`${baseUrl}/assistant/status`))
+}
+export async function interpretQuestion(question: string, reference: string, indicators: Record<string, string>, cities: string[],
+  previous: import('./insights-model').AiInterpretation | null): Promise<import('./insights-model').AiInterpretation> {
+  return json(await apiFetch(`${baseUrl}/assistant/interpret`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question, reference, indicators, cities, previous }) }))
+}
+export async function rewriteAnswer(question: string, answer: string): Promise<{ text: string; rewritten: boolean; note: string }> {
+  return json(await apiFetch(`${baseUrl}/assistant/rewrite`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question, answer }) }))
+}
 const baseUrl = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 export async function getReportDataset(): Promise<import('./report-model').ReportDataset> {
   return json(await apiFetch(`${baseUrl}/reports/dataset`))

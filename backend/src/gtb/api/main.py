@@ -16,6 +16,8 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from gtb.ai.assistant import interpret as ai_interpret
+from gtb.ai.assistant import rewrite as ai_rewrite
 from gtb.ai.narratives import NarrativeJob
 from gtb.ai.ollama import OllamaClient, OllamaError, OllamaUnavailable, suggested_model
 from gtb.cad.automation import CadImportManager
@@ -25,7 +27,7 @@ from gtb.ops.auto_update import AutoUpdater, latest_release_version
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.130"
+APP_VERSION = "0.1.131"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -157,6 +159,19 @@ class NarrativeInstrumentRequest(BaseModel):
     instrument: str | None = None
 
 
+class AssistantInterpretRequest(BaseModel):
+    question: str
+    reference: str
+    indicators: dict[str, str]
+    cities: list[str]
+    previous: dict[str, str | None] | None = None
+
+
+class AssistantRewriteRequest(BaseModel):
+    question: str
+    answer: str
+
+
 app = FastAPI(title="Análise Criminal GTB 2.0", version=APP_VERSION)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
 app.add_middleware(
@@ -182,7 +197,8 @@ async def authorize(request: Request, call_next):
                               or path.startswith("/assets/"))):
         response = await call_next(request)
     elif demo_mode():
-        if request.method != "GET" or path.startswith(("/auth/", "/audit/", "/ai/", "/mvi/cad/reviews", "/map/location-reviews")):
+        if request.method != "GET" or path.startswith(("/auth/", "/audit/", "/ai/", "/assistant/", "/mvi/cad/reviews",
+                                                         "/map/location-reviews")):
             return JSONResponse({"detail": "Demonstração somente para consulta"}, status_code=403)
         response = await call_next(request)
     elif path in {"/auth/login", "/auth/setup"}:
@@ -969,6 +985,49 @@ def review_narrative(source: str, natural_key: str, body: NarrativeInstrumentReq
     cloud_sync.start()
     cloud_sync.wake.set()
     return result
+
+
+def assistant_model() -> str:
+    try:
+        model = ai_model(ollama_client().models())
+    except (OllamaUnavailable, OllamaError) as error:
+        raise HTTPException(503, str(error)) from error
+    if not model:
+        raise HTTPException(503, "Nenhum modelo instalado no Ollama.")
+    return model
+
+
+@app.get('/assistant/status')
+def assistant_status() -> dict:
+    """Disponível para qualquer perfil: diz se o Stiven pode usar a IA local."""
+    try:
+        model = ai_model(ollama_client().models())
+    except (OllamaUnavailable, OllamaError):
+        return {"available": False, "model": None}
+    return {"available": bool(model), "model": model}
+
+
+@app.post('/assistant/interpret')
+def assistant_interpret(body: AssistantInterpretRequest) -> dict:
+    model = assistant_model()
+    try:
+        return ai_interpret(ollama_client(), model, body.question, body.reference,
+                            body.indicators, body.cities, body.previous)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except (OllamaUnavailable, OllamaError) as error:
+        raise HTTPException(503, str(error)) from error
+
+
+@app.post('/assistant/rewrite')
+def assistant_rewrite(body: AssistantRewriteRequest) -> dict:
+    model = assistant_model()
+    try:
+        return ai_rewrite(ollama_client(), model, body.question, body.answer)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except (OllamaUnavailable, OllamaError) as error:
+        raise HTTPException(503, str(error)) from error
 
 
 @app.get("/records/{source}")

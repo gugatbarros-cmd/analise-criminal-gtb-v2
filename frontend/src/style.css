@@ -82,3 +82,6 @@ body{background:var(--legacy-bg);color:var(--legacy-text)}
 
 /* Cada tela do menu abre no início do conteúdo, logo abaixo do cabeçalho fixo. */
 .legacy-workspace main.shell{scroll-margin-top:calc(var(--legacy-header) + 4px)}
+.assistant-ai-toggle{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:.92em}
+.assistant-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.assistant-note{margin-top:6px;font-size:.88em}

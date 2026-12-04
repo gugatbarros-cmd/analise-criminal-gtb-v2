@@ -12,6 +12,10 @@ DEFAULT_HOST = "http://127.0.0.1:11434"
 COMFORTABLE_MODEL_BYTES = 6 * 1024 ** 3
 
 
+# Janela menor reserva menos memória; cabe um relato de 6.000 caracteres com as instruções.
+CONTEXT_TOKENS = 4096
+
+
 class OllamaUnavailable(RuntimeError):
     """Ollama fechado, não instalado ou sem resposta."""
 
@@ -82,7 +86,7 @@ class OllamaClient:
         """Resposta em JSON validado pelo esquema, determinística e sem raciocínio exposto."""
         body = {"model": model, "stream": False, "format": schema, "think": False,
                 "keep_alive": "10m",
-                "options": {"temperature": 0, "seed": 7, "num_ctx": 8192},
+                "options": {"temperature": 0, "seed": 7, "num_ctx": CONTEXT_TOKENS},
                 "messages": [{"role": "system", "content": system},
                              {"role": "user", "content": user}]}
         reply = self._request("/api/chat", body)

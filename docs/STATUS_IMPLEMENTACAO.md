@@ -1,6 +1,18 @@
 # Andamento da implantação — 03/12/2026
 
-> **Resumo atual (0.1.130).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.131).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## Stiven: continuações, mais sinônimos e IA local opcional — 0.1.131
+
+Etapa 3 da frente de IA local. **Etapas 1, 2 e 3 de 5 concluídas: 60% da frente concluída e 40% restante** (busca de casos parecidos e rascunhos de relatório).
+
+**Continuações.** O Stiven agora entende perguntas que continuam a anterior, como "e em Igaci?", "e no mês anterior?" ou "agora só tentativas". Ele herda indicador, município, período e comparação da pergunta anterior e troca só o que foi dito. "Mês anterior" volta um mês civil, e "ano anterior", um ano civil. Isso é feito por regras, sem IA, e a resposta é imediata.
+
+**Mais sinônimos.** As regras passaram a reconhecer assalto, arrombamento, matar, mortos, executado, latrocínio, feminicídio, briga de casal, companheiro, paredão, foragido, tráfico, revólver e pistola, entre outros. A resposta mostra o que foi entendido (indicador, município, período, comparação e tipo de pergunta) para o analista conferir.
+
+**IA local opcional.** Quando as regras não identificam o indicador, o Stiven pode pedir ao Ollama que interprete a pergunta. O modelo só devolve parâmetros validados (indicador da lista, município do 10º BPM, datas válidas). O que as regras reconheceram explicitamente prevalece, e o cálculo continua sendo o das regras. Há também o botão **Reescrever em texto corrido (IA)**, que descarta a reescrita se ela trouxer qualquer número ausente da resposta calculada. A opção vem **desligada** e fica disponível para todos os perfis só no aplicativo local, nunca na consulta online nem na demonstração.
+
+**Limite de hardware medido.** No computador do administrador (7,4 GB de RAM, sem placa de vídeo, com VS Code e navegador abertos), restavam 0,6 GB livres. O modelo `qwen3.5:4b` ficou quase todo fora da memória e respondeu a 1,4 token por segundo, levando de 1 a 5 minutos por pergunta e errando parte das interpretações. Por isso o ganho principal desta versão está nas regras e nas continuações. A janela de contexto do Ollama caiu de 8.192 para 4.096 tokens, reduzindo a memória reservada, inclusive na leitura de relatos. Para usar a IA com fluidez, o recomendado é um computador com 16 GB de RAM ou placa de vídeo, ou fechar outros programas durante o uso. Testes cobrem a validação da interpretação, a recusa de valores fora da lista, a reescrita sem números novos, as continuações, a prioridade das regras e os novos sinônimos. Implementação funcional: **100% concluída**; validação operacional: **90% concluída, 10% restante**.
 
 ## MVI CAD pela importação automática do CAD — 0.1.130
 

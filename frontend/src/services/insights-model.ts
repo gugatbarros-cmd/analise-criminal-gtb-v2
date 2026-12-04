@@ -395,9 +395,13 @@ export function bulletinWhatsapp(bulletin: Bulletin, issued = new Date()): strin
 
 const cityAliases = bpmCities.map(city => ({ city, key: fold(city) }))
 const indicatorWords: [RegExp, IndicatorId][] = [
-  [/tentativa/, 'tentativas'], [/neac/, 'mvi-neac'], [/mvi|homicid|morte|assassin/, 'mvi-cad'], [/cvp|roubo|furto|patrimon/, 'cvp'],
-  [/domestic|mulher|maria da penha/, 'domestica'], [/tco/, 'tco'], [/sossego|barulho|som alto/, 'sossego'], [/mandado/, 'mandados'],
-  [/visita/, 'visitas'], [/arma/, 'armas'], [/droga|entorpecente|maconha|cocaina|crack/, 'drogas'], [/ocorrencia/, 'ocorrencias'],
+  // A ordem importa: a primeira expressão que casar define o indicador.
+  [/tentativa/, 'tentativas'], [/neac/, 'mvi-neac'],
+  [/mvi|homicid|morte|assassin|latrocin|feminicid|\bmatar|mataram|\bmortos?\b|executad/, 'mvi-cad'],
+  [/cvp|roubo|furto|patrimon|assalt|arromb|saidinha/, 'cvp'],
+  [/domestic|mulher|maria da penha|briga de casal|companheir|esposa|marido/, 'domestica'], [/tco|termo circunstanciado/, 'tco'],
+  [/sossego|barulho|som alto|paredao|perturbac/, 'sossego'], [/mandado|foragid/, 'mandados'],
+  [/visita/, 'visitas'], [/arma|revolver|pistola|espingarda/, 'armas'], [/droga|entorpecente|maconha|cocaina|crack|trafico/, 'drogas'], [/ocorrencia/, 'ocorrencias'],
 ]
 export type ParsedQuestion = { indicator: IndicatorId | null; city: string; range: Range; compare: Range | null; periodLabel: string; intent: 'total' | 'where' | 'when' | 'alerts' | 'series' | 'projection' }
 
@@ -429,9 +433,126 @@ export function parseQuestion(question: string, reference: string): ParsedQuesti
   return { indicator, city, range, compare, periodLabel, intent }
 }
 
+/** Parâmetros devolvidos pela IA local, já conferidos pelo servidor. */
+export type AiInterpretation = { indicator: string | null; city: string; start: string; end: string; compare: 'none' | 'previous' | 'last_year' | 'custom'; compare_start: string; compare_end: string; intent: 'total' | 'where' | 'when' | 'alerts' | 'series' | 'projection' }
+
+const validDay = (value: string) => {
+  const time = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(value + 'T12:00:00Z') : NaN
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value
+}
+const lastYear = (day: string) => `${Number(day.slice(0, 4)) - 1}${day.slice(4)}`.replace('-02-29', '-02-28')
+
+/** Rótulo do período em português: mês inteiro, ano inteiro ou intervalo de datas. */
+export function periodName(range: Range, reference: string): string {
+  const [year, month] = [Number(range.start.slice(0, 4)), Number(range.start.slice(5, 7))]
+  if (range.start.slice(0, 7) === range.end.slice(0, 7) && range.start.endsWith('-01')
+    && (range.end === `${range.start.slice(0, 8)}${String(daysInMonth(year, month)).padStart(2, '0')}` || range.end === reference)) return `${monthNames[month - 1]} de ${year}`
+  if (range.start === `${year}-01-01` && (range.end === `${year}-12-31` || range.end === reference)) return `${year}`
+  return rangeLabel(range)
+}
+
+/** Converte a interpretação da IA; devolve null se algo não for aceitável, e o Stiven usa as regras. */
+export function parsedFromAi(ai: AiInterpretation, reference: string): ParsedQuestion | null {
+  const indicator = ai.indicator === null ? null : insightIndicators.find(item => item.id === ai.indicator)?.id
+  if (indicator === undefined) return null
+  if (ai.city && !bpmCities.includes(ai.city)) return null
+  if (!validDay(ai.start) || !validDay(ai.end) || ai.start > ai.end) return null
+  if (!['total', 'where', 'when', 'alerts', 'series', 'projection'].includes(ai.intent)) return null
+  const range = { start: ai.start, end: ai.end }
+  let compare: Range | null = null
+  if (ai.compare === 'previous') compare = previousRange(range)
+  else if (ai.compare === 'last_year') compare = { start: lastYear(range.start), end: lastYear(range.end) }
+  else if (ai.compare === 'custom') {
+    if (!validDay(ai.compare_start) || !validDay(ai.compare_end) || ai.compare_start > ai.compare_end) return null
+    compare = { start: ai.compare_start, end: ai.compare_end }
+  } else if (ai.compare !== 'none') return null
+  return { indicator, city: ai.city, range, compare, periodLabel: periodName(range, reference), intent: ai.intent }
+}
+
+const intentNames: Record<ParsedQuestion['intent'], string> = { total: 'quantidade', where: 'onde ocorre', when: 'quando ocorre', alerts: 'alertas', series: 'possíveis séries', projection: 'projeção' }
+
+/** Resumo do que foi entendido, para o analista conferir a interpretação. */
+export function interpretationLabel(parsed: ParsedQuestion): string {
+  return [parsed.indicator ? indicatorLabel(parsed.indicator) : 'todos os indicadores', parsed.city || '10º BPM',
+    rangeLabel(parsed.range), parsed.compare ? `comparado a ${rangeLabel(parsed.compare)}` : '', intentNames[parsed.intent]]
+    .filter(Boolean).join(' · ')
+}
+
 export function answerQuestion(question: string, data: InsightsDataset): string {
+  return answerParsed(parseQuestion(question, referenceDay(data.rows)), data)
+}
+
+/** Sinônimos enviados à IA: o analista escreve "roubos" e "homicídios", não "CVP" e "MVI". */
+export const aiIndicatorHints: Record<IndicatorId, string> = {
+  cvp: 'CVP: roubos, furtos, assaltos, crimes contra o patrimônio',
+  tentativas: 'Tentativas de homicídio, feminicídio ou latrocínio',
+  'mvi-cad': 'MVI CAD: homicídios, mortes violentas, assassinatos, latrocínios, feminicídios (padrão para homicídios)',
+  'mvi-neac': 'MVI NEAC: homicídios pela base do NEAC, só quando a pergunta citar NEAC',
+  domestica: 'Violência doméstica: violência contra a mulher, Maria da Penha',
+  tco: 'TCO: termos circunstanciados', ocorrencias: 'Ocorrências: total de ocorrências atendidas',
+  sossego: 'Perturbação do sossego: som alto, barulho', mandados: 'Mandados cumpridos, prisões por mandado',
+  visitas: 'Visitas orientativas, visitas comunitárias', armas: 'Armas apreendidas', drogas: 'Apreensões de drogas: maconha, cocaína, crack',
+}
+
+const periodWords = /\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|20\d{2})\b|semana|\bmes\b|ultimos \d+ dias|este ano|neste ano|ano atual/
+const compareWords = /compar|versus|\bx\b|em relacao|aument|diminu|cresc|\bcai|caiu|redu/
+const plainText = (question: string) => question.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+
+/** Pergunta curta que continua a anterior: "e em Igaci?", "e no mês anterior?", "agora só tentativas". */
+export function isFollowUp(question: string): boolean {
+  const text = plainText(question).trim()
+  return text.length <= 60 && /^(e|agora|so|somente|apenas|e se|mas)\b/.test(text)
+}
+
+const fullMonth = (range: Range) => range.start.endsWith('-01') && range.start.slice(0, 7) === range.end.slice(0, 7)
+  && range.end === `${range.start.slice(0, 8)}${String(daysInMonth(Number(range.start.slice(0, 4)), Number(range.start.slice(5, 7)))).padStart(2, '0')}`
+const fullYear = (range: Range) => range.start.endsWith('-01-01') && range.end === `${range.start.slice(0, 4)}-12-31`
+
+/** Período imediatamente anterior, respeitando mês e ano civis. */
+export function periodBefore(range: Range): Range {
+  if (fullMonth(range)) {
+    const year = Number(range.start.slice(0, 4)), month = Number(range.start.slice(5, 7))
+    const [y, m] = month === 1 ? [year - 1, 12] : [year, month - 1]
+    return { start: `${y}-${String(m).padStart(2, '0')}-01`, end: `${y}-${String(m).padStart(2, '0')}-${String(daysInMonth(y, m)).padStart(2, '0')}` }
+  }
+  if (fullYear(range)) { const y = Number(range.start.slice(0, 4)) - 1; return { start: `${y}-01-01`, end: `${y}-12-31` } }
+  return previousRange(range)
+}
+
+/** Continuação: herda a pergunta anterior e troca só o que foi dito agora, sem IA. */
+export function followUp(previous: ParsedQuestion, question: string, reference: string): ParsedQuestion {
+  const text = plainText(question)
+  const rules = parseQuestion(question, reference)
+  // "e no mês anterior?" volta a partir da pergunta anterior; mês ou ano citado vale como período novo.
+  const relative = /anterior|antes/.test(text) && !/\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|20\d{2})\b/.test(text)
+  const explicitPeriod = !relative && periodWords.test(text)
+  const range = relative ? periodBefore(previous.range) : explicitPeriod ? rules.range : previous.range
+  const compare = explicitPeriod && rules.compare ? rules.compare
+    : compareWords.test(text) ? periodBefore(range)
+    : range === previous.range ? previous.compare : null
+  return { indicator: rules.indicator || previous.indicator, city: rules.city || previous.city, range, compare,
+    periodLabel: periodName(range, reference), intent: rules.intent !== 'total' ? rules.intent : previous.intent }
+}
+
+/** Pergunta anterior no formato da IA, para dar contexto a uma nova interpretação. */
+export function toInterpretation(parsed: ParsedQuestion): AiInterpretation {
+  return { indicator: parsed.indicator, city: parsed.city, start: parsed.range.start, end: parsed.range.end,
+    compare: parsed.compare ? 'custom' : 'none', compare_start: parsed.compare?.start || '', compare_end: parsed.compare?.end || '', intent: parsed.intent }
+}
+
+/** O que as regras viram explicitamente prevalece; a IA só completa o que faltou. */
+export function mergeParsed(rules: ParsedQuestion, ai: ParsedQuestion, question: string, reference: string): ParsedQuestion {
+  const text = plainText(question)
+  const explicitPeriod = periodWords.test(text)
+  const range = explicitPeriod ? rules.range : ai.range
+  const compare = explicitPeriod && rules.compare ? rules.compare : ai.compare ?? (compareWords.test(text) ? periodBefore(range) : null)
+  return { indicator: rules.indicator ?? ai.indicator, city: rules.city || ai.city, range, compare,
+    periodLabel: periodName(range, reference), intent: rules.intent !== 'total' ? rules.intent : ai.intent }
+}
+
+/** Resposta calculada a partir dos parâmetros já interpretados, por regras ou pela IA. */
+export function answerParsed(parsed: ParsedQuestion, data: InsightsDataset): string {
   const reference = referenceDay(data.rows)
-  const parsed = parseQuestion(question, reference)
   const place = parsed.city ? ` em ${parsed.city}` : ' no 10º BPM'
   if (parsed.intent === 'alerts') {
     const alerts = detectAlerts(data.rows, { reference }).filter(alert => !parsed.city || alert.scope.includes(parsed.city)).filter(alert => !parsed.indicator || alert.indicator === parsed.indicator)
