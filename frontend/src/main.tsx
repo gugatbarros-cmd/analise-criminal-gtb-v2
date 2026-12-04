@@ -904,7 +904,12 @@ function App() {
         </Page>
         <Page show={page === 'assistente-local'}>
           <div id="assistente-local">
-            <LocalAssistant summary={summary.data} year={year ? Number(year) : undefined} municipality={municipality || undefined} aiAllowed={!isCloud && !demo} />
+            <LocalAssistant
+              summary={summary.data}
+              year={year ? Number(year) : undefined}
+              municipality={municipality || undefined}
+              aiAllowed={!isCloud && !demo}
+            />
             {!isCloud && !demo && auth.data?.role === 'admin' && (
               <Suspense fallback={<p role="status">Carregando o motor de IA…</p>}>
                 <AiEngine />
