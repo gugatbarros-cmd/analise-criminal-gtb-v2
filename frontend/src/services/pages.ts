@@ -14,3 +14,9 @@ export const pagesWithoutFilters = new Set(['importacoes', 'perfil', 'online-syn
 export const intelligenceTargets: Record<string, 'alertas' | 'boletim' | 'tendencia'> = {
   inteligencia: 'alertas', 'boletim-semanal': 'boletim', 'metas-indicadores': 'tendencia',
 }
+
+/** Área da tela onde o item do menu deve abrir (o id do elemento); sem id, abre no início. */
+export function areaForTarget(target: string): string {
+  if (target in intelligenceTargets) return 'inteligencia'
+  return target
+}

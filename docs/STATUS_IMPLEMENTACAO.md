@@ -1,6 +1,14 @@
 # Andamento da implantação — 03/12/2026
 
-> **Resumo atual (0.1.134).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.135).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## Navegação direta para a área clicada — 0.1.135
+
+**O que mudou.** Ao clicar em um item do menu ou em um cartão de indicador do painel, o GTB passa a abrir direto na área do indicador. Por exemplo, Drogas abre na análise de drogas e TCO na análise de TCO. Antes, a tela abria no início, com os filtros de ano e município, e era preciso rolar até a análise. Os filtros continuam acima da área: basta rolar para cima para alterá-los.
+
+**Detalhes.** Enquanto os gráficos acima terminam de carregar e empurram a área para baixo, o GTB reposiciona a tela por até 1 segundo, e para assim que o usuário rola, toca, clica ou digita. Boletim semanal e Metas e tendências abrem na Central de inteligência. Telas sem área própria (como Importações e Meu perfil) abrem no início do conteúdo.
+
+**Validação.** Testes do frontend para a navegação direta (área do indicador, início do conteúdo quando não há área, nova tentativa durante o carregamento e interrupção quando o usuário rola ou faz outra navegação), verificação de tipos e Prettier.
 
 ## Drogas: filtro por tipo de ocorrência — 0.1.134
 

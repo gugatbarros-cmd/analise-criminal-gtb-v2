@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { pageForTarget, pagesWithoutFilters } from './pages'
+import { areaForTarget, pageForTarget, pagesWithoutFilters } from './pages'
 
 it('cada item do menu abre a própria tela', () => {
   expect(pageForTarget('')).toBe('dashboard')
@@ -14,4 +14,11 @@ it('cada item do menu abre a própria tela', () => {
   expect(pageForTarget('painel-tv')).toBe('painel-tv')
   expect(pagesWithoutFilters.has('importacoes')).toBe(true)
   expect(pagesWithoutFilters.has('cvp')).toBe(false)
+})
+
+it('cada item do menu abre direto na sua área', () => {
+  expect(areaForTarget('drogas')).toBe('drogas')
+  expect(areaForTarget('tco')).toBe('tco')
+  expect(areaForTarget('mvi-neac')).toBe('mvi-neac')
+  expect(areaForTarget('boletim-semanal')).toBe('inteligencia')
 })
