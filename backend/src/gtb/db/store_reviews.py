@@ -93,7 +93,10 @@ class StoreReviewMixin:
                 ORDER BY natural_key""").fetchall()
             locations = db.execute("""SELECT source, natural_key, row_hash, latitude, longitude
                 FROM map_location_overrides ORDER BY source, natural_key, row_hash""").fetchall()
-        return hashlib.sha256(json.dumps([rows, locations], ensure_ascii=False).encode()).hexdigest()
+            instruments = db.execute("""SELECT source, natural_key, row_hash, instrument
+                FROM narrative_instrument_overrides ORDER BY source, natural_key, row_hash""").fetchall()
+        return hashlib.sha256(json.dumps([rows, locations, instruments],
+                                         ensure_ascii=False).encode()).hexdigest()
 
     def review_mvi_cad(self, natural_key: str, row_hash: str, decision: str,
                        category: str | None, reviewer: str,

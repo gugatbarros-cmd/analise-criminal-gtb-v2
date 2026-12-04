@@ -74,6 +74,7 @@ const MonthlyChart = lazy(() => import('./components/MonthlyChart').then(module 
 const SummaryReport = lazy(() => import('./components/SummaryReport').then(module => ({ default: module.SummaryReport })))
 const SpecializedReport = lazy(() => import('./components/SpecializedReport').then(module => ({ default: module.SpecializedReport })))
 const IntelligenceCenter = lazy(() => import('./components/IntelligenceCenter').then(module => ({ default: module.IntelligenceCenter })))
+const AiEngine = lazy(() => import('./components/AiEngine').then(module => ({ default: module.AiEngine })))
 const TvPanel = lazy(() => import('./components/IntelligenceCenter').then(module => ({ default: module.TvPanel })))
 const ReportCenter = lazy(() => import('./components/ReportCenter').then(module => ({ default: module.ReportCenter })))
 
@@ -904,6 +905,11 @@ function App() {
         <Page show={page === 'assistente-local'}>
           <div id="assistente-local">
             <LocalAssistant summary={summary.data} year={year ? Number(year) : undefined} municipality={municipality || undefined} />
+            {!isCloud && !demo && auth.data?.role === 'admin' && (
+              <Suspense fallback={<p role="status">Carregando o motor de IA…</p>}>
+                <AiEngine />
+              </Suspense>
+            )}
           </div>
         </Page>
         <Page show={page === 'importacoes'}>

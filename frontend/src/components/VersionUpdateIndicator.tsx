@@ -3,7 +3,7 @@ import { isCloud } from '../services/cloud'
 import { getMe, getSessionToken } from '../services/auth'
 import {
   APP_VERSION, IDLE_RELOAD_MINUTES, autoUpdateHint, autoUpdateStatus, getPublishedVersion, installedVersion, isNewerVersion,
-  localUpdateRequest, millisecondsSinceInteraction, requestAutoInstall, startInteractionTracking, type AutoUpdateStatus,
+  localUpdateRequest, millisecondsSinceInteraction, requestAutoInstall, staleInterfaceAfterReload, startInteractionTracking, type AutoUpdateStatus,
 } from '../services/version-update'
 
 type UpdateState = 'checking' | 'current' | 'available' | 'ahead' | 'unavailable' | 'updating'
@@ -23,6 +23,7 @@ export function VersionUpdateIndicator() {
   const [canInstall, setCanInstall] = useState(false)
   const [automatic, setAutomatic] = useState<AutoUpdateStatus | null>(null)
   const [restarting, setRestarting] = useState(false)
+  const [stale, setStale] = useState('')
   const checking = useRef(false)
   const updating = useRef(false)
   const installingRef = useRef(false)
@@ -59,6 +60,7 @@ export function VersionUpdateIndicator() {
         const installed = await installedVersion()
         if (!active) return
         setRestarting(false)
+        if (staleInterfaceAfterReload(installed)) { setStale(installed); return }
         if (isNewerVersion(installed, APP_VERSION)) { reloadWithVersion(installed); return }
         if (getSessionToken()) {
           const status = await autoUpdateStatus()
@@ -151,6 +153,11 @@ export function VersionUpdateIndicator() {
       : automatic?.enabled
         ? 'O sistema confere a publicação e instala sozinho quando ficar sem uso.'
         : canInstall ? 'Use “Atualizar agora” para instalar.' : 'Peça ao administrador para instalar a atualização.'
+  if (stale) return <aside className="version-update-indicator version-update-available version-update-overdue" aria-live="polite" aria-label="Estado da versão do sistema">
+    <span className="version-update-dot" aria-hidden="true" />
+    <div><strong>Versão {stale} instalada · feche e abra o GTB</strong>
+      <small>A janela ainda mostra a interface {APP_VERSION}. Encerre o GTB2-Local no Gerenciador de Tarefas (ou reinicie o computador) e abra pelo atalho.</small></div>
+  </aside>
   const autoPending = !isCloud && !!automatic?.enabled && !!automatic.pending_version && !automatic.install_requested
   return <aside className={`version-update-indicator version-update-${shownState}${automatic?.overdue && shownState === 'available' ? ' version-update-overdue' : ''}`} aria-live="polite" aria-label="Estado da versão do sistema">
     <span className="version-update-dot" aria-hidden="true" />

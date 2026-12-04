@@ -48,3 +48,41 @@ def test_drug_count_weight_and_coverage(tmp_path):
 def test_unknown_unit_is_not_summed_as_grams():
     assert drug_weight_grams(drug(**{"Unidade de medida": "comprimidos"})) is None
     assert drug_weight_grams(drug(**{"Quantidade apreendida": "-5"})) is None
+
+
+def test_drug_weight_counts_only_the_titular_team(tmp_path):
+    """O CAD repete a droga para cada guarnição; o apoio não pode somar de novo."""
+    column = "Titular ou Apoio na ocorrência?"
+    store = Store(tmp_path / "data" / "gtb.duckdb")
+    store.import_file("drogas", "drugs.csv", csv_bytes([
+        drug(**{column: "TI"}),
+        drug(**{"ID OCOR DESPC ENVL DROG": "DRG-SYN-002", column: "AP"}),
+        drug(**{"ID OCOR DESPC ENVL DROG": "DRG-SYN-003", column: "Apoio"}),
+        drug(**{"ID OCOR DESPC ENVL DROG": "DRG-SYN-004", column: "Titular",
+                "Tipo de droga": "Cocaína", "Quantidade apreendida": "1", "Unidade de medida": "kg"}),
+    ]))
+    analysis = store.drugs_analysis()
+    assert analysis["total"] == 2
+    assert analysis["total_weight_grams"] == 1500
+    assert store.summary()["drug_weight_grams"] == 1500
+    excluded = [item for item in store.records("drogas")["items"] if not item["eligible"]]
+    assert len(excluded) == 2
+    assert all("titular" in item["reason"] for item in excluded)
+    assert drug_weight_grams(drug(**{column: "AP"})) is None
+
+
+def test_drug_support_rows_saved_before_the_rule_are_excluded_once(tmp_path):
+    column = "Titular ou Apoio na ocorrência?"
+    path = tmp_path / "data" / "gtb.duckdb"
+    store = Store(path)
+    store.import_file("drogas", "drugs.csv", csv_bytes([
+        drug(**{column: "TI"}), drug(**{"ID OCOR DESPC ENVL DROG": "DRG-SYN-002", column: "AP"}),
+    ]))
+    # Simula base antiga: a linha de apoio tinha entrado no indicador.
+    with store._connect() as db:
+        db.execute("UPDATE record_versions SET eligible = true, reason = '' WHERE source = 'drogas'")
+        db.execute("DELETE FROM storage_migrations WHERE name = 'drogas-somente-titular'")
+    assert store.drugs_analysis()["total"] == 2
+    reopened = Store(path)
+    assert reopened.drugs_analysis()["total"] == 1
+    assert reopened.drugs_analysis()["total_weight_grams"] == 500

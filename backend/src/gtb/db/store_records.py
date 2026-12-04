@@ -3,6 +3,7 @@
 import json
 from datetime import date as calendar_date
 
+from gtb.db.store_ai import REVIEWED_INSTRUMENT_SQL
 from gtb.db.store_common import (
     indicator_evidence,
 )
@@ -72,8 +73,8 @@ class StoreRecordsMixin:
         where = " AND ".join(clauses)
         with self.lock, self._connect() as db:
             selection = f"""SELECT natural_key, event_date, municipality, occurrence, victim, nature,
-                category, eligible, reason, version, indicators, raw_json FROM record_versions
-                WHERE {where} ORDER BY event_date DESC, occurrence, victim, natural_key"""
+                category, eligible, reason, version, indicators, {REVIEWED_INSTRUMENT_SQL},
+                raw_json FROM record_versions WHERE {where} ORDER BY event_date DESC, occurrence, victim, natural_key"""
             if arm_type or situation or drug_type or team_name or officer_registration or nature_filter:
                 rows = []
                 total = 0
@@ -107,9 +108,9 @@ class StoreRecordsMixin:
         columns = ("natural_key", "event_date", "municipality", "occurrence", "victim", "nature", "category",
                    "eligible", "reason", "version", "indicators")
         return {"total": total, "page": page, "size": size,
-                "items": [dict(zip(columns, row[:-1])) | {
+                "items": [dict(zip(columns, row[:-2])) | {
                     "solution": pick(json.loads(row[-1]), "solution") if source == "ocorrencias" else "",
-                    "instrument": declared_instrument(json.loads(row[-1]))
+                    "instrument": declared_instrument(json.loads(row[-1]), row[-2])
                     if source.startswith("mvi_") else "",
                     "action_evidence": indicator_evidence(row[-1], source, indicator),
                     "arm_quantity": arm_quantity(json.loads(row[-1])) if source == "armas" else None,

@@ -1,6 +1,26 @@
 # Andamento da implantação — 03/12/2026
 
-> **Resumo atual (0.1.127).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.129).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## Drogas contam somente para o titular da ocorrência — 0.1.129
+
+O CAD repete a mesma droga para cada guarnição envolvida na ocorrência, com a coluna "Titular ou Apoio na ocorrência?". A importação automática já marcava o filtro Titular no CAD, mas o adaptador aceitava linhas de apoio, por exemplo de uma planilha exportada sem esse filtro. Nesse caso, o peso e a quantidade de apreensões eram somados uma vez por guarnição. Agora a linha de apoio (AP ou Apoio) fica fora do indicador, com o motivo "Registro de apoio: drogas contam somente para o titular da ocorrência" na auditoria, e o cálculo do peso a ignora em todas as telas, relatórios e na consulta online. Uma migração única retira do indicador as linhas de apoio já gravadas. A base local conferida em 03/12/2026 (784 linhas, todas de titular) não muda de valor. Testes sintéticos cobrem titular, apoio e a migração da base antiga.
+
+## Motor de IA local com Ollama — 0.1.129
+
+Início da frente de IA local, planejada em cinco etapas: (1) base de integração com o Ollama, (2) classificação de relatos, (3) Stiven com IA, (4) busca de casos parecidos e séries por embeddings e (5) rascunhos de relatório e explicação de alertas. **Etapas 1 e 2 concluídas: 40% da frente concluída e 60% restante.**
+
+**Base (etapa 1).** O pacote `gtb.ai` conversa com o Ollama apenas por endereço de loopback (`http://127.0.0.1:11434`, ajustável por `GTB_OLLAMA_HOST`), ignora o proxy do sistema e recusa qualquer outro endereço, para que nenhum relato saia do computador. O custo continua R$ 0. As respostas usam JSON com esquema fixo, temperatura 0 e semente fixa. A tela sugere automaticamente o maior modelo instalado que caiba com folga na memória (até 6 GB) e permite escolher outro. Sem o Ollama, o GTB funciona como antes, com as regras atuais.
+
+**Classificação de relatos (etapa 2).** O novo painel **Motor de IA local**, em Soluções IA (somente administrador, no aplicativo local e fora da demonstração), lê em segundo plano os relatos de MVI CAD e NEAC elegíveis que não trazem o meio empregado em coluna própria. A leitura é salva caso a caso, pode ser interrompida e retomada, e o sistema não se atualiza sozinho enquanto ela roda. Quando a IA concorda com as regras, nada muda. Quando discorda, o caso entra na fila **Conferir divergências**, com as duas respostas, a confiança, o trecho citado e o relato. Se o trecho citado não existir no relato, a confiança cai para no máximo 30% e o caso recebe um aviso. **A sugestão da IA nunca altera indicador sozinha.** Só a confirmação do analista grava o meio, que passa a valer na análise MVI, na lista de registros, na Central de inteligência e na sincronização online. A decisão vale apenas para a versão conferida do registro: se a base for reimportada com o registro alterado, o caso volta para a IA e para a conferência.
+
+Teste real nesta máquina (sem placa de vídeo, 7 GB de RAM) com 8 relatos sintéticos: `qwen3.5:4b` acertou 8 de 8, contra 5 de 8 das regras atuais, em cerca de 25 a 30 segundos por relato; `qwen2.5:1.5b` acertou 5 de 8, com erros de alta confiança, e não é recomendado. As regras atuais erraram "pauladas", "facadas" e "socos e chutes" (formas no plural ou sem termo previsto). Testes automatizados cobrem endereço somente local, Ollama ausente, citação inventada, fila só com divergências, decisão humana alterando e reabertura restaurando o indicador, e permissões das rotas `/ai/`. Implementação funcional do sistema: **100% concluída**; validação operacional: **90% concluída, 10% restante**.
+
+## Janela que recarregava sem parar após atualizar — 0.1.128
+
+Depois da instalação automática da 0.1.127, a janela do GTB passou a recarregar a cada poucos segundos. O atualizador era iniciado pelo próprio GTB e herdava as variáveis internas do PyInstaller (`_PYI_*`). Ao reiniciar, o GTB novo reaproveitava a pasta temporária da versão antiga e servia a interface anterior; a página via que a versão instalada era mais nova que a sua, recarregava e recebia de novo a interface antiga.
+
+Agora o GTB inicia o atualizador e o download antecipado sem essas variáveis e com `PYINSTALLER_RESET_ENVIRONMENT=1`, e o atualizador as remove antes de reabrir o GTB, que passa a extrair a versão nova numa pasta própria. Como proteção extra, se a página já recarregou pedindo a versão instalada e continua antiga, ela para de recarregar e mostra o aviso para fechar e abrir o GTB. Testes cobrem o ambiente limpo do atualizador e a detecção do laço. Implementação funcional: **100% concluída**; validação operacional: **90% concluída, 10% restante**.
 
 ## Atualizador que não trava — 0.1.127
 

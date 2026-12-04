@@ -17,6 +17,7 @@ from gtb.db.store_common import (
     CAD_ADAPTER_VERSION,
     source_adapter_version,
 )
+from gtb.indicators.drugs import SUPPORT_NOTE, drug_support_row
 from gtb.indicators.mvi_time import mvi_hour
 from gtb.ingestion.adapters.mvi_fields import project_mvi_fields
 from gtb.ingestion.adapters.normalize import SOURCES, normalize, pick
@@ -108,6 +109,28 @@ class StoreSchemaMixin:
             finally:
                 if stage:
                     stage.unlink(missing_ok=True)
+
+    def _exclude_drug_support_rows(self) -> None:
+        """Tira dos indicadores as linhas de apoio de drogas gravadas antes da regra do titular."""
+        with self.lock, self._connect() as db:
+            if db.execute("SELECT 1 FROM storage_migrations WHERE name = 'drogas-somente-titular'").fetchone():
+                return
+            rows = db.execute("""SELECT natural_key, version, raw_json FROM record_versions
+                WHERE source = 'drogas' AND eligible""").fetchall()
+            support = [[natural_key, version] for natural_key, version, raw in rows
+                       if drug_support_row(json.loads(raw))]
+            db.execute("BEGIN TRANSACTION")
+            try:
+                if support:
+                    db.executemany("""UPDATE record_versions SET eligible = false, reason = ?
+                        WHERE source = 'drogas' AND natural_key = ? AND version = ?""",
+                                   [[SUPPORT_NOTE, *item] for item in support])
+                db.execute("INSERT INTO storage_migrations VALUES ('drogas-somente-titular', ?)",
+                           [datetime.now(UTC)])
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
 
     def _compress_legacy_xls(self) -> None:
         """Converte originais XLS locais sem perder bytes ou mudar o hash do lote."""

@@ -56,12 +56,12 @@ def incident_neighborhood(source: str, row: dict) -> str:
     return "" if source == "mvi_neac" else pick(row, "neighborhood")[:100].strip()
 
 
-def narrative_tags(source: str, row: dict) -> list[str]:
+def narrative_tags(source: str, row: dict, reviewed: str | None = None) -> list[str]:
     if source not in NARRATIVE_SOURCES:
         return []
     text = plain(" ".join([*narrative_values(row), pick(row, "instrument")]))
     tags = {label for label, pattern in TAGS if pattern.search(text)}
-    instrument = infer_narrative_instrument(row) if source == "mvi_cad" else ""
+    instrument = (reviewed or infer_narrative_instrument(row)) if source == "mvi_cad" else ""
     if instrument in {"Arma de fogo", "Arma branca"}:
         tags.add(instrument)
     return sorted(tags)
@@ -70,14 +70,16 @@ def narrative_tags(source: str, row: dict) -> list[str]:
 def insights_dataset(store) -> dict:
     with store.lock, store._connect() as db:
         records = db.execute("""SELECT v.source,v.event_date,v.municipality,v.nature,v.category,
-            v.eligible,v.indicators,v.raw_json,m.latitude,m.longitude
-            FROM record_versions v LEFT JOIN map_location_overrides m
+            v.eligible,v.indicators,v.raw_json,m.latitude,m.longitude,o.instrument
+            FROM record_versions v LEFT JOIN narrative_instrument_overrides o
+              ON v.source = o.source AND v.natural_key = o.natural_key AND v.row_hash = o.row_hash LEFT JOIN map_location_overrides m
               ON v.source = m.source AND v.natural_key = m.natural_key AND v.row_hash = m.row_hash
             WHERE v.is_current ORDER BY v.source,v.event_date,v.natural_key""").fetchall()
         updated = db.execute("SELECT max(imported_at) FROM import_batches").fetchone()[0]
         goals = store.goals()
     groups: dict[tuple, dict] = {}
-    for source, day, city, nature, category, eligible, indicators, raw, manual_lat, manual_lon in records:
+    for (source, day, city, nature, category, eligible, indicators, raw, manual_lat, manual_lon,
+         reviewed) in records:
         fields = json.loads(raw)
         hour = record_hour(fields)
         street = neighborhood = ""
@@ -93,7 +95,7 @@ def insights_dataset(store) -> dict:
         if source == "guarnicoes":
             group = team_group(canonical_team(team_field(fields, "team")))
             points = team_complexity(nature or "", pick(fields, "solution"))[0]
-        tags = narrative_tags(source, fields) if eligible else []
+        tags = narrative_tags(source, fields, reviewed) if eligible else []
         identity = (source, day.isoformat(), hour, city, neighborhood, street, latitude, longitude,
                     nature or "", category or "", eligible, tuple(sorted(indicators)), group,
                     tuple(tags))

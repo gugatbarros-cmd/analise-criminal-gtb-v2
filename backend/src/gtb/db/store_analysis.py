@@ -4,6 +4,7 @@ import json
 import re
 from datetime import date as calendar_date
 
+from gtb.db.store_ai import REVIEWED_INSTRUMENT_SQL
 from gtb.indicators.arms import arm_field, arm_quantity, arm_restricted, arm_seized
 from gtb.indicators.drugs import drug_field, drug_weight_grams
 from gtb.indicators.mvi_time import mvi_hour, time_band
@@ -211,15 +212,15 @@ class StoreAnalysisMixin:
             classifications = db.execute(f"""SELECT category, count(*) AS total
                 FROM record_versions WHERE {where}
                 GROUP BY category ORDER BY total DESC, category""", params).fetchall()
-            instrument_rows = db.execute(f"""SELECT raw_json, municipality, category FROM record_versions
-                WHERE {where}""", params).fetchall()
+            instrument_rows = db.execute(f"""SELECT raw_json, municipality, category,
+                {REVIEWED_INSTRUMENT_SQL} FROM record_versions WHERE {where}""", params).fetchall()
         instruments: dict[str, int] = {}
         bands: dict[str, int] = {}
         city_bands: dict[str, dict[str, object]] = {}
         valid_hours = 0
-        for raw_json, city, category in instrument_rows:
+        for raw_json, city, category, reviewed in instrument_rows:
             raw = json.loads(raw_json)
-            group = declared_instrument(raw)
+            group = declared_instrument(raw, reviewed)
             instruments[group] = instruments.get(group, 0) + 1
             city_profile = city_bands.setdefault(city, {"total": 0, "valid": 0, "bands": {}})
             city_profile["total"] += 1

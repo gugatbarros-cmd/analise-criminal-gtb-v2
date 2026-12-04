@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from gtb.indicators.arms import arm_field, arm_identity
-from gtb.indicators.drugs import drug_identity, drug_type
+from gtb.indicators.drugs import SUPPORT_NOTE, drug_identity, drug_support_row, drug_type
 from gtb.indicators.mvi_narrative import infer_consumed_cad_homicide, infer_narrative_instrument
 from gtb.indicators.rules import (
     cvp_class,
@@ -90,8 +90,8 @@ def pick(row: dict[str, str], field: str) -> str:
     return ""
 
 
-def declared_instrument(row: dict[str, str]) -> str:
-    """Prioriza meio estruturado; depois lê relato afirmativo da própria fonte."""
+def structured_instrument(row: dict[str, str]) -> str:
+    """Meio informado em coluna própria da fonte; vazio quando ausente ou genérico."""
     normalized = {key(column): value for column, value in row.items() if column.strip()}
     for alias in ALIASES["instrument"]:
         value = normalized.get(key(alias))
@@ -99,7 +99,12 @@ def declared_instrument(row: dict[str, str]) -> str:
             group = mvi_instrument(str(value))
             if group != "Não identificado":
                 return group
-    return infer_narrative_instrument(row)
+    return ""
+
+
+def declared_instrument(row: dict[str, str], reviewed: str | None = None) -> str:
+    """Prioriza meio estruturado; depois a conferência humana do relato; por fim as regras."""
+    return structured_instrument(row) or reviewed or infer_narrative_instrument(row)
 
 
 @dataclass(frozen=True)
@@ -174,7 +179,7 @@ def normalize(source: str, row: dict[str, str]) -> Record:
         natural_key = drug_identity(row, when.year)
         category = drug_type(row)
         indicators = ()
-        eligible, reason = True, ""
+        eligible, reason = (False, SUPPORT_NOTE) if drug_support_row(row) else (True, "")
     elif source == "guarnicoes":
         natural_key = team_identity(row, occurrence, when.year)
         category = canonical_team(team_field(row, "team"))

@@ -35,3 +35,15 @@ def test_update_status_reads_only_known_phases(tmp_path, monkeypatch):
         "phase": "downloading", "message": "Baixando...", "progress": 42}
     status.write_text('{"phase":"downloading","message":"Baixando...","progress":120}', encoding="utf-8")
     assert client.get("/system/update/status", headers={"Authorization": f"Bearer {token}"}).json()["phase"] == "failed"
+
+
+def test_updater_environment_drops_pyinstaller_state(monkeypatch):
+    # Herdadas, essas variáveis fazem o GTB reiniciado reaproveitar a pasta temporária antiga.
+    monkeypatch.setenv("_PYI_APPLICATION_HOME_DIR", r"C:\Temp\_MEI000001")
+    monkeypatch.setenv("_PYI_ARCHIVE_FILE", r"C:\GTB\GTB2-Local.exe")
+    monkeypatch.setenv("_PYI_PARENT_PROCESS_LEVEL", "1")
+    monkeypatch.setenv("GTB_DATA_DIR", r"C:\dados-sinteticos")
+    environment = main.child_environment()
+    assert not [key for key in environment if key.upper().startswith("_PYI_")]
+    assert environment["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+    assert environment["GTB_DATA_DIR"] == r"C:\dados-sinteticos"

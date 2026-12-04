@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { autoUpdateHint, getPublishedVersion, IDLE_RELOAD_MINUTES, isNewerVersion } from './version-update'
+import { autoUpdateHint, getPublishedVersion, IDLE_RELOAD_MINUTES, isNewerVersion, staleInterfaceAfterReload } from './version-update'
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('indicador de atualização', () => {
+  it('não recarrega de novo quando a interface continua antiga após recarregar', () => {
+    const base = 'http://127.0.0.1:8000/'
+    expect(staleInterfaceAfterReload('0.1.127', base, '0.1.123')).toBe(false)
+    expect(staleInterfaceAfterReload('0.1.127', base + '?appVersion=0.1.127', '0.1.123')).toBe(true)
+    expect(staleInterfaceAfterReload('0.1.127', base + '?appVersion=0.1.126', '0.1.123')).toBe(false)
+    expect(staleInterfaceAfterReload('0.1.127', base + '?appVersion=0.1.127', '0.1.127')).toBe(false)
+  })
+
   it('compara componentes da versão numericamente', () => {
     expect(isNewerVersion('0.1.95', '0.1.94')).toBe(true)
     expect(isNewerVersion('0.2.0', '0.1.94')).toBe(true)

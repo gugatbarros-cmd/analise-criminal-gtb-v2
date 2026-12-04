@@ -76,6 +76,31 @@ export async function reviewMviCad(naturalKey: string, rowHash: string, decision
     body: JSON.stringify({ row_hash: rowHash, decision, category, evidence_note: evidenceNote, death_date: deathDate }),
   }))
 }
+export type AiInstrument = 'Arma de fogo' | 'Arma branca' | 'Outros meios' | 'Não identificado'
+export type AiJob = { state: 'idle' | 'running' | 'done' | 'cancelled' | 'error'; message: string; model: string | null; processed: number; total: number; agreements: number; disagreements: number; failures: number; started_at: string | null; finished_at: string | null }
+export type AiStatus = { available: boolean; message: string; host: string; version: string; models: { name: string; size: number; parameters: string; thinking: boolean }[]; model: string | null; job: AiJob; summary: { classified: number; agreements: number; pending: number; reviewed: number } }
+export type AiNarrativeCase = { source: MviSource; natural_key: string; row_hash: string; occurrence: string; event_date: string; municipality: string; category: string; rule_instrument: AiInstrument; ai_instrument: AiInstrument; confidence: number; evidence: string; evidence_found: boolean; model: string; decision: AiInstrument | null; reviewer: string | null; reviewed_at: string | null; narratives: string[] }
+export async function getAiStatus(): Promise<AiStatus> {
+  return json(await apiFetch(`${baseUrl}/ai/status`))
+}
+export async function saveAiModel(model: string): Promise<{ model: string }> {
+  return json(await apiFetch(`${baseUrl}/ai/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) }))
+}
+export async function startAiClassification(limit?: number): Promise<AiJob> {
+  return json(await apiFetch(`${baseUrl}/ai/narratives/classify`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ limit: limit || null }) }))
+}
+export async function cancelAiClassification(): Promise<AiJob> {
+  return json(await apiFetch(`${baseUrl}/ai/narratives/cancel`, { method: 'POST' }))
+}
+export async function getAiNarrativeReviews(page = 1, status = 'pending'): Promise<AuditPage<AiNarrativeCase>> {
+  return json(await apiFetch(`${baseUrl}/ai/narratives/reviews?page=${page}&status=${status}`))
+}
+export async function reviewAiNarrative(item: AiNarrativeCase, instrument: AiInstrument | null): Promise<void> {
+  await json(await apiFetch(`${baseUrl}/ai/narratives/reviews/${item.source}/${encodeURIComponent(item.natural_key)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ row_hash: item.row_hash, instrument }),
+  }))
+}
 const baseUrl = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 export async function getReportDataset(): Promise<import('./report-model').ReportDataset> {
   return json(await apiFetch(`${baseUrl}/reports/dataset`))

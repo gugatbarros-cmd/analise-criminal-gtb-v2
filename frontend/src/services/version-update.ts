@@ -105,3 +105,11 @@ export function startInteractionTracking(): () => void {
   for (const name of events) window.addEventListener(name, handler, { passive: true, capture: true })
   return () => { for (const name of events) window.removeEventListener(name, handler, { capture: true }) }
 }
+
+/**
+ * Já recarregou pedindo esta versão e a interface continua antiga: o servidor está servindo
+ * arquivos velhos. Recarregar de novo entraria em laço; é preciso fechar e abrir o GTB.
+ */
+export function staleInterfaceAfterReload(installed: string, href = window.location.href, current = APP_VERSION) {
+  return new URL(href).searchParams.get('appVersion') === installed && isNewerVersion(installed, current)
+}

@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 
 from gtb.db.neac_upgrade import upgrade_neac
+from gtb.db.store_ai import StoreAiMixin
 from gtb.db.store_analysis import StoreAnalysisMixin
 from gtb.db.store_common import (  # noqa: F401 - reexportados para compatibilidade
     ADAPTER_VERSION,
@@ -24,7 +25,7 @@ from gtb.db.store_schema import StoreSchemaMixin
 
 
 class Store(StoreSchemaMixin, StoreReviewMixin, StoreImportMixin, StoreAnalysisMixin,
-            StoreRecordsMixin, StorePlanningMixin):
+            StoreRecordsMixin, StorePlanningMixin, StoreAiMixin):
     def __init__(self, path: Path):
         self.path = path
         self.lock = threading.RLock()
@@ -32,8 +33,10 @@ class Store(StoreSchemaMixin, StoreReviewMixin, StoreImportMixin, StoreAnalysisM
         with self._connect() as db:
             self._schema(db)
             self._planning_schema(db)
+            self._ai_schema(db)
         self._upgrade_occurrences()
         self._upgrade_cad()
         upgrade_neac(self)
         self._compress_legacy_xls()
         self._reduce_existing_mvi_cad()
+        self._exclude_drug_support_rows()

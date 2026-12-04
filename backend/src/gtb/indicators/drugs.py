@@ -28,6 +28,22 @@ def drug_field(row: dict[str, str], field: str) -> str:
     return ""
 
 
+SUPPORT_NOTE = "Registro de apoio: drogas contam somente para o titular da ocorrência"
+
+
+def drug_support_row(row: dict[str, str]) -> bool:
+    """Linha da guarnição de apoio; o mesmo material já consta na linha do titular.
+
+    O CAD repete a droga para cada guarnição envolvida (titular e apoio). Somar as
+    linhas de apoio conta o mesmo material duas ou mais vezes.
+    """
+    for column, value in row.items():
+        if key(column).startswith("titularouapoio"):
+            answer = key(str(value))
+            return answer in {"ap", "a"} or answer.startswith("apoio")
+    return False
+
+
 def drug_identity(row: dict[str, str], year: int) -> str:
     for column, value in row.items():
         if "idocordespcenvldrog" in key(column) and str(value).strip():
@@ -62,6 +78,8 @@ def drug_quantity(row: dict[str, str]) -> float | None:
 
 
 def drug_weight_grams(row: dict[str, str]) -> float | None:
+    if drug_support_row(row):
+        return None
     quantity = drug_quantity(row)
     if quantity is None:
         return None

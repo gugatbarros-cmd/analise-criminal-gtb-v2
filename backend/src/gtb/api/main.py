@@ -16,6 +16,8 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from gtb.ai.narratives import NarrativeJob
+from gtb.ai.ollama import OllamaClient, OllamaError, OllamaUnavailable, suggested_model
 from gtb.cad.automation import CadImportManager
 from gtb.db.store import MAX_UPLOAD_BYTES, Store
 from gtb.ingestion.adapters.normalize import SOURCES
@@ -23,7 +25,7 @@ from gtb.ops.auto_update import AutoUpdater, latest_release_version
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.127"
+APP_VERSION = "0.1.129"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -142,6 +144,19 @@ class MapLocationReviewRequest(BaseModel):
     longitude: float | None = None
 
 
+class AiSettingsRequest(BaseModel):
+    model: str
+
+
+class AiClassifyRequest(BaseModel):
+    limit: int | None = None
+
+
+class NarrativeInstrumentRequest(BaseModel):
+    row_hash: str
+    instrument: str | None = None
+
+
 app = FastAPI(title="Análise Criminal GTB 2.0", version=APP_VERSION)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
 app.add_middleware(
@@ -167,7 +182,7 @@ async def authorize(request: Request, call_next):
                               or path.startswith("/assets/"))):
         response = await call_next(request)
     elif demo_mode():
-        if request.method != "GET" or path.startswith(("/auth/", "/audit/", "/mvi/cad/reviews", "/map/location-reviews")):
+        if request.method != "GET" or path.startswith(("/auth/", "/audit/", "/ai/", "/mvi/cad/reviews", "/map/location-reviews")):
             return JSONResponse({"detail": "Demonstração somente para consulta"}, status_code=403)
         response = await call_next(request)
     elif path in {"/auth/login", "/auth/setup"}:
@@ -271,7 +286,7 @@ def system_busy() -> bool:
     """Importação, sessão CAD em execução ou atualização já em andamento."""
     with update_lock:
         running = end_if_stuck(update_process, update_started_at)
-    return running or bool(active_data_operations) or cad_busy()
+    return running or bool(active_data_operations) or cad_busy() or narrative_job.running()
 
 
 def end_if_stuck(process: subprocess.Popen | None, started_at: float) -> bool:
@@ -295,6 +310,17 @@ def updater_running() -> bool:
 
 def windows_powershell() -> Path:
     return Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+
+
+def child_environment() -> dict[str, str]:
+    """Ambiente para o atualizador sem as variáveis internas do PyInstaller.
+
+    Herdadas, elas fazem o GTB reiniciado reaproveitar a pasta temporária da versão antiga
+    e servir a interface anterior, o que recarrega a janela sem parar.
+    """
+    environment = {key: value for key, value in os.environ.items() if not key.upper().startswith("_PYI_")}
+    environment["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return environment
 
 
 def prefetch_running() -> bool:
@@ -328,7 +354,7 @@ def launch_prefetch() -> None:
             prefetch_process = subprocess.Popen(
                 [str(windows_powershell()), "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
                  "-File", str(script), "-AllowRunning", "-DownloadOnly", "-StatusFile", str(prefetch_status_file)],
-                cwd=str(script.parent), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                cwd=str(script.parent), env=child_environment(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
         except OSError as error:
             raise RuntimeError("Não foi possível iniciar o download antecipado.") from error
@@ -372,7 +398,7 @@ def launch_updater() -> bool:
             update_process = subprocess.Popen(
                 [str(powershell), "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
                  "-File", str(script), "-AllowRunning", "-Restart", "-StatusFile", str(update_status_file)],
-                cwd=str(script.parent), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                cwd=str(script.parent), env=child_environment(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
         except OSError:
             raise UpdateBlocked(503, "Não foi possível iniciar o atualizador do Windows.") from None
@@ -853,6 +879,91 @@ def review_map_location(source: str, natural_key: str, body: MapLocationReviewRe
         result = store.review_map_location(source, natural_key, body.row_hash,
                                            body.latitude, body.longitude,
                                            request.state.user['username'])
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    cloud_sync.start()
+    cloud_sync.wake.set()
+    return result
+
+
+narrative_job = NarrativeJob(store)
+
+
+def ollama_client() -> OllamaClient:
+    return OllamaClient()
+
+
+def ai_model(models: list[dict]) -> str | None:
+    """Modelo escolhido pelo administrador, se ainda instalado; senão a sugestão automática."""
+    chosen = store.ai_setting("model")
+    names = {model["name"] for model in models}
+    return chosen if chosen in names else suggested_model(models)
+
+
+@app.get('/ai/status', dependencies=ADMIN_ONLY)
+def ai_status() -> dict:
+    client = ollama_client()
+    try:
+        version = client.version()
+        models = client.models()
+        available, message = True, ""
+    except (OllamaUnavailable, OllamaError) as error:
+        version, models, available, message = "", [], False, str(error)
+    return {"available": available, "message": message, "host": client.host,
+            "version": version, "models": models,
+            "model": ai_model(models) if available else store.ai_setting("model"),
+            "job": narrative_job.status(), "summary": store.ai_narrative_summary()}
+
+
+@app.post('/ai/settings', dependencies=ADMIN_ONLY)
+def save_ai_settings(body: AiSettingsRequest) -> dict:
+    try:
+        names = {model["name"] for model in ollama_client().models()}
+    except (OllamaUnavailable, OllamaError) as error:
+        raise HTTPException(503, str(error)) from error
+    if body.model not in names:
+        raise HTTPException(422, "Modelo não instalado no Ollama.")
+    store.save_ai_setting("model", body.model)
+    return {"model": body.model}
+
+
+@app.post('/ai/narratives/classify', dependencies=ADMIN_ONLY)
+def classify_narratives(body: AiClassifyRequest) -> dict:
+    if body.limit is not None and not 1 <= body.limit <= 100_000:
+        raise HTTPException(422, "Limite inválido.")
+    try:
+        model = ai_model(ollama_client().models())
+    except (OllamaUnavailable, OllamaError) as error:
+        raise HTTPException(503, str(error)) from error
+    if not model:
+        raise HTTPException(503, "Nenhum modelo instalado no Ollama. Instale um, por exemplo: ollama pull qwen3.5:4b")
+    try:
+        return narrative_job.start(model, body.limit)
+    except RuntimeError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@app.post('/ai/narratives/cancel', dependencies=ADMIN_ONLY)
+def cancel_narratives() -> dict:
+    return narrative_job.cancel()
+
+
+@app.get('/ai/narratives/reviews', dependencies=ADMIN_ONLY)
+def narrative_reviews(page: int = Query(1, ge=1), size: int = Query(10, ge=1, le=50),
+                      status: str = 'pending') -> dict:
+    try:
+        return store.ai_narrative_reviews(page, size, status)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.post('/ai/narratives/reviews/{source}/{natural_key}', dependencies=ADMIN_ONLY)
+def review_narrative(source: str, natural_key: str, body: NarrativeInstrumentRequest,
+                     request: Request) -> dict:
+    try:
+        result = store.review_narrative_instrument(source, natural_key, body.row_hash,
+                                                   body.instrument,
+                                                   request.state.user['username'])
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
     cloud_sync.start()

@@ -270,6 +270,9 @@ try {
   if ($Restart) {
     $previousNoBrowser = $env:GTB_NO_BROWSER
     $env:GTB_NO_BROWSER = '1'
+    # Sem isso o GTB novo herda a pasta temporaria da versao antiga e serve a interface anterior.
+    Get-ChildItem Env: | Where-Object { $_.Name -like '_PYI_*' } | ForEach-Object { Remove-Item -LiteralPath "Env:$($_.Name)" }
+    $env:PYINSTALLER_RESET_ENVIRONMENT = '1'
     try {
       Start-Process -FilePath (Join-Path $PSScriptRoot 'GTB2-Local.exe') -WorkingDirectory $PSScriptRoot -WindowStyle Hidden | Out-Null
     } finally {
