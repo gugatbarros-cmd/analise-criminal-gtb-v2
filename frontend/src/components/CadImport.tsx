@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { cancelCadImport, disconnectCad, getCadStatus, startCadImport, submitCadToken } from '../services/api'
+import { cancelCadImport, disconnectCad, getCadStatus, startCadImport, submitCadToken, type CadSource } from '../services/api'
 import { cadPeriodError } from '../services/cad-period'
 
 export function CadImport({ onComplete }: { onComplete: () => void }) {
@@ -17,9 +17,10 @@ export function CadImport({ onComplete }: { onComplete: () => void }) {
   const [occurrences, setOccurrences] = useState(true)
   const [drugs, setDrugs] = useState(false)
   const [arms, setArms] = useState(false)
+  const [mvi, setMvi] = useState(false)
   const [lastCpf, setLastCpf] = useState(() => { try { return localStorage.getItem('gtb-v2-last-cad-cpf') || '' } catch { return '' } })
   const status = useQuery({ queryKey: ['cad-status'], queryFn: getCadStatus, refetchInterval: 1500 })
-  const start = useMutation({ mutationFn: ({ cpf, password, first, last, sources }: { cpf: string; password: string; first: string; last: string; sources: ('ocorrencias' | 'drogas' | 'armas')[] }) =>
+  const start = useMutation({ mutationFn: ({ cpf, password, first, last, sources }: { cpf: string; password: string; first: string; last: string; sources: CadSource[] }) =>
     startCadImport(cpf, password, first, last, sources), onSuccess: () => { setLocalError(''); void status.refetch() },
     onError: error => setLocalError(error.message) })
   const verify = useMutation({ mutationFn: submitCadToken,
@@ -53,10 +54,11 @@ export function CadImport({ onComplete }: { onComplete: () => void }) {
       const invalid = cadPeriodError(first, last)
       setDateError(invalid)
       if (invalid) return
-      const sources: ('ocorrencias' | 'drogas' | 'armas')[] = []
+      const sources: CadSource[] = []
       if (occurrences) sources.push('ocorrencias')
       if (drugs) sources.push('drogas')
       if (arms) sources.push('armas')
+      if (mvi) sources.push('mvi_cad')
       if (!sources.length) { setLocalError('Marque pelo menos uma base do CAD.'); return }
       const value = password.current?.value || ''
       const documentId = (cpf.current?.value || '').replace(/\D/g, '')
@@ -76,6 +78,7 @@ export function CadImport({ onComplete }: { onComplete: () => void }) {
         <label><input type="checkbox" checked={occurrences} onChange={event => setOccurrences(event.target.checked)} /> Ocorrências</label>
         <label><input type="checkbox" checked={drugs} onChange={event => setDrugs(event.target.checked)} /> Drogas</label>
         <label><input type="checkbox" checked={arms} onChange={event => setArms(event.target.checked)} /> Armas</label>
+        <label title="Grade de envolvidos do CAD, só tipificações de MVI e tentativas"><input type="checkbox" checked={mvi} onChange={event => setMvi(event.target.checked)} /> MVI CAD (envolvidos)</label>
       </fieldset>
       <label>Data inicial<input ref={startInput} type="date" value={startDate} onChange={event => { setStartDate(event.target.value); setDateError('') }} onInput={event => { if (event.currentTarget.validity.badInput) setDateError('Confira a data inicial: o dia informado não existe neste mês.') }} aria-invalid={!!dateError} required /></label>
       <label>Data final<input ref={endInput} type="date" value={endDate} min={startDate} onChange={event => { setEndDate(event.target.value); setDateError('') }} onInput={event => { if (event.currentTarget.validity.badInput) setDateError('Confira a data final: o dia informado não existe neste mês.') }} aria-invalid={!!dateError} required /></label>

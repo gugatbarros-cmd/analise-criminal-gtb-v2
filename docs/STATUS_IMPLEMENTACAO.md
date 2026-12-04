@@ -1,6 +1,12 @@
 # Andamento da implantação — 03/12/2026
 
-> **Resumo atual (0.1.129).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.130).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## MVI CAD pela importação automática do CAD — 0.1.130
+
+A tela **Importar bases do CAD** ganhou a opção **MVI CAD (envolvidos)**. Ela abre a grade de envolvidos do CAD (`cad_grid_tb_ocor_despc_envl_envolvidos_pesquisa`), a mesma de onde saiu o arquivo de MVI CAD importado à mão em 25/11/2026. A automação preenche o intervalo de datas, restringe ao 10º BPM (pela Unidade de Despacho ou, se a grade usar outro formato, por Órgão e Unidade), marca somente as tipificações de homicídio, feminicídio, latrocínio e lesão corporal seguida de morte, incluindo tentativas e excluindo culposos e trânsito, seleciona todas as colunas, baixa o XLS e importa como MVI CAD. Como essa grade traz pessoas de todas as naturezas, a consulta **para com aviso** se não encontrar o filtro de tipificação ou de unidade, ou se o filtro já tiver opções fora de MVI, em vez de baixar envolvidos sem relação com MVI. Autores que vierem no arquivo continuam fora do indicador, como na importação manual.
+
+Os nomes exatos dos filtros dessa grade ainda não foram conferidos na tela oficial: a primeira execução é o teste real. Se o CAD mostrar outro rótulo, a mensagem de erro indica qual filtro faltou. Testes cobrem o fluxo com os dois formatos de unidade, a interrupção sem filtro de unidade, a seleção só de MVI em lista dupla e em lista única, a recusa com filtro ausente ou com opções estranhas e os dois layouts de colunas. Implementação funcional: **100% concluída**; validação operacional: **90% concluída, 10% restante**.
 
 ## Drogas contam somente para o titular da ocorrência — 0.1.129
 

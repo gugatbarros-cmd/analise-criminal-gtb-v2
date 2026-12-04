@@ -23,7 +23,12 @@ MENU_URL = CAD_ORIGIN + MENU_PATH
 OCCURRENCES_URL = CAD_ORIGIN + "/app/cad/cad_grid_tb_ocor_consulta_com_cadastro/"
 DRUGS_URL = CAD_ORIGIN + "/app/cad/cad_grid_droga_boletim/"
 ARMS_URL = CAD_ORIGIN + "/app/cad/cad_grid_arma_boletim/"
-CAD_SOURCES = ("ocorrencias", "drogas", "armas")
+# Grade de envolvidos (vítimas, autores e outros) de onde sai o MVI CAD.
+MVI_URL = CAD_ORIGIN + "/app/cad/cad_grid_tb_ocor_despc_envl_envolvidos_pesquisa/"
+CAD_SOURCES = ("ocorrencias", "drogas", "armas", "mvi_cad")
+SOURCE_URLS = {"ocorrencias": OCCURRENCES_URL, "drogas": DRUGS_URL, "armas": ARMS_URL,
+               "mvi_cad": MVI_URL}
+GRID_SOURCES = {"drogas", "armas", "mvi_cad"}
 TOKEN_WORDS = re.compile(r"token|c[oó]digo|verification|otp|2fa", re.IGNORECASE)
 ACTIONS = Path(__file__).with_name("page_actions.js").read_text(encoding="utf-8").strip()
 XLS_DOWNLOAD_TIMEOUT_SECONDS = 15 * 60
@@ -81,7 +86,7 @@ class CadImportManager:
         check_period(start_date, end_date)
         sources = sources if sources is not None else ["ocorrencias"]
         if not sources or len(sources) != len(set(sources)) or any(source not in CAD_SOURCES for source in sources):
-            raise ValueError("Marque ocorrências, drogas e/ou armas para consultar o CAD.")
+            raise ValueError("Marque ocorrências, drogas, armas e/ou MVI CAD para consultar o CAD.")
         with self.lock:
             if self.worker and self.worker.is_alive():
                 if self.session_owner != owner:
@@ -375,7 +380,7 @@ class CadImportManager:
         initial_count = None
         for _ in range(200):
             inventory = self._action(page, "columnInventory", "Selecionando as colunas do relatório.",
-                                     {"grade": source if source in {"drogas", "armas"} else "occurrences"})
+                                     {"grade": source if source in GRID_SOURCES else "occurrences"})
             if not inventory.get("count"):
                 self._set("filtering", "Todas as colunas foram selecionadas.", progress=70)
                 return
@@ -404,7 +409,7 @@ class CadImportManager:
             active_page.mouse.up()
             active_page.wait_for_timeout(350)
             after = self._action(page, "columnInventory", "Conferindo as colunas selecionadas.",
-                                 {"grade": source if source in {"drogas", "armas"} else "occurrences"})
+                                 {"grade": source if source in GRID_SOURCES else "occurrences"})
             if after.get("count", 0) >= inventory["count"]:
                 raise ValueError("O CAD não confirmou a seleção de uma coluna.")
             selected = initial_count - after.get("count", 0)
@@ -486,23 +491,42 @@ class CadImportManager:
             for candidate in watched:
                 candidate.remove_listener("download", received_download)
 
+    def _mvi_unit(self, page) -> None:
+        """Restringe ao 10º BPM pelo filtro que a grade de envolvidos oferecer."""
+        try:
+            self._action(page, "dispatchUnit", "Selecionando Unidade de Despacho 10º BPM.", progress=25)
+            return
+        except ValueError as dispatch_error:
+            try:
+                self._action(page, "scope", "Selecionando Polícia Militar e 10º BPM.", progress=25)
+            except ValueError as scope_error:
+                raise ValueError("A grade de envolvidos não mostrou filtro de unidade reconhecível "
+                                 f"({dispatch_error}; {scope_error}). A consulta foi interrompida "
+                                 "para não baixar envolvidos de outras unidades.") from None
+
     def _download_and_import(self, page, start_date: str, end_date: str,
                              source: str = "ocorrencias") -> dict:
         if source not in CAD_SOURCES:
             raise ValueError("Base do CAD inválida.")
-        url = {"ocorrencias": OCCURRENCES_URL, "drogas": DRUGS_URL, "armas": ARMS_URL}[source]
+        url = SOURCE_URLS[source]
         page.goto(url, wait_until="load", timeout=45000)
         self._cad_control_page = page
         self._cad_control_frame = page
         if not page.url.startswith(url):
             raise ValueError("A consulta de " + source + " não abriu no CAD.")
         search_control = self._wait_control(page, ("Pesquisa Avançada", "Pesquisar")
-                                            if source in {"drogas", "armas"} else "Pesquisar")
+                                            if source in GRID_SOURCES else "Pesquisar")
         self._action(page, "dateRangeMode", "Selecionando o intervalo de datas.", progress=18)
         page.wait_for_timeout(800)
         self._action(page, "dateRangeValues", "Preenchendo as datas da consulta.",
                      {"startDate": start_date, "endDate": end_date}, progress=22)
-        if source in {"drogas", "armas"}:
+        if source == "mvi_cad":
+            self._mvi_unit(page)
+            self._action(page, "mviNatures", "Selecionando as tipificações de MVI e tentativas.",
+                         progress=28)
+            search_action = "search" if search_control == "Pesquisar" else "advancedSearch"
+            self._action(page, search_action, "Pesquisando envolvidos de MVI no CAD.", progress=32)
+        elif source in {"drogas", "armas"}:
             self._action(page, "dispatchUnit", "Selecionando Unidade de Despacho 10º BPM.", progress=25)
             if source == "drogas":
                 self._action(page, "titular", "Marcando Titular na ocorrência.", progress=28)
@@ -518,7 +542,7 @@ class CadImportManager:
         self._wait_control(page, "Aplicar")
         self._select_all_columns(page, source)
         self._action(page, "columns", "Aplicando todas as colunas.",
-                     {"grade": source if source in {"drogas", "armas"} else "occurrences"}, progress=72)
+                     {"grade": source if source in GRID_SOURCES else "occurrences"}, progress=72)
         self._wait_control(page, "Exportação", 120000)
         self._action(page, "exportMenu", "Abrindo as opções de exportação.", progress=75)
         page.wait_for_timeout(300)

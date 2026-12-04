@@ -130,8 +130,9 @@ export async function getCadStatus(): Promise<CadStatus> {
   return json(await apiFetch(`${baseUrl}/cad/status`))
 }
 
+export type CadSource = 'ocorrencias' | 'drogas' | 'armas' | 'mvi_cad'
 export async function startCadImport(cpf: string, password: string, startDate: string, endDate: string,
-  sources: ('ocorrencias' | 'drogas' | 'armas')[]): Promise<CadStatus> {
+  sources: CadSource[]): Promise<CadStatus> {
   return json(await apiFetch(`${baseUrl}/cad/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ cpf, password, start_date: startDate, end_date: endDate, sources }) }))
 }

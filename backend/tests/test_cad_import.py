@@ -369,3 +369,66 @@ def test_cad_waits_for_large_xls_beyond_two_minutes(tmp_path, monkeypatch):
 
     assert manager._request_xls_download(Page()) is download
     assert elapsed[0] >= 180
+
+
+@pytest.mark.parametrize("dispatch_unit", [True, False])
+def test_cad_mvi_uses_envolvidos_grid_with_unit_and_mvi_natures(tmp_path, monkeypatch, dispatch_unit):
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+    actions = []
+
+    class Page:
+        url = ""
+
+        def goto(self, url, **_kwargs):
+            self.url = url
+
+        def wait_for_timeout(self, _milliseconds):
+            pass
+
+    class Download:
+        suggested_filename = "cad_grid_tb_ocor_despc_envl_envolvidos_pesquisa.xls"
+
+        def failure(self):
+            return None
+
+        def save_as(self, path):
+            path.write_bytes(b"synthetic XLS content")
+
+    def action(_page, name, _message, options=None, **_kwargs):
+        actions.append((name, options))
+        if name == "dispatchUnit" and not dispatch_unit:
+            raise ValueError("O filtro Unidade de Despacho não foi identificado.")
+        return {"ok": True}
+
+    monkeypatch.setattr(manager, "_wait_control", lambda _page, label, *_args: (
+        actions.append(("wait", label)) or ("Pesquisar" if isinstance(label, tuple) else label)))
+    monkeypatch.setattr(manager, "_action", action)
+    monkeypatch.setattr(manager, "_select_all_columns", lambda _page, source: actions.append(("select_all", source)))
+    monkeypatch.setattr(manager, "_request_xls_download", lambda _page: Download())
+    monkeypatch.setattr(manager.store, "import_file", lambda *args, **kwargs: (
+        actions.append(("import", args[0], args[1])) or
+        {"row_count": 3, "inserted": 3, "updated": 0, "quarantined": 0, "repeated": False}))
+
+    page = Page()
+    result = manager._download_and_import(page, "2026-11-01", "2026-11-30", "mvi_cad")
+    assert page.url.endswith("/cad_grid_tb_ocor_despc_envl_envolvidos_pesquisa/")
+    assert ("wait", ("Pesquisa Avançada", "Pesquisar")) in actions
+    assert (("scope", None) in actions) is not dispatch_unit
+    assert actions.index(("mviNatures", None)) < actions.index(("search", None))
+    assert ("titular", None) not in actions
+    assert ("columns", {"grade": "mvi_cad"}) in actions
+    assert ("import", "mvi_cad", "cad_grid_tb_ocor_despc_envl_envolvidos_pesquisa.xls") in actions
+    assert result["inserted"] == 3
+
+
+def test_cad_mvi_stops_without_unit_filter(tmp_path, monkeypatch):
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+
+    def action(_page, name, _message, options=None, **_kwargs):
+        if name in {"dispatchUnit", "scope"}:
+            raise ValueError(f"{name} ausente")
+        return {"ok": True}
+
+    monkeypatch.setattr(manager, "_action", action)
+    with pytest.raises(ValueError, match="interrompida"):
+        manager._mvi_unit(object())
