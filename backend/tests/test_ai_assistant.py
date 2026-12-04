@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from gtb.ai.assistant import interpret, rewrite
+from gtb.ai.assistant import draft, interpret, rewrite
 from gtb.ai.ollama import OllamaError, OllamaUnavailable
 from gtb.api import main
 
@@ -91,6 +91,26 @@ def test_rewrite_keeps_calculated_answer_when_numbers_are_invented():
     assert not rewrite(FakeClient({"texto": ""}), "m", "roubos", answer)["rewritten"]
 
 
+FACTS = """Alerta: CVP em Igaci: 7 nos últimos 14 dias, 3,5× a média (2).
+Bairros com aumento: Centro (5 agora; média anterior 1,2).
+Faixa do dia: noite (4 agora; média anterior 0,8)."""
+
+
+def test_draft_keeps_only_facts_numbers_and_sends_the_right_prompt():
+    client = FakeClient({"texto": "O CVP em Igaci chegou a 7 registros em 14 dias, 3,5 vezes "
+                                  "a média, concentrados no Centro (5) e à noite."})
+    good = draft(client, "m", "alert", FACTS)
+    assert good["drafted"] and good["text"].startswith("O CVP")
+    assert "Fatos calculados" in client.prompts[0]
+    bad = draft(FakeClient({"texto": "Foram 9 roubos, alta de 250%."}), "m", "alert", FACTS)
+    assert not bad["drafted"] and bad["text"] == "" and "250" in bad["note"]
+    assert not draft(FakeClient({"texto": "  "}), "m", "bulletin", FACTS)["drafted"]
+    with pytest.raises(ValueError):
+        draft(FakeClient(), "m", "relatorio", FACTS)
+    with pytest.raises(ValueError):
+        draft(FakeClient(), "m", "alert", "x" * 4001)
+
+
 def test_assistant_routes_are_open_to_logged_users_and_fall_back(monkeypatch):
     client = FakeClient(reply())
     monkeypatch.setattr(main, "ollama_client", lambda: client)
@@ -110,6 +130,11 @@ def test_assistant_routes_are_open_to_logged_users_and_fall_back(monkeypatch):
     rewritten = api.post("/assistant/rewrite", headers=headers,
                          json={"question": "roubos", "answer": "CVP em Igaci: 4 registros."}).json()
     assert not rewritten["rewritten"]
+    client.reply = {"texto": "Igaci teve 7 registros de CVP, concentrados no Centro."}
+    drafted = api.post("/assistant/draft", headers=headers, json={"kind": "alert", "facts": FACTS})
+    assert drafted.json()["drafted"]
+    assert api.post("/assistant/draft", headers=headers,
+                    json={"kind": "outro", "facts": FACTS}).status_code == 422
 
     class Down(FakeClient):
         def models(self):
@@ -119,3 +144,4 @@ def test_assistant_routes_are_open_to_logged_users_and_fall_back(monkeypatch):
     assert api.get("/assistant/status", headers=headers).json() == {"available": False, "model": None}
     monkeypatch.setenv("GTB_DEMO_MODE", "1")
     assert api.post("/assistant/interpret", json=body).status_code == 403
+    assert api.post("/assistant/draft", json={"kind": "alert", "facts": FACTS}).status_code == 403

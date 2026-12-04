@@ -16,6 +16,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from gtb.ai.assistant import draft as ai_draft
 from gtb.ai.assistant import interpret as ai_interpret
 from gtb.ai.assistant import rewrite as ai_rewrite
 from gtb.ai.narratives import NarrativeJob
@@ -28,7 +29,7 @@ from gtb.ops.auto_update import AutoUpdater, latest_release_version
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.132"
+APP_VERSION = "0.1.133"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -171,6 +172,11 @@ class AssistantInterpretRequest(BaseModel):
 class AssistantRewriteRequest(BaseModel):
     question: str
     answer: str
+
+
+class AssistantDraftRequest(BaseModel):
+    kind: str
+    facts: str
 
 
 class SimilarSearchRequest(BaseModel):
@@ -1139,6 +1145,18 @@ def similar_series(days: int = Query(90, ge=7, le=365), threshold: float = Query
                                                               minimum=minimum)}
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
+
+
+@app.post('/assistant/draft')
+def assistant_draft(body: AssistantDraftRequest) -> dict:
+    """Rascunho de explicação de alerta ou de análise do boletim, conferido contra os fatos."""
+    model = assistant_model()
+    try:
+        return ai_draft(ollama_client(), model, body.kind, body.facts)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except (OllamaUnavailable, OllamaError) as error:
+        raise HTTPException(503, str(error)) from error
 
 
 @app.get("/records/{source}")

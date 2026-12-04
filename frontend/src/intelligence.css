@@ -75,3 +75,12 @@
   .tv-cards { grid-template-columns: 1fr 1fr; }
   .tv-panel { padding: 18px; }
 }
+.insight-alert .alert-why{justify-self:start;margin-top:6px;padding:4px 10px;font-size:.85em}
+.alert-explanation{margin-top:8px;padding-top:8px;border-top:1px dashed #d5e0e9}
+.alert-explanation dl{display:grid;gap:6px;margin:6px 0}
+.alert-explanation dt{font-weight:700;font-size:.85em;color:#536a7e}
+.alert-explanation dd{margin:0}
+.ai-draft{margin:10px 0 0;padding:10px 12px;border-left:4px solid #1f6fb2;background:#f3f8fc}
+.ai-draft small{display:block;margin-top:6px;color:#536a7e}
+.bulletin-analysis{display:grid;gap:4px;margin:14px 0 6px}
+.bulletin-analysis textarea{width:100%;font:inherit}

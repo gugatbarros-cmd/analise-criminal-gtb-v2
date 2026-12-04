@@ -880,6 +880,7 @@ function App() {
               year={year ? Number(year) : undefined}
               municipality={municipality || undefined}
               canEditGoals={!isCloud && !demo && auth.data?.role === 'admin'}
+              aiAllowed={!isCloud && !demo}
               tab={intelligenceTab}
               onTab={setIntelligenceTab}
               onOpenTv={() => {

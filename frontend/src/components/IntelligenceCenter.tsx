@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { getInsightsDataset, logActivity, saveGoal } from '../services/api'
+import { draftText, getAssistantStatus, getInsightsDataset, logActivity, saveGoal } from '../services/api'
 import { isCloud } from '../services/cloud'
 import { escapeHtml, printReport } from '../services/report-document'
 import { whatsappShareUrl } from '../services/mvi-neac-share'
 import { bpmCities } from '../services/report-model'
 import {
-  addDays, alertText, buildBulletin, bulletinWhatsapp, crimeIndicators, crimeSeries, dateLabel, dayHourMatrix, detectAlerts, fmt,
+  addDays, alertFacts, alertText, buildBulletin, bulletinSummary, bulletinWhatsapp, crimeIndicators, crimeSeries, dateLabel, dayHourMatrix, detectAlerts, explainAlert, fmt,
   goalStatus, hotspots, inRange, indicatorLabel, indicatorRows, insightIndicators, lastClosedWeek, peakWindows, policingCoverage,
   previousRange, projectYear, rangeLabel, referenceDay, signedPercent, tagDistribution, total, weekdayNames,
-  type Bulletin, type HotspotLevel, type IndicatorId, type InsightsDataset, type Range,
+  type Alert, type Bulletin, type HotspotLevel, type IndicatorId, type InsightsDataset, type Range,
 } from '../services/insights-model'
 import { APP_VERSION } from '../services/version-update'
 import { AnalysisChart } from './AnalysisChart'
@@ -27,9 +27,9 @@ export const intelligenceTabs = [
 ] as const
 export type IntelligenceTab = typeof intelligenceTabs[number]['id']
 
-type Props = { municipality?: string; year?: number; canEditGoals: boolean; tab: IntelligenceTab; onTab: (tab: IntelligenceTab) => void; onOpenTv: () => void }
+type Props = { municipality?: string; year?: number; canEditGoals: boolean; tab: IntelligenceTab; onTab: (tab: IntelligenceTab) => void; onOpenTv: () => void; aiAllowed?: boolean }
 
-export function IntelligenceCenter({ municipality, year, canEditGoals, tab, onTab, onOpenTv }: Props) {
+export function IntelligenceCenter({ municipality, year, canEditGoals, tab, onTab, onOpenTv, aiAllowed = false }: Props) {
   const query = useQuery({ queryKey: ['insights-dataset'], queryFn: getInsightsDataset, staleTime: 60000 })
   const data = query.data
   const reference = useMemo(() => data ? referenceDay(data.rows) : '', [data])
@@ -44,19 +44,25 @@ export function IntelligenceCenter({ municipality, year, canEditGoals, tab, onTa
     {query.error && <p className="error" role="alert">{String((query.error as Error).message)}</p>}
     {data && !data.rows.length && <p className="empty">Nenhuma base importada ainda.</p>}
     {data && data.rows.length > 0 && <div role="tabpanel">
-      {tab === 'alertas' && <AlertsTab data={data} reference={reference} municipality={municipality} />}
+      {tab === 'alertas' && <AlertsTab data={data} reference={reference} municipality={municipality} aiAllowed={aiAllowed} />}
       {tab === 'dia-hora' && <DayHourTab data={data} reference={reference} municipality={municipality} />}
       {tab === 'pontos-quentes' && <HotspotsTab data={data} reference={reference} municipality={municipality} />}
       {tab === 'series' && <SeriesTab data={data} reference={reference} municipality={municipality} />}
       {tab === 'relatos' && <NarrativeTab data={data} reference={reference} municipality={municipality} />}
       {tab === 'tendencia' && <TrendTab data={data} reference={reference} municipality={municipality} year={year} canEditGoals={canEditGoals} />}
       {tab === 'policiamento' && <PolicingTab data={data} reference={reference} />}
-      {tab === 'boletim' && <BulletinTab data={data} reference={reference} />}
+      {tab === 'boletim' && <BulletinTab data={data} reference={reference} aiAllowed={aiAllowed} />}
     </div>}
   </section>
 }
 
 type TabProps = { data: InsightsDataset; reference: string; municipality?: string }
+
+/** IA local só no aplicativo local e fora da demonstração; o texto é sempre um rascunho. */
+function useLocalAi(allowed: boolean) {
+  const status = useQuery({ queryKey: ['assistant-ai'], queryFn: getAssistantStatus, enabled: allowed, staleTime: 60000, retry: false })
+  return allowed && status.data?.available ? status.data.model : null
+}
 
 function useRange(reference: string, days = 90) {
   const [range, setRange] = useState<Range>({ start: addDays(reference, 1 - days), end: reference })
@@ -80,7 +86,35 @@ function selectRows(data: InsightsDataset, indicator: string, city?: string) {
 
 // ----------------------------------------------------------------- Alertas
 
-export function AlertsTab({ data, reference, municipality }: TabProps) {
+function AlertCard({ alert, data, windowDays, aiModel }: { alert: Alert; data: InsightsDataset; windowDays: number; aiModel: string | null }) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<{ text: string; note: string } | null>(null)
+  const explanation = useMemo(() => open ? explainAlert(data.rows, alert, windowDays) : null, [open, data, alert, windowDays])
+  const write = useMutation({
+    mutationFn: () => draftText('alert', alertFacts(explanation!)),
+    onSuccess: result => setDraft({ text: result.text, note: result.note }),
+    onError: () => setDraft({ text: '', note: 'A IA local não respondeu agora.' }),
+  })
+  return <article className={`insight-alert ${alert.severity}`}>
+    <span className="alert-badge">{alert.severity === 'alta' ? 'Alta' : 'Moderada'} · {alert.level}</span>
+    <strong>{alert.label} · {alert.scope}</strong>
+    <p>{alertText(alert, windowDays)}</p>
+    <small>{rangeLabel(alert.range)} · {fmt(alert.z, 1)} desvios acima da média</small>
+    <button type="button" className="alert-why" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Ocultar explicação' : 'Por que este alerta?'}</button>
+    {explanation && <div className="alert-explanation">
+      <p className="muted">Comparação com a média das 12 janelas anteriores ({rangeLabel(explanation.history)}). Aparece o que subiu pelo menos 1 registro acima da média e tem 2 ou mais registros agora.</p>
+      {explanation.groups.length ? <dl>{explanation.groups.map(group => <div key={group.title}><dt>{group.title}</dt>
+        <dd>{group.items.map(item => `${item.name}: ${fmt(item.current)} agora (média ${fmt(item.baseline, 1)})`).join(' · ')}</dd></div>)}</dl>
+        : <p className="muted">O aumento está espalhado: nenhum bairro, natureza, dia ou horário se destaca sozinho.</p>}
+      {aiModel && <button type="button" disabled={write.isPending} onClick={() => write.mutate()}>{write.isPending ? 'Redigindo com a IA local… pode levar alguns minutos' : 'Explicar em texto (IA)'}</button>}
+      {draft?.text && <blockquote className="ai-draft">{draft.text}<small>Rascunho da IA local ({aiModel}) a partir dos números acima; os números foram conferidos. Não indica causa.</small></blockquote>}
+      {draft?.note && <p className="muted" role="status">{draft.note}</p>}
+    </div>}
+  </article>
+}
+
+export function AlertsTab({ data, reference, municipality, aiAllowed = false }: TabProps & { aiAllowed?: boolean }) {
+  const aiModel = useLocalAi(aiAllowed)
   const [windowDays, setWindowDays] = useState(14)
   const alerts = useMemo(() => detectAlerts(data.rows, { reference, windowDays })
     .filter(alert => !municipality || alert.scope === municipality || alert.scope.endsWith(`· ${municipality}`)), [data, reference, windowDays, municipality])
@@ -89,12 +123,7 @@ export function AlertsTab({ data, reference, municipality }: TabProps) {
       <option value={7}>7 dias</option><option value={14}>14 dias</option><option value={28}>28 dias</option></select></label></div>
     <p className="muted">Cada indicador criminal é comparado, no batalhão, em cada município e em cada bairro, com as 12 janelas anteriores de mesmo tamanho. O alerta aparece com pelo menos 3 registros, 1,5 vez a média e 2 desvios acima dela (3 desvios = alta).</p>
     {!alerts.length ? <p className="empty">Nenhum aumento fora do padrão na janela de {rangeLabel({ start: addDays(reference, 1 - windowDays), end: reference })}.</p>
-      : <div className="alert-list">{alerts.map(alert => <article key={alert.indicator + alert.scope} className={`insight-alert ${alert.severity}`}>
-        <span className="alert-badge">{alert.severity === 'alta' ? 'Alta' : 'Moderada'} · {alert.level}</span>
-        <strong>{alert.label} · {alert.scope}</strong>
-        <p>{alertText(alert, windowDays)}</p>
-        <small>{rangeLabel(alert.range)} · {fmt(alert.z, 1)} desvios acima da média</small>
-      </article>)}</div>}
+      : <div className="alert-list">{alerts.map(alert => <AlertCard key={alert.indicator + alert.scope + windowDays} alert={alert} data={data} windowDays={windowDays} aiModel={aiModel} />)}</div>}
   </>
 }
 
@@ -250,12 +279,12 @@ function PolicingTab({ data, reference }: Omit<TabProps, 'municipality'>) {
 
 // --------------------------------------------------------- Boletim semanal
 
-export function bulletinHtml(bulletin: Bulletin, version: string): string {
+export function bulletinHtml(bulletin: Bulletin, version: string, analysis = ''): string {
   const line = (cells: (string | number)[]) => `<tr>${cells.map(cell => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Boletim semanal ${escapeHtml(rangeLabel(bulletin.week))}</title><style>
 @page{size:A4;margin:14mm}body{font:13px/1.5 Segoe UI,Arial,sans-serif;color:#17324d;margin:0;background:#edf2f8}main{max-width:850px;margin:20px auto;background:white;padding:36px;border-top:8px solid #d5a83e}h1{color:#0b335e;margin:0 0 4px;font-size:28px}h2{color:#0b335e;border-bottom:3px solid #d5a83e;padding-bottom:6px;font-size:18px;margin-top:26px}.eyebrow{text-transform:uppercase;letter-spacing:.15em;color:#ad7c16;font-size:11px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #d7e0eb;padding:6px 8px;text-align:left}th{background:#eaf0f8}.up{color:#b00020;font-weight:600}.down{color:#1b7a3c;font-weight:600}.note{color:#637789;font-size:11px}ul{padding-left:18px}@media print{body{background:white}main{margin:0;padding:0;border:0}}
 </style></head><body><main><p class="eyebrow">10º BPM · PMAL · GTB 2.0 ${escapeHtml(version)}</p><h1>Boletim semanal de indicadores</h1><p>Semana de <strong>${escapeHtml(rangeLabel(bulletin.week))}</strong>, comparada com ${escapeHtml(rangeLabel(bulletin.previous))}. Emitido em ${escapeHtml(new Date().toLocaleDateString('pt-BR'))}.</p>
-<h2>Indicadores</h2><table><thead><tr><th>Indicador</th><th>Semana</th><th>Semana anterior</th><th>Média de 4 semanas</th><th>Variação</th></tr></thead><tbody>${bulletin.lines.map(item => `<tr><td>${escapeHtml(item.label)}</td><td><strong>${item.current}</strong></td><td>${item.previous}</td><td>${fmt(item.average, 1)}</td><td class="${item.change !== null && item.change > 0 ? 'up' : item.change !== null && item.change < 0 ? 'down' : ''}">${escapeHtml(signedPercent(item.change))}</td></tr>`).join('')}</tbody></table>
+${analysis.trim() ? `<h2>Análise</h2><p>${escapeHtml(analysis.trim())}</p>` : ''}<h2>Indicadores</h2><table><thead><tr><th>Indicador</th><th>Semana</th><th>Semana anterior</th><th>Média de 4 semanas</th><th>Variação</th></tr></thead><tbody>${bulletin.lines.map(item => `<tr><td>${escapeHtml(item.label)}</td><td><strong>${item.current}</strong></td><td>${item.previous}</td><td>${fmt(item.average, 1)}</td><td class="${item.change !== null && item.change > 0 ? 'up' : item.change !== null && item.change < 0 ? 'down' : ''}">${escapeHtml(signedPercent(item.change))}</td></tr>`).join('')}</tbody></table>
 <h2>Onde</h2><table><thead><tr><th>Municípios com mais crimes</th><th>Total</th></tr></thead><tbody>${bulletin.cities.map(item => line([item.name, item.total])).join('') || line(['Sem registros', 0])}</tbody></table>
 ${bulletin.neighborhoods.length ? `<table><thead><tr><th>Bairros com mais crimes</th><th>Total</th></tr></thead><tbody>${bulletin.neighborhoods.map(item => line([item.name, item.total])).join('')}</tbody></table>` : ''}
 <h2>Quando</h2><p>${bulletin.peak ? `Faixa de 4 horas com mais crimes: <strong>${escapeHtml(bulletin.peak)}</strong>.` : 'Sem hora informada suficiente na semana.'}</p>
@@ -263,20 +292,42 @@ ${bulletin.neighborhoods.length ? `<table><thead><tr><th>Bairros com mais crimes
 <p class="note">Crimes: CVP, tentativas de homicídio, MVI CAD, violência doméstica, TCO e perturbação do sossego. Dados agregados, sem identificação de pessoas, sujeitos à conferência das bases oficiais.</p></main></body></html>`
 }
 
-function BulletinTab({ data, reference }: Omit<TabProps, 'municipality'>) {
+/** Insere a análise antes do rodapé da mensagem (as duas últimas linhas). */
+export function withAnalysis(message: string, analysis: string): string {
+  if (!analysis.trim()) return message
+  const lines = message.split('\n')
+  lines.splice(lines.length - 2, 0, '--------------------', '\u{1F9ED} *Análise*', analysis.trim())
+  return lines.join('\n')
+}
+
+function BulletinTab({ data, reference, aiAllowed = false }: Omit<TabProps, 'municipality'> & { aiAllowed?: boolean }) {
   const [week, setWeek] = useState<Range>(() => lastClosedWeek(reference))
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
+  const [analysis, setAnalysis] = useState('')
+  const [note, setNote] = useState('')
+  const aiModel = useLocalAi(aiAllowed)
   const bulletin = useMemo(() => buildBulletin(data.rows, week), [data, week])
-  const message = useMemo(() => bulletinWhatsapp(bulletin), [bulletin])
+  useEffect(() => { setAnalysis(''); setNote('') }, [week])
+  const write = useMutation({
+    mutationFn: () => draftText('bulletin', bulletinSummary(bulletin)),
+    onSuccess: result => { if (result.text) setAnalysis(result.text); setNote(result.drafted ? 'Rascunho da IA local a partir do resumo automático; os números foram conferidos. Revise antes de enviar: a IA pode trocar o sentido de uma frase.' : result.note) },
+    onError: () => setNote('A IA local não respondeu agora.'),
+  })
+  const message = useMemo(() => withAnalysis(bulletinWhatsapp(bulletin), analysis), [bulletin, analysis])
   return <>
     <div className="filters"><label>Semana iniciando na segunda-feira<input type="date" value={week.start} onChange={event => { const value = event.target.value; if (value) { const start = addDays(value, -((new Date(value + 'T12:00:00Z').getUTCDay() + 6) % 7)); setWeek({ start, end: addDays(start, 6) }) } }} /></label>
       <button type="button" onClick={() => setWeek(lastClosedWeek(reference))}>Última semana fechada</button></div>
     <p className="muted">Toda segunda-feira o boletim da semana anterior fica pronto aqui. Semana selecionada: {rangeLabel(week)}.</p>
     <div className="table-scroll"><table className="report-table"><thead><tr><th>Indicador</th><th>Semana</th><th>Anterior</th><th>Média 4 semanas</th><th>Variação</th></tr></thead>
       <tbody>{bulletin.lines.map(item => <tr key={item.indicator}><td>{item.label}</td><td><strong>{item.current}</strong></td><td>{item.previous}</td><td>{fmt(item.average, 1)}</td><td>{signedPercent(item.change)}</td></tr>)}</tbody></table></div>
+    <label className="bulletin-analysis">Análise do boletim (opcional, entra no PDF e na mensagem)
+      <textarea value={analysis} maxLength={1500} rows={4} placeholder="Escreva a análise da semana ou gere o resumo automático." onChange={event => setAnalysis(event.target.value)} /></label>
+    <div className="report-toolbar"><button type="button" onClick={() => { setAnalysis(bulletinSummary(bulletin)); setNote('Resumo automático calculado pelas regras do GTB.') }}>Gerar resumo automático</button>
+      {aiModel && <button type="button" disabled={write.isPending} onClick={() => write.mutate()}>{write.isPending ? 'Redigindo com a IA local… pode levar alguns minutos' : 'Reescrever o resumo em texto corrido (IA)'}</button>}</div>
+    {note && <p className="muted" role="status">{note}</p>}
     <div className="report-toolbar">
-      <button type="button" className="primary" onClick={() => { logActivity('report_printed', `Boletim semanal · ${rangeLabel(week)}`); void printReport(bulletinHtml(bulletin, APP_VERSION)).catch(failure => setError(String(failure.message))) }}>Imprimir ou salvar PDF</button>
+      <button type="button" className="primary" onClick={() => { logActivity('report_printed', `Boletim semanal · ${rangeLabel(week)}`); void printReport(bulletinHtml(bulletin, APP_VERSION, analysis)).catch(failure => setError(String(failure.message))) }}>Imprimir ou salvar PDF</button>
       <a className="whatsapp-share" href={whatsappShareUrl(message)} target="_blank" rel="noopener noreferrer" onClick={() => logActivity('whatsapp_shared', `Boletim semanal · ${rangeLabel(week)}`)}>Abrir no WhatsApp</a>
       <button type="button" onClick={() => { void navigator.clipboard?.writeText(message).then(() => setCopied(true), () => setError('Não foi possível copiar. Selecione o texto abaixo.')) }}>Copiar mensagem</button>
     </div>

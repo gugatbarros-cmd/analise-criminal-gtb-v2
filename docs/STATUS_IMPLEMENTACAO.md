@@ -1,6 +1,18 @@
 # Andamento da implantação — 03/12/2026
 
-> **Resumo atual (0.1.132).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.133).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## Explicação dos alertas e análise do boletim — 0.1.133
+
+Etapa 5 da frente de IA local. **Frente de IA concluída: etapas 1 a 5 de 5, 100% concluída e 0% restante.**
+
+**Por que este alerta?** Cada alerta da Central de inteligência tem um botão que abre a explicação calculada pelo GTB, sem IA: compara a janela do alerta com a média das 12 janelas anteriores e mostra o que mais subiu em cada recorte — municípios (alerta do batalhão), bairros (alerta de município) ou ruas (alerta de bairro), naturezas, dias da semana, faixas do dia e marcadores dos relatos. Entram itens com 2 ou mais registros agora e pelo menos 1 acima da média. Quando nada se destaca, a tela informa que o aumento está espalhado. No aplicativo local, fora da demonstração e com o Ollama ativo, o botão "Explicar em texto (IA)" redige um parágrafo a partir desses números.
+
+**Análise do boletim semanal.** O boletim ganhou o campo "Análise do boletim", que entra no PDF e na mensagem de WhatsApp quando preenchido. "Gerar resumo automático" monta a análise por regras (aumentos, quedas, indicadores sem variação, município e faixa de horário com mais crimes e alertas), com cada número junto do seu indicador. Com a IA local disponível, "Reescrever o resumo em texto corrido (IA)" transforma esse resumo em parágrafo. O texto pode ser editado antes de imprimir ou enviar.
+
+**Proteções.** A IA recebe apenas números agregados já calculados, nunca relatos ou nomes. O rascunho é descartado se trouxer qualquer número que não esteja nos fatos, e o prompt proíbe apontar causas, suspeitos ou juntar recortes diferentes (por exemplo, "à noite na sexta-feira" quando dia e horário foram contados em separado). No teste com o qwen3.5:4b, a análise gerada a partir da tabela completa do boletim passou na conferência de números, mas atribuiu números ao indicador errado; por isso a IA passou a reescrever só o resumo automático, que deu texto correto. Em computador sem placa de vídeo, cada rascunho leva de 1 a 5 minutos.
+
+**Validação.** Testes do backend para o rascunho (números inventados, tipo inválido, fatos longos demais, rota aberta a usuários logados e bloqueada na demonstração), testes do frontend para a explicação dos alertas, o resumo do boletim e a inclusão da análise no PDF e na mensagem, ruff, verificação de tipos, Prettier e teste com o modelo real sobre dados sintéticos.
 
 ## Casos parecidos e séries por modo de agir — 0.1.132
 

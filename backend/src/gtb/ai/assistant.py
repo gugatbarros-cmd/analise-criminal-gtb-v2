@@ -1,9 +1,10 @@
-"""Stiven com IA local: interpreta perguntas e reescreve respostas já calculadas.
+"""Stiven com IA local: interpreta perguntas, reescreve respostas e redige rascunhos.
 
 O modelo nunca calcula. Ele transforma a pergunta em parâmetros (indicador,
 município, período, comparação e intenção), que o aplicativo valida e usa nas
-mesmas contas de sempre. A reescrita opcional é descartada se trouxer qualquer
-número que não esteja na resposta calculada.
+mesmas contas de sempre. A reescrita e os rascunhos (explicação de alerta e
+análise do boletim) são descartados se trouxerem qualquer número que não esteja
+nos fatos calculados.
 """
 
 import re
@@ -19,6 +20,8 @@ COMPARISONS = {"nenhuma": "none", "periodo_anterior": "previous", "ano_anterior"
                "personalizada": "custom"}
 MAX_QUESTION = 300
 MAX_ANSWER = 2000
+MAX_FACTS = 4000
+MAX_DRAFT = 1500
 
 INTERPRET_PROMPT = """Você converte perguntas de analistas de segurança pública, em português \
 do Brasil, em parâmetros de consulta. Responda somente com JSON. Não calcule nada e não \
@@ -155,3 +158,53 @@ def rewrite(client: OllamaClient, model: str, question: str, answer: str) -> dic
         return {"text": answer, "rewritten": False,
                 "note": "A reescrita trazia números que não estão no cálculo; mantida a resposta calculada."}
     return {"text": text, "rewritten": True, "note": ""}
+
+
+DRAFT_RULES = """Regras obrigatórias:
+1. Use somente os fatos fornecidos. Não acrescente números, percentuais, datas, nomes, \
+locais, naturezas, causas, motivações ou suspeitos que não estejam nos fatos.
+2. Copie os números exatamente como aparecem. Não some, não subtraia e não calcule \
+percentuais novos.
+3. Não afirme por que o crime aumentou nem quem cometeu: descreva onde, quando e em que \
+naturezas os casos se concentram.
+4. Cada lista (bairros, naturezas, dias, faixas do dia, marcadores) é contada em separado: \
+não junte itens de listas diferentes como se fossem os mesmos casos (por exemplo, não \
+escreva "à noite na sexta-feira").
+5. Linguagem sóbria, sem adjetivos alarmistas, em português do Brasil.
+Responda com JSON: {"texto": "..."}"""
+
+DRAFT_PROMPTS = {
+    "alert": """Você redige, para analistas da Polícia Militar, a explicação de um alerta \
+estatístico de aumento de registros. Escreva um parágrafo de até 4 frases: o aumento, onde \
+ele se concentra, quando e em que naturezas, e termine indicando o que conferir (por \
+exemplo, ler os registros do período ou verificar o policiamento na faixa de horário \
+citada).
+""" + DRAFT_RULES,
+    "bulletin": """Você reescreve, em texto corrido de 3 a 5 frases, o resumo automático de \
+um boletim semanal de indicadores criminais, para o comandante do batalhão. Mantenha cada \
+número junto do indicador, município ou faixa a que pertence no resumo; não diga que um \
+indicador não teve registros se o resumo traz números para ele.
+""" + DRAFT_RULES,
+}
+
+
+def draft(client: OllamaClient, model: str, kind: str, facts: str) -> dict:
+    """Rascunho em texto corrido a partir de fatos já calculados pelo aplicativo."""
+    if kind not in DRAFT_PROMPTS:
+        raise ValueError("Tipo de rascunho inválido.")
+    facts = facts.strip()
+    if not facts or len(facts) > MAX_FACTS:
+        raise ValueError("Fatos vazios ou longos demais para o rascunho.")
+    reply = client.chat_json(model, DRAFT_PROMPTS[kind], "Fatos calculados:\n" + facts,
+                             {"type": "object", "properties": {"texto": {"type": "string"}},
+                              "required": ["texto"]})
+    text = " ".join(str(reply.get("texto") or "").split())
+    if not text or len(text) > MAX_DRAFT:
+        return {"text": "", "drafted": False,
+                "note": "A IA não devolveu um texto utilizável. Tente de novo ou escreva a análise."}
+    invented = sorted(_numbers(text) - _numbers(facts))
+    if invented:
+        return {"text": "", "drafted": False,
+                "note": "O rascunho trazia números que não estão nos fatos calculados "
+                        f"({', '.join(invented[:5])}) e foi descartado. Tente de novo."}
+    return {"text": text, "drafted": True, "note": ""}

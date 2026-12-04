@@ -368,3 +368,6 @@ export async function getSimilarToRecord(item: Pick<SimilarCase, 'source' | 'nat
 export async function getSimilarSeries(days = 90, threshold = 0.8): Promise<{ model: string; items: SimilarSeries[] }> {
   return json(await apiFetch(`${baseUrl}/ai/similar/series?days=${days}&threshold=${threshold}`))
 }
+export async function draftText(kind: 'alert' | 'bulletin', facts: string): Promise<{ text: string; drafted: boolean; note: string }> {
+  return json(await apiFetch(`${baseUrl}/assistant/draft`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, facts }) }))
+}

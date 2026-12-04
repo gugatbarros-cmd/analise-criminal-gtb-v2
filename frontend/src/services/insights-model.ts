@@ -592,3 +592,74 @@ export function answerParsed(parsed: ParsedQuestion, data: InsightsDataset): str
   if (parsed.range.end > reference) answer += ` A base vai até ${dateLabel(reference)}.`
   return answer
 }
+
+// ------------------------------------------- 10. Explicação dos alertas
+
+export type AlertDriver = { name: string; current: number; baseline: number }
+export type AlertExplanation = { headline: string; history: Range; groups: { title: string; items: AlertDriver[] }[] }
+
+const dayPeriods = [['madrugada (0h–6h)', 0], ['manhã (6h–12h)', 6], ['tarde (12h–18h)', 12], ['noite (18h–24h)', 18]] as const
+const dayPeriod = (hour: number | null) => hour === null ? '' : dayPeriods.filter(([, start]) => hour >= start).at(-1)![0]
+
+/** Onde, quando e em que naturezas a janela do alerta passou da média das 12 janelas anteriores. */
+export function explainAlert(rows: InsightFact[], alert: Alert, windowDays = 14): AlertExplanation {
+  const history: Range = { start: addDays(alert.range.start, -12 * windowDays), end: addDays(alert.range.start, -1) }
+  const scoped = indicatorRows(rows, alert.indicator).filter(row => alert.level === 'Batalhão' || (alert.level === 'Município'
+    ? row.city === alert.scope : `${row.neighborhood} · ${row.city}` === alert.scope))
+  const now = inRange(scoped, alert.range), before = inRange(scoped, history)
+  const drivers = (key: (row: InsightFact) => string | string[]) => {
+    const counts = new Map<string, { current: number; previous: number }>()
+    const add = (list: InsightFact[], field: 'current' | 'previous') => {
+      for (const row of list) for (const name of [key(row)].flat()) {
+        if (!name) continue
+        const entry = counts.get(name) || { current: 0, previous: 0 }
+        entry[field] += row.records
+        counts.set(name, entry)
+      }
+    }
+    add(now, 'current'); add(before, 'previous')
+    return [...counts.entries()].map(([name, value]) => ({ name, current: value.current, baseline: Number((value.previous / 12).toFixed(1)) }))
+      .filter(item => item.current >= 2 && item.current - item.baseline >= 1)
+      .sort((a, b) => (b.current - b.baseline) - (a.current - a.baseline) || b.current - a.current || a.name.localeCompare(b.name)).slice(0, 3)
+  }
+  const place = alert.level === 'Batalhão' ? { title: 'Municípios', key: (row: InsightFact) => row.city }
+    : alert.level === 'Município' ? { title: 'Bairros', key: (row: InsightFact) => row.neighborhood }
+      : { title: 'Ruas', key: (row: InsightFact) => row.street }
+  const groups = [
+    { title: place.title, items: drivers(place.key) },
+    { title: 'Naturezas', items: drivers(row => row.nature || row.category) },
+    { title: 'Dias da semana', items: drivers(row => weekdayNames[weekdayOf(row.date)]) },
+    { title: 'Faixas do dia', items: drivers(row => dayPeriod(row.hour)) },
+    { title: 'Marcadores dos relatos', items: drivers(row => row.tags) },
+  ].filter(group => group.items.length)
+  return { headline: alertText(alert, windowDays), history, groups }
+}
+
+/** Fatos em texto simples: a base do rascunho da IA e o que o analista confere. */
+export function alertFacts(explanation: AlertExplanation): string {
+  return [
+    `Alerta: ${explanation.headline}`,
+    `Média anterior calculada sobre ${rangeLabel(explanation.history)}, em janelas do mesmo tamanho.`,
+    ...explanation.groups.map(group => `${group.title} que mais subiram: ${group.items.map(item =>
+      `${item.name} (${fmt(item.current)} agora; média anterior ${fmt(item.baseline, 1)})`).join('; ')}.`),
+  ].join('\n')
+}
+
+/** Resumo do boletim por regras: só os destaques, cada número junto do seu indicador. */
+export function bulletinSummary(bulletin: Bulletin): string {
+  const moved = bulletin.lines.filter(line => line.current || line.previous)
+  const change = (line: BulletinLine) => `${line.label} de ${line.previous} para ${line.current}${line.change === null ? '' : ` (${signedPercent(line.change)})`}`
+  const up = moved.filter(line => line.current > line.previous).sort((a, b) => (b.current - b.previous) - (a.current - a.previous))
+  const down = moved.filter(line => line.current < line.previous).sort((a, b) => (a.current - a.previous) - (b.current - b.previous))
+  const same = moved.filter(line => line.current === line.previous)
+  const parts = [
+    !moved.length ? 'Nenhum registro nos indicadores nesta semana e na anterior.' : '',
+    up.length ? `Aumentos em relação à semana anterior: ${up.map(change).join('; ')}.` : '',
+    down.length ? `Quedas: ${down.map(change).join('; ')}.` : '',
+    same.length ? `Sem variação: ${same.map(line => `${line.label} (${line.current})`).join('; ')}.` : '',
+    bulletin.cities[0] ? `Município com mais crimes: ${bulletin.cities[0].name} (${bulletin.cities[0].total}).` : '',
+    bulletin.peak ? `Faixa de 4 horas com mais crimes: ${bulletin.peak}.` : '',
+    bulletin.alerts.length ? `Alerta de aumento: ${bulletin.alerts.map(alert => alertText(alert, 7)).join(' ')}` : moved.length ? 'Nenhum alerta de aumento fora do padrão na semana.' : '',
+  ]
+  return parts.filter(Boolean).join(' ')
+}
