@@ -8,10 +8,38 @@ from gtb.db.store_common import (
     indicator_evidence,
 )
 from gtb.indicators.arms import arm_field, arm_quantity, arm_restricted, arm_seized
-from gtb.indicators.drugs import drug_field, drug_quantity, drug_weight_grams
+from gtb.indicators.drugs import (
+    OCCURRENCE_NUMBER_KEYS,
+    OCCURRENCE_PROCEDURE_KEY,
+    drug_field,
+    drug_procedure,
+    drug_quantity,
+    drug_weight_grams,
+    procedure_index,
+    wanted_procedures,
+)
 from gtb.indicators.rules import key
 from gtb.indicators.teams import team_complexity, team_field, team_group, team_officers
 from gtb.ingestion.adapters.normalize import SOURCES, declared_instrument, pick
+
+
+def occurrence_procedures(db) -> dict[str, str]:
+    """Tipo do despacho de cada ocorrência atual, pelo número; vazio sem a base de ocorrências."""
+    sample = db.execute("""SELECT raw_json FROM record_versions
+        WHERE source = 'ocorrencias' AND is_current LIMIT 1""").fetchone()
+    if not sample:
+        return {}
+    columns = json.loads(sample[0]).keys()
+    number = next((column for column in columns if key(column) in OCCURRENCE_NUMBER_KEYS), None)
+    kind = next((column for column in columns if key(column) == OCCURRENCE_PROCEDURE_KEY), None)
+    if not number or not kind:
+        return {}
+    def pointer(column: str) -> str:  # JSON Pointer (RFC 6901) aceita qualquer nome de coluna
+        return "/" + column.replace("~", "~0").replace("/", "~1")
+
+    return procedure_index(db.execute("""SELECT json_extract_string(raw_json, ?),
+        json_extract_string(raw_json, ?) FROM record_versions
+        WHERE source = 'ocorrencias' AND is_current""", [pointer(number), pointer(kind)]).fetchall())
 
 
 class StoreRecordsMixin:
@@ -26,12 +54,14 @@ class StoreRecordsMixin:
                 drug_type: str | None = None,
                 team_name: str | None = None,
                 officer_registration: str | None = None,
-                nature_filter: str | None = None) -> dict:
+                nature_filter: str | None = None,
+                procedures: list[str] | None = None) -> dict:
         if source not in SOURCES:
             raise ValueError("Fonte desconhecida")
         if (arm_type or situation) and source != "armas":
             raise ValueError("Filtros de arma exigem a fonte armas")
-        if drug_type and source != "drogas":
+        wanted = wanted_procedures(procedures)
+        if (drug_type or wanted) and source != "drogas":
             raise ValueError("Filtro de droga exige a fonte drogas")
         if team_name and source != "guarnicoes":
             raise ValueError("Filtro de equipe exige a fonte guarnicoes")
@@ -72,10 +102,11 @@ class StoreRecordsMixin:
             params.append(indicator)
         where = " AND ".join(clauses)
         with self.lock, self._connect() as db:
+            index = occurrence_procedures(db) if source == "drogas" else {}
             selection = f"""SELECT natural_key, event_date, municipality, occurrence, victim, nature,
                 category, eligible, reason, version, indicators, {REVIEWED_INSTRUMENT_SQL},
                 raw_json FROM record_versions WHERE {where} ORDER BY event_date DESC, occurrence, victim, natural_key"""
-            if arm_type or situation or drug_type or team_name or officer_registration or nature_filter:
+            if arm_type or situation or drug_type or wanted or team_name or officer_registration or nature_filter:
                 rows = []
                 total = 0
                 cursor = db.execute(selection, params)
@@ -88,6 +119,8 @@ class StoreRecordsMixin:
                                                                "Não informado"):
                             continue
                         if drug_type and key(drug_type) != key(row[6] or "Não informado"):
+                            continue
+                        if wanted and key(drug_procedure(json.loads(row[-1]), index)) not in wanted:
                             continue
                         if team_name and key(team_name) != key(row[6] or "Não informado"):
                             continue
@@ -126,6 +159,8 @@ class StoreRecordsMixin:
                     "drug_unit": drug_field(json.loads(row[-1]), "unit")
                     if source == "drogas" else None,
                     "drug_weight_grams": drug_weight_grams(json.loads(row[-1]))
+                    if source == "drogas" else None,
+                    "drug_procedure": drug_procedure(json.loads(row[-1]), index)
                     if source == "drogas" else None,
                     "drug_location": drug_field(json.loads(row[-1]), "location")
                     if source == "drogas" else None,

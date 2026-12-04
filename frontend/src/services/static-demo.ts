@@ -111,7 +111,9 @@ function filteredDrugs(data: Snapshot, params: URLSearchParams): RecordItem[] {
   const start = params.get('start_date')
   const end = params.get('end_date')
   const type = params.get('drug_type')
+  const procedures = new Set(params.getAll('procedure').map(fold))
   return data.records.drogas.filter(item => item.eligible &&
+    (!procedures.size || procedures.has(fold(item.drug_procedure || 'Ocorrência não encontrada'))) &&
     (!year || Number(item.event_date.slice(0, 4)) === year) &&
     (!city || fold(item.municipality) === fold(city)) &&
     (!month || Number(item.event_date.slice(5, 7)) === month) &&
@@ -122,7 +124,7 @@ function filteredDrugs(data: Snapshot, params: URLSearchParams): RecordItem[] {
 function drugsAnalysis(items: RecordItem[]): DrugsAnalysis {
   const monthly: Record<string, number> = {}
   const groups: Record<string, Record<string, number>> = {
-    types: {}, municipalities: {}, locations: {},
+    types: {}, municipalities: {}, locations: {}, procedures: {},
   }
   const weights: Record<string, number> = {}
   let totalWeight = 0; let weightedRecords = 0
@@ -131,7 +133,8 @@ function drugsAnalysis(items: RecordItem[]): DrugsAnalysis {
     monthly[period] = (monthly[period] || 0) + 1
     const type = item.category || 'Não informado'
     for (const [group, value] of Object.entries({ types: type,
-      municipalities: item.municipality, locations: item.drug_location || 'Não informado' })) {
+      municipalities: item.municipality, locations: item.drug_location || 'Não informado',
+      procedures: item.drug_procedure || 'Ocorrência não encontrada' })) {
       groups[group][value] = (groups[group][value] || 0) + 1
     }
     if (item.drug_weight_grams !== null && item.drug_weight_grams !== undefined) {
@@ -145,6 +148,9 @@ function drugsAnalysis(items: RecordItem[]): DrugsAnalysis {
     .map(([name, total]) => ({ name, total }))
   return { total: items.length, total_weight_grams: Number(totalWeight.toFixed(3)),
     weighted_records: weightedRecords, available_types: Object.keys(groups.types).sort(),
+    available_procedures: Object.keys(groups.procedures).sort(),
+    linked_occurrences: items.some(item => !!item.drug_procedure && item.drug_procedure !== 'Ocorrência não encontrada'),
+    procedures: Object.entries(groups.procedures).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([name, total]) => ({ name, total })),
     monthly: Object.entries(monthly).sort(([a], [b]) => a < b ? -1 : 1)
       .map(([period, total]) => ({ period, total })),
     types: ranking(groups.types), municipalities: ranking(groups.municipalities),
@@ -257,7 +263,7 @@ export async function demoFetch(input: string, init?: RequestInit, provided?: Sn
     ['month', 'start_date', 'end_date', 'arm_type', 'situation'].some(name => url.searchParams.has(name))
       ? armsAnalysis(filteredArms(data, url.searchParams)) : view.arms)
   if (path === '/indicators/drugs/analysis') return response(
-    ['month', 'start_date', 'end_date', 'drug_type'].some(name => url.searchParams.has(name))
+    ['month', 'start_date', 'end_date', 'drug_type', 'procedure'].some(name => url.searchParams.has(name))
       ? drugsAnalysis(filteredDrugs(data, url.searchParams)) : view.drugs)
   if (path === '/indicators/teams/analysis') return response(
     ['month', 'start_date', 'end_date', 'team_name', 'officer_registration', 'nature_filter']
@@ -323,6 +329,7 @@ export async function demoFetch(input: string, init?: RequestInit, provided?: Sn
     const armType = url.searchParams.get('arm_type')
     const situation = url.searchParams.get('situation')
     const drugType = url.searchParams.get('drug_type')
+    const procedures = new Set(url.searchParams.getAll('procedure').map(fold))
     const teamName = url.searchParams.get('team_name')
     const officerRegistration = url.searchParams.get('officer_registration')
     const natureFilter = url.searchParams.get('nature_filter')
@@ -337,6 +344,7 @@ export async function demoFetch(input: string, init?: RequestInit, provided?: Sn
       (!armType || fold(item.category || 'Não informado') === fold(armType)) &&
       (!situation || fold(item.arm_situation || 'Não informado') === fold(situation)) &&
       (!drugType || fold(item.category || 'Não informado') === fold(drugType)) &&
+      (!procedures.size || procedures.has(fold(item.drug_procedure || 'Ocorrência não encontrada'))) &&
       (!teamName || fold(item.category || 'Não informado') === fold(teamName)) &&
       (!officerRegistration || (item.team_officers || []).some(member =>
         fold(member.registration) === fold(officerRegistration))) &&

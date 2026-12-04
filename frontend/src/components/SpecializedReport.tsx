@@ -27,7 +27,7 @@ function selectedFilters(request: SpecializedReportRequest): string[] {
   ]
   if (request.kind === 'arms') entries.push(`Tipo: ${request.filters.armType || 'todos'}`,
     `Situação: ${request.filters.situation || 'todas'}`)
-  if (request.kind === 'drugs') entries.push(`Tipo: ${request.filters.drugType || 'todos'}`)
+  if (request.kind === 'drugs') entries.push(`Tipo: ${request.filters.drugType || 'todos'}`, `Tipo de ocorrência: ${request.filters.procedures?.join(', ') || 'todos'}`)
   if (request.kind === 'teams') entries.push(`Equipe: ${request.filters.teamName || 'todas'}`,
     `Policial (matrícula): ${request.filters.officerRegistration || 'todos'}`,
     `Natureza: ${request.filters.natureFilter || 'todas'}`)
@@ -57,6 +57,7 @@ function DrugsContent({ data }: { data: DrugsAnalysis }) {
   </tbody></table><div className="report-grid">
     <Distribution title="Evolução mensal · registros" items={data.monthly.map(item => ({ name: item.period, total: item.total }))} />
     <Distribution title="Tipos · registros" items={data.types} />
+    <Distribution title="Tipo de ocorrência · registros" items={data.procedures || []} />
     <Distribution title="Peso por tipo · g" items={data.weights_by_type.map(item => ({ name: item.name, total: item.grams }))} />
     <Distribution title="Locais · registros" items={data.locations} />
     <Distribution title="Municípios · registros" items={data.municipalities} />

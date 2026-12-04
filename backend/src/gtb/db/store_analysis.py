@@ -5,8 +5,9 @@ import re
 from datetime import date as calendar_date
 
 from gtb.db.store_ai import REVIEWED_INSTRUMENT_SQL
+from gtb.db.store_records import occurrence_procedures
 from gtb.indicators.arms import arm_field, arm_quantity, arm_restricted, arm_seized
-from gtb.indicators.drugs import drug_field, drug_weight_grams
+from gtb.indicators.drugs import drug_field, drug_procedure, drug_weight_grams, wanted_procedures
 from gtb.indicators.mvi_time import mvi_hour, time_band
 from gtb.indicators.rules import key, plain
 from gtb.indicators.teams import team_complexity, team_field, team_group, team_officers
@@ -384,7 +385,9 @@ class StoreAnalysisMixin:
                        municipality: str | None = None, month: int | None = None,
                        start_date: calendar_date | None = None,
                        end_date: calendar_date | None = None,
-                       drug_type: str | None = None) -> dict:
+                       drug_type: str | None = None,
+                       procedures: list[str] | None = None) -> dict:
+        wanted = wanted_procedures(procedures)
         if start_date and end_date and start_date > end_date:
             raise ValueError("Data inicial posterior à data final")
         if month is not None and not 1 <= month <= 12:
@@ -409,6 +412,7 @@ class StoreAnalysisMixin:
         with self.lock, self._connect() as db:
             rows = db.execute(f"""SELECT raw_json, event_date, municipality, category
                 FROM record_versions WHERE {' AND '.join(clauses)}""", params).fetchall()
+            index = occurrence_procedures(db)
         monthly: dict[str, int] = {}
         groups: dict[str, dict[str, int]] = {name: {} for name in
                                             ("types", "municipalities", "locations")}
@@ -416,11 +420,18 @@ class StoreAnalysisMixin:
         total_weight = 0.0
         weighted_records = 0
         record_count = 0
+        procedures_seen: dict[str, int] = {}
+        available_procedures: set[str] = set()
         for raw_json, event_date, city, category in rows:
             if drug_type and key(drug_type) != key(category or "Não informado"):
                 continue
-            record_count += 1
             row = json.loads(raw_json)
+            procedure = drug_procedure(row, index)
+            available_procedures.add(procedure)
+            if wanted and key(procedure) not in wanted:
+                continue
+            record_count += 1
+            procedures_seen[procedure] = procedures_seen.get(procedure, 0) + 1
             month = event_date.strftime("%Y-%m")
             monthly[month] = monthly.get(month, 0) + 1
             location = drug_field(row, "location") or "Não informado"
@@ -435,6 +446,10 @@ class StoreAnalysisMixin:
         return {"total": record_count, "total_weight_grams": round(total_weight, 3),
                 "weighted_records": weighted_records,
                 "available_types": sorted(groups["types"]),
+                "available_procedures": sorted(available_procedures),
+                "linked_occurrences": bool(index),
+                "procedures": [{"name": name, "total": count} for name, count in
+                               sorted(procedures_seen.items(), key=lambda item: (-item[1], item[0]))],
                 "monthly": [{"period": period, "total": count}
                             for period, count in sorted(monthly.items())],
                 **{name: [{"name": value, "total": count} for value, count in

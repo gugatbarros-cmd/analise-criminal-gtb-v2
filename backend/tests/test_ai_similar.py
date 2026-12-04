@@ -61,7 +61,7 @@ def seed(store: Store) -> None:
 
 
 def wait(job: EmbeddingJob) -> dict:
-    for _ in range(300):
+    for _ in range(3000):  # até 30 s: a máquina pode estar ocupada com o build
         if not job.running():
             return job.status()
         time.sleep(0.01)

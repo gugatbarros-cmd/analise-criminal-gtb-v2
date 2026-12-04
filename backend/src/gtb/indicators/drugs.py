@@ -93,3 +93,50 @@ def drug_weight_grams(row: dict[str, str]) -> float | None:
     if re.search(r"grama|grs|gr|g", text):
         return quantity
     return None
+
+
+# Tipo de ocorrência (COP, TCO, flagrante...): vem da base de ocorrências, pelo número do
+# boletim. No CAD, o boletim da planilha de drogas é o início do "Nº Ocorrência".
+PROCEDURE_EMPTY = "Sem tipo informado"
+PROCEDURE_NOT_FOUND = "Ocorrência não encontrada"
+PROCEDURE_CONFLICT = "Tipo divergente"
+OCCURRENCE_NUMBER_KEYS = ("noocorrencia", "nocorrencia", "numerodaocorrencia", "numeroocorrencia")
+OCCURRENCE_PROCEDURE_KEY = "tipododespachonogeral"
+BULLETIN_DIGITS = 7
+
+
+def procedure_label(value: object) -> str:
+    text = " ".join(str(value or "").split())
+    return text or PROCEDURE_EMPTY
+
+
+def procedure_index(pairs) -> dict[str, str]:
+    """Número da ocorrência (bloco antes da barra e seus 7 primeiros dígitos) -> tipo."""
+    index: dict[str, str] = {}
+    for number, kind in pairs:
+        block = re.sub(r"\D", "", str(number or "").split("/")[0])
+        if not block:
+            continue
+        label = procedure_label(kind)
+        for code in {block, block[:BULLETIN_DIGITS]}:
+            index[code] = label if index.get(code, label) == label else PROCEDURE_CONFLICT
+    return index
+
+
+def drug_bulletin(row: dict[str, str]) -> str:
+    for column, value in row.items():
+        if key(column) == "boletim":
+            return re.sub(r"\D", "", str(value))
+    return ""
+
+
+def drug_procedure(row: dict[str, str], index: dict[str, str]) -> str:
+    bulletin = drug_bulletin(row)
+    if not bulletin:
+        return PROCEDURE_NOT_FOUND
+    return index.get(bulletin) or index.get(bulletin.lstrip("0")) or PROCEDURE_NOT_FOUND
+
+
+def wanted_procedures(values: list[str] | None) -> set[str] | None:
+    chosen = {key(value) for value in values or [] if str(value).strip()}
+    return chosen or None

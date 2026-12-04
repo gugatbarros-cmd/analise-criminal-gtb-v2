@@ -1,6 +1,16 @@
 # Andamento da implantação — 03/12/2026
 
-> **Resumo atual (0.1.133).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.134).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## Drogas: filtro por tipo de ocorrência — 0.1.134
+
+**O que mudou.** A análise de drogas ganhou o filtro "Tipo de ocorrência computado", com uma caixa de marcação para cada tipo encontrado (por exemplo NORMAL (COP), TCO, FLAGRANTE, CUMPRIMENTO DE MANDADO JUDICIAL, FEITO APENAS O BOLETIM DE OCORRÊNCIA, BOC). Com todos marcados, tudo entra no cálculo, como antes. Ao desmarcar um tipo, os registros, o peso, os rankings e a relação passam a considerar só os tipos marcados. A análise mostra o ranking "Tipo de ocorrência · registros", a relação ganhou a coluna "Ocorrência" e o relatório de drogas registra os tipos escolhidos.
+
+**De onde vem o tipo.** A planilha de drogas não traz o tipo de procedimento. Ele vem da coluna "Tipo do Despacho no Geral" da base de ocorrências, ligada pela coluna "Boletim" da planilha de drogas, que corresponde aos 7 primeiros dígitos do "Nº Ocorrência" no CAD. Na base local, os 784 registros de drogas encontraram a ocorrência correspondente, todos com a mesma data e nenhum número ambíguo. Sem a base de ocorrências importada, os registros aparecem como "Ocorrência não encontrada"; ocorrência sem tipo aparece como "Sem tipo informado"; se o mesmo número apontar para tipos diferentes, o registro fica como "Tipo divergente". O peso continua contando só a linha do titular.
+
+**Online e demonstração.** O filtro também funciona na consulta online após a próxima sincronização, porque o tipo passa a acompanhar cada registro de drogas.
+
+**Validação.** Testes do backend com ocorrências e drogas sintéticas (ligação pelo boletim, filtro com um ou vários tipos, combinação com o tipo de droga, relação filtrada, base de ocorrências ausente e parâmetro repetido na API), testes do frontend para a demonstração e o relatório, ruff, verificação de tipos e Prettier. Na base real local, a análise completa respondeu em cerca de 1 segundo.
 
 ## Explicação dos alertas e análise do boletim — 0.1.133
 

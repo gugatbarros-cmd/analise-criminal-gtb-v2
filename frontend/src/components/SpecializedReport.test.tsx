@@ -19,11 +19,12 @@ describe('relatórios especializados', () => {
 
   it('mostra cobertura de peso e o tipo no relatório de drogas', () => {
     const request: SpecializedReportRequest = { kind: 'drugs', scope: { year: 2026 },
-      filters: { drugType: 'Crack', startDate: '2026-03-01' },
-      data: { total: 2, total_weight_grams: 0.1, weighted_records: 1,
-        available_types: [], monthly: [], municipalities: [], types: [], locations: [], weights_by_type: [] } }
+      filters: { drugType: 'Crack', startDate: '2026-03-01', procedures: ['TCO', 'FLAGRANTE'] },
+      data: { total: 2, total_weight_grams: 0.1, weighted_records: 1, available_types: [], available_procedures: ['FLAGRANTE', 'TCO'],
+        linked_occurrences: true, procedures: [{ name: 'TCO', total: 2 }], monthly: [], municipalities: [], types: [], locations: [], weights_by_type: [] } }
     const html = renderToStaticMarkup(<SpecializedReport request={request} onClose={() => {}} />)
     expect(html).toContain('Tipo: Crack')
+    expect(html).toContain('Tipo de ocorrência: TCO, FLAGRANTE')
     expect(html).toContain('Registros com peso reconhecido')
     expect(html).toContain('1 de 2')
     expect(html).toContain('Data inicial: 2026-03-01')

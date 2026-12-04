@@ -44,6 +44,12 @@ it('serve consultas sintéticas com filtros e bloqueia escrita', async () => {
   expect((await drugs.json()).total_weight_grams).toBe(1000.1)
   const drugsFiltered = await demoFetch('http://127.0.0.1:8000/indicators/drugs/analysis?month=3&drug_type=Crack')
   expect(await drugsFiltered.json()).toMatchObject({ total: 1, total_weight_grams: 0.1, weighted_records: 1 })
+  // Sem a ligação com ocorrências na base sintética, tudo cai em "Ocorrência não encontrada".
+  const drugsTco = await demoFetch('http://127.0.0.1:8000/indicators/drugs/analysis?procedure=TCO')
+  expect((await drugsTco.json()).total).toBe(0)
+  const drugsMissing = await (await demoFetch(`http://127.0.0.1:8000/indicators/drugs/analysis?procedure=${encodeURIComponent('Ocorrência não encontrada')}`)).json()
+  expect(drugsMissing).toMatchObject({ available_procedures: ['Ocorrência não encontrada'], linked_occurrences: false })
+  expect((await (await demoFetch('http://127.0.0.1:8000/records/drogas?procedure=TCO')).json()).total).toBe(0)
   const drugRecords = await demoFetch('http://127.0.0.1:8000/records/drogas?month=1')
   expect((await drugRecords.json()).total).toBe(0)
   const teams = await demoFetch('http://127.0.0.1:8000/indicators/teams/analysis')

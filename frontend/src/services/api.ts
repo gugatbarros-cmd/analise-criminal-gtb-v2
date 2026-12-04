@@ -36,7 +36,7 @@ export type BatchAudit = {
 export type ImportResult = Pick<Batch, 'id' | 'row_count' | 'inserted' | 'updated' | 'unchanged' | 'quarantined' | 'differences' | 'status'> & { repeated: boolean }
 export type ImportValidation = { filename: string; source: Source; sha256: string; row_count: number; accepted: number; eligible: number; ineligible: number; quarantined: number; reasons: { reason: string; count: number }[] }
 export type CadStatus = { phase: string; message: string; progress: number; session_active: boolean; result: null | { row_count: number; inserted: number; updated: number; quarantined: number; repeated: boolean } }
-export type RecordItem = { natural_key: string; event_date: string; municipality: string; occurrence: string; victim: string; nature: string; category: string; eligible: boolean; reason: string; version: number; solution: string; instrument: string; action_evidence: string; indicators: string[]; arm_quantity?: number; arm_situation?: string; arm_caliber?: string; arm_seized?: boolean; arm_restricted?: boolean; drug_quantity?: number; drug_unit?: string; drug_weight_grams?: number; drug_location?: string; team_score?: number; team_role?: string; team_group?: 'roster' | 'extra' | 'unlisted'; team_officers?: { name: string; registration: string; role: string }[] }
+export type RecordItem = { natural_key: string; event_date: string; municipality: string; occurrence: string; victim: string; nature: string; category: string; eligible: boolean; reason: string; version: number; solution: string; instrument: string; action_evidence: string; indicators: string[]; arm_quantity?: number; arm_situation?: string; arm_caliber?: string; arm_seized?: boolean; arm_restricted?: boolean; drug_quantity?: number; drug_unit?: string; drug_weight_grams?: number; drug_location?: string; drug_procedure?: string; team_score?: number; team_role?: string; team_group?: 'roster' | 'extra' | 'unlisted'; team_officers?: { name: string; registration: string; role: string }[] }
 export type RecordPage = { total: number; page: number; size: number; items: RecordItem[] }
 export type ConsolidatedRecord = Pick<RecordItem, 'natural_key' | 'event_date' | 'municipality' | 'occurrence' | 'victim' | 'nature' | 'category' | 'eligible' | 'reason' | 'version'> & { source: Source }
 export type ConsolidatedPage = { total: number; page: number; size: number; items: ConsolidatedRecord[] }
@@ -47,8 +47,8 @@ export type OperationalAnalysis = TcoAnalysis
 export type DomesticAnalysis = TcoAnalysis & { reviews: { pending: number; excluded: number; outside: number } }
 export type ArmsAnalysis = { total: number; seized: number; restricted: number; records: number; available_types: string[]; available_situations: string[]; monthly: { period: string; total: number }[]; municipalities: { name: string; total: number }[]; types: { name: string; total: number }[]; calibers: { name: string; total: number }[]; situations: { name: string; total: number }[] }
 export type ArmsFilters = { month?: number; startDate?: string; endDate?: string; armType?: string; situation?: string }
-export type DrugsAnalysis = { total: number; total_weight_grams: number; weighted_records: number; available_types: string[]; monthly: { period: string; total: number }[]; municipalities: { name: string; total: number }[]; types: { name: string; total: number }[]; locations: { name: string; total: number }[]; weights_by_type: { name: string; grams: number }[] }
-export type DrugsFilters = { month?: number; startDate?: string; endDate?: string; drugType?: string }
+export type DrugsAnalysis = { total: number; total_weight_grams: number; weighted_records: number; available_types: string[]; available_procedures: string[]; linked_occurrences: boolean; procedures: { name: string; total: number }[]; monthly: { period: string; total: number }[]; municipalities: { name: string; total: number }[]; types: { name: string; total: number }[]; locations: { name: string; total: number }[]; weights_by_type: { name: string; grams: number }[] }
+export type DrugsFilters = { month?: number; startDate?: string; endDate?: string; drugType?: string; procedures?: string[] }
 export type TeamsAnalysis = { roster_occurrences: number; weighted_points: number; teams: number; officers: number; extra_occurrences: number; unlisted_occurrences: number; available_teams: string[]; available_natures: string[]; available_officers: string[]; ranking: { name: string; occurrences: number; points: number }[]; officer_ranking: { name: string; registration: string; occurrences: number; points: number }[]; natures: { name: string; total: number }[] }
 export type TeamsFilters = { month?: number; startDate?: string; endDate?: string; teamName?: string; officerRegistration?: string; natureFilter?: string }
 export type MviSource = 'mvi_cad' | 'mvi_neac'
@@ -211,6 +211,7 @@ export async function getDrugsAnalysis(year?: number, municipality?: string, fil
   if (filters.startDate) params.set('start_date', filters.startDate)
   if (filters.endDate) params.set('end_date', filters.endDate)
   if (filters.drugType) params.set('drug_type', filters.drugType)
+  for (const procedure of filters.procedures || []) params.append('procedure', procedure)
   return json(await apiFetch(`${baseUrl}/indicators/drugs/analysis?${params}`))
 }
 
@@ -282,7 +283,7 @@ export async function getBatchAudit(batchId: string, quarantinePage = 1, diverge
   return { divergences, quarantine }
 }
 
-export async function getRecords(source: Source, page: number, year?: number, municipality?: string, victim?: string, categoryPrefix?: string, indicator?: string, startDate?: string, endDate?: string, month?: number, armType?: string, situation?: string, drugType?: string, teamName?: string, officerRegistration?: string, natureFilter?: string): Promise<RecordPage> {
+export async function getRecords(source: Source, page: number, year?: number, municipality?: string, victim?: string, categoryPrefix?: string, indicator?: string, startDate?: string, endDate?: string, month?: number, armType?: string, situation?: string, drugType?: string, teamName?: string, officerRegistration?: string, natureFilter?: string, procedures?: string[]): Promise<RecordPage> {
   const params = new URLSearchParams({ page: String(page), size: '20', eligible_only: 'true' })
   if (year) params.set('year', String(year))
   if (municipality) params.set('municipality', municipality)
@@ -298,6 +299,7 @@ export async function getRecords(source: Source, page: number, year?: number, mu
   if (teamName) params.set('team_name', teamName)
   if (officerRegistration) params.set('officer_registration', officerRegistration)
   if (natureFilter) params.set('nature_filter', natureFilter)
+  for (const procedure of procedures || []) params.append('procedure', procedure)
   return json(await apiFetch(`${baseUrl}/records/${source}?${params}`))
 }
 

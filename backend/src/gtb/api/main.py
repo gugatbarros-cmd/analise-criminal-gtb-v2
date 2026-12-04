@@ -8,6 +8,7 @@ import threading
 import time
 from datetime import date
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import unquote
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -29,7 +30,7 @@ from gtb.ops.auto_update import AutoUpdater, latest_release_version
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.133"
+APP_VERSION = "0.1.134"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -829,10 +830,11 @@ def arms_analysis(year: int | None = None, municipality: str | None = None,
 def drugs_analysis(year: int | None = None, municipality: str | None = None,
                    month: int | None = Query(None, ge=1, le=12),
                    start_date: date | None = None, end_date: date | None = None,
-                   drug_type: str | None = None) -> dict:
+                   drug_type: str | None = None,
+                   procedure: Annotated[list[str] | None, Query()] = None) -> dict:
     try:
         return store.drugs_analysis(year, municipality, month, start_date, end_date,
-                                    drug_type)
+                                    drug_type, procedure)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
@@ -1169,12 +1171,13 @@ def records(source: str, page: int = 1, size: int = 20, year: int | None = None,
             arm_type: str | None = None, situation: str | None = None,
             drug_type: str | None = None, team_name: str | None = None,
             officer_registration: str | None = None,
-            nature_filter: str | None = None) -> dict:
+            nature_filter: str | None = None,
+            procedure: Annotated[list[str] | None, Query()] = None) -> dict:
     try:
         return store.records(source, page, size, year, municipality, victim, eligible_only,
                              category_prefix, indicator, start_date, end_date,
                              month, arm_type, situation, drug_type, team_name,
-                             officer_registration, nature_filter)
+                             officer_registration, nature_filter, procedure)
     except ValueError as error:
         raise HTTPException(404 if source not in SOURCES else 422, str(error)) from error
 
