@@ -275,3 +275,74 @@ def test_mvi_columns_accept_both_cad_column_layouts():
             assert page.evaluate(f"({ACTIONS})('columnInventory', {{grade:'mvi_cad'}})")["count"] == 1
         finally:
             browser.close()
+
+
+DUAL_LIST = """
+<select multiple id="source" style="display:inline-block;width:160px;height:100px">
+  <option>9º BPM</option><option>__TENTH__</option><option>11º BPM</option>
+</select>
+<a id="Bbpassfld_righ_unidade" title="Campo Mover para a direita"
+   style="display:inline-block;width:30px;height:30px">&gt;</a>
+<select multiple id="target" style="display:inline-block;width:160px;height:100px"></select>
+<script>
+  document.querySelector('#Bbpassfld_righ_unidade').onclick = () => {
+    const source = document.querySelector('#source');
+    for (const option of [...source.selectedOptions]) document.querySelector('#target').add(option);
+  };
+</script>"""
+
+
+@pytest.mark.parametrize("layout", ["single", "dual", "outer_label", "checkbox", "multiple"])
+@pytest.mark.parametrize("tenth", ["10º BPM", "10° BPM", "10 BPM - Palmeira"])
+def test_mvi_unit_selects_only_tenth_bpm_in_people_search(layout, tenth):
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch(channel="chrome", headless=True)
+        except PlaywrightError:
+            try:
+                browser = playwright.chromium.launch(channel="msedge", headless=True)
+            except PlaywrightError:
+                pytest.skip("Chrome ou Edge necessário para testar os controles CAD")
+        try:
+            page = browser.new_page()
+            options = f"<option value=''>Selecione</option><option>9º BPM</option><option>{tenth}</option>"
+            body = {
+                "single": f"<tr><td>Unidade:</td><td><select id='u'>{options}</select></td></tr>",
+                "multiple": f"<tr><td>Unidade</td><td><select id='u' multiple size='4'>{options}</select></td></tr>",
+                "dual": f"<tr><td>Unidade</td><td>{DUAL_LIST.replace('__TENTH__', tenth)}</td></tr>",
+                "outer_label": ("<tr><td>Unidade</td><td><table><tr><td>"
+                                + DUAL_LIST.replace("__TENTH__", tenth) + "</td></tr></table></td></tr>"),
+                "checkbox": ("<tr><td>Unidade</td><td><label><input type='checkbox' checked>9º BPM</label>"
+                             f"<label><input type='checkbox'>{tenth}</label></td></tr>"),
+            }[layout]
+            page.set_content("<table><tr><td>Nome</td><td><input id='nome'></td></tr>" + body + "</table>")
+            assert page.evaluate(f"({ACTIONS})('mviUnit')") == {"ok": True}
+            if layout in {"dual", "outer_label"}:
+                assert page.locator("#target option").all_text_contents() == [tenth]
+            elif layout == "checkbox":
+                assert page.evaluate("[...document.querySelectorAll('input:checked')].map(i => i.parentElement.textContent)") == [tenth]
+            else:
+                assert page.evaluate("[...document.querySelector('#u').selectedOptions].map(o => o.textContent)") == [tenth]
+        finally:
+            browser.close()
+
+
+def test_mvi_unit_reports_fields_seen_when_no_tenth_bpm():
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch(channel="chrome", headless=True)
+        except PlaywrightError:
+            try:
+                browser = playwright.chromium.launch(channel="msedge", headless=True)
+            except PlaywrightError:
+                pytest.skip("Chrome ou Edge necessário para testar os controles CAD")
+        try:
+            page = browser.new_page()
+            page.set_content("<table><tr><td>Unidade Responsável</td><td><input name='unid_resp'></td></tr>"
+                             "<tr><td>Batalhão</td><td><select name='opm'><option>9º BPM</option></select></td></tr></table>")
+            result = page.evaluate(f"({ACTIONS})('mviUnit')")
+            assert result["ok"] is False
+            assert "Unidade Responsável" in result["reason"] and "Batalhão" in result["reason"]
+            assert "opm" in result["reason"]
+        finally:
+            browser.close()

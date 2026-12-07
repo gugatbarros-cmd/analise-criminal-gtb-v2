@@ -371,8 +371,7 @@ def test_cad_waits_for_large_xls_beyond_two_minutes(tmp_path, monkeypatch):
     assert elapsed[0] >= 180
 
 
-@pytest.mark.parametrize("dispatch_unit", [True, False])
-def test_cad_mvi_uses_envolvidos_grid_with_unit_and_mvi_natures(tmp_path, monkeypatch, dispatch_unit):
+def test_cad_mvi_uses_envolvidos_grid_with_unit_and_mvi_natures(tmp_path, monkeypatch):
     manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
     actions = []
 
@@ -396,8 +395,6 @@ def test_cad_mvi_uses_envolvidos_grid_with_unit_and_mvi_natures(tmp_path, monkey
 
     def action(_page, name, _message, options=None, **_kwargs):
         actions.append((name, options))
-        if name == "dispatchUnit" and not dispatch_unit:
-            raise ValueError("O filtro Unidade de Despacho não foi identificado.")
         return {"ok": True}
 
     monkeypatch.setattr(manager, "_wait_control", lambda _page, label, *_args: (
@@ -413,7 +410,8 @@ def test_cad_mvi_uses_envolvidos_grid_with_unit_and_mvi_natures(tmp_path, monkey
     result = manager._download_and_import(page, "2026-11-01", "2026-11-30", "mvi_cad")
     assert page.url.endswith("/cad_grid_tb_ocor_despc_envl_envolvidos_pesquisa/")
     assert ("wait", ("Filtrar", "Pesquisa Avançada", "Pesquisar")) in actions
-    assert (("scope", None) in actions) is not dispatch_unit
+    assert actions.index(("mviUnit", None)) < actions.index(("filter", None))
+    assert ("dispatchUnit", None) not in actions and ("scope", None) not in actions
     assert ("mviNatures", None) not in actions  # como na exportação manual, sem filtro de tipificação
     assert actions.index(("dateRangeValues", {"startDate": "2026-11-01", "endDate": "2026-11-30"})) < actions.index(("filter", None))
     assert ("titular", None) not in actions
@@ -426,12 +424,12 @@ def test_cad_mvi_stops_without_unit_filter(tmp_path, monkeypatch):
     manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
 
     def action(_page, name, _message, options=None, **_kwargs):
-        if name in {"dispatchUnit", "scope"}:
-            raise ValueError(f"{name} ausente")
+        if name == "mviUnit":
+            raise ValueError("Campos vistos: Unidade Responsável.")
         return {"ok": True}
 
     monkeypatch.setattr(manager, "_action", action)
-    with pytest.raises(ValueError, match="interrompida"):
+    with pytest.raises(ValueError, match="Campos vistos: Unidade Responsável.*interrompida"):
         manager._mvi_unit(object())
 
 

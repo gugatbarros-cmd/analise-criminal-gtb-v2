@@ -1,6 +1,14 @@
-# Andamento da implantação — 03/12/2026
+# Andamento da implantação — 07/12/2026
 
-> **Resumo atual (0.1.137).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.138).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## MVI CAD: campo Unidade da tela Pesquisar pessoas — 0.1.138
+
+**Problema.** Com o botão Filtrar reconhecido, a importação do MVI CAD avançou pelas datas e parou no filtro de unidade: "O filtro Unidade de Despacho não foi identificado; Não foi possível identificar as listas de Órgão". A tela Pesquisar pessoas não usa os rótulos Unidade de Despacho nem Órgão das outras grades.
+
+**Correção.** Uma ação própria do MVI CAD procura o campo de unidade que oferece o 10º BPM, com o rótulo na mesma linha ou numa linha externa à tabela das listas, ou pelo nome técnico do campo. Aceita lista simples, lista de seleção múltipla, lista dupla com seta e caixas de seleção, além das grafias 10º, 10° e 10 BPM. Deixa somente o 10º BPM marcado e confere o resultado antes de filtrar. Se o campo não for encontrado ou houver mais de um candidato, a consulta para sem baixar dados, e a mensagem lista os rótulos de unidade e as listas com BPM vistos na tela (nomes de campos e unidades, sem registros).
+
+**Validação.** 57 testes da automação CAD aprovados, incluindo 15 combinações sintéticas de layout e grafia e o teste da mensagem de diagnóstico. A confirmação final depende de nova execução na sessão oficial do CAD.
 
 ## MVI CAD: botão Filtrar da tela Pesquisar pessoas — 0.1.137
 

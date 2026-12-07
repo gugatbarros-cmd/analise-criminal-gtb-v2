@@ -519,17 +519,12 @@ class CadImportManager:
                 candidate.remove_listener("download", received_download)
 
     def _mvi_unit(self, page) -> None:
-        """Restringe ao 10º BPM pelo filtro que a grade de envolvidos oferecer."""
+        """Restringe ao 10º BPM pelo campo de unidade da tela Pesquisar pessoas."""
         try:
-            self._action(page, "dispatchUnit", "Selecionando Unidade de Despacho 10º BPM.", progress=25)
-            return
-        except ValueError as dispatch_error:
-            try:
-                self._action(page, "scope", "Selecionando Polícia Militar e 10º BPM.", progress=25)
-            except ValueError as scope_error:
-                raise ValueError("A grade de envolvidos não mostrou filtro de unidade reconhecível "
-                                 f"({dispatch_error}; {scope_error}). A consulta foi interrompida "
-                                 "para não baixar envolvidos de outras unidades.") from None
+            self._action(page, "mviUnit", "Selecionando a unidade 10º BPM.", progress=25)
+        except ValueError as error:
+            raise ValueError(f"A grade de envolvidos não mostrou filtro de unidade reconhecível. {error} "
+                             "A consulta foi interrompida para não baixar envolvidos de outras unidades.") from None
 
     def _download_and_import(self, page, start_date: str, end_date: str,
                              source: str = "ocorrencias") -> dict:

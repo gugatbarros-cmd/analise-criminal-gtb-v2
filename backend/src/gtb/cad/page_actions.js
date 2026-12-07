@@ -111,6 +111,91 @@ function cadPageAction(action, options = {}) {
     }
     return { ok: true };
   }
+  if (action === 'mviUnit') {
+    // A tela "Pesquisar pessoas" não usa os mesmos rótulos das outras grades. Aceita
+    // qualquer campo de unidade que ofereça o 10º BPM e deixa somente ele marcado.
+    const tenth = (text) => /^10\s*[º°O.]?\s*(BPM|BATALHAO)\b/.test(normalize(text));
+    const unitText = (element) => /\bUNID/.test(normalize([element.id, element.name, element.title,
+      element.getAttribute?.('aria-label')].join(' ').replace(/[_-]/g, ' ')));
+    const offersTenth = (scope) => [...scope.querySelectorAll('select')].some((list) => visible(list)
+      && [...list.options].some((option) => tenth(option.textContent)))
+      || [...scope.querySelectorAll('input[type="checkbox"],input[type="radio"]')].some((box) => visible(box)
+        && tenth(box.closest('label')?.textContent || box.nextSibling?.textContent || box.value));
+    const ownLabel = (row) => normalize([...row.querySelectorAll('td,th,label,span,strong')]
+      .find((cell) => visible(cell) && /\bUNIDADE\b/.test(normalize(cell.textContent)) && !cell.querySelector('select,input'))?.textContent || '');
+    // O rótulo pode ficar numa linha externa à tabela interna das listas.
+    const scopeOf = (row) => {
+      for (let current = row, depth = 0; current && depth < 4; current = current.parentElement?.closest('tr'), depth += 1) {
+        if (/\bUNIDADE\b/.test(ownLabel(current))) return current;
+      }
+      return [...row.querySelectorAll('select,input')].some(unitText) ? row : null;
+    };
+    const rowLabel = (row) => ownLabel(row).replace(/[\s:*]+$/, '');
+    const innermost = [...document.querySelectorAll('tr')].filter((row) => visible(row) && offersTenth(row)
+      && ![...row.querySelectorAll('tr')].some((inner) => offersTenth(inner)));
+    const unique = [...new Set(innermost.map(scopeOf).filter(Boolean))];
+    const row = unique.find((item) => rowLabel(item) === 'UNIDADE')
+      || (unique.length === 1 ? unique[0] : null)
+      || unique.find((item) => /DESPACHO/.test(rowLabel(item)));
+    if (!row) {
+      const seen = [...document.querySelectorAll('tr')].filter(visible)
+        .map((item) => [...item.querySelectorAll('td,th,label,span,strong')].find((cell) => visible(cell)
+          && !cell.querySelector('select,input,tr') && /\b(UNIDADE|ORGAO|BATALHAO|OPM|LOTACAO)\b/.test(normalize(cell.textContent))))
+        .filter(Boolean).map((cell) => cell.textContent.replace(/\s+/g, ' ').trim().slice(0, 50));
+      const lists = [...document.querySelectorAll('select')].filter(visible)
+        .filter((list) => [...list.options].some((option) => /BPM/.test(normalize(option.textContent))))
+        .map((list) => list.name || list.id || 'sem nome');
+      return { ok: false, reason: (unique.length > 1 ? 'Mais de um campo de unidade oferece 10º BPM.'
+        : 'Nenhum campo de unidade com a opção 10º BPM foi encontrado.')
+        + ` Campos vistos: ${[...new Set(seen)].join(', ') || 'nenhum'}.`
+        + ` Listas com BPM: ${[...new Set(lists)].join(', ') || 'nenhuma'}.` };
+    }
+    const lists = [...row.querySelectorAll('select')].filter(visible);
+    const boxes = [...row.querySelectorAll('input[type="checkbox"],input[type="radio"]')].filter(visible);
+    const boxText = (box) => box.closest('label')?.textContent || box.nextSibling?.textContent || box.value;
+    if (!lists.length && boxes.length) {
+      for (const box of boxes) {
+        if (box.checked !== tenth(boxText(box))) box.click();
+      }
+      const checked = boxes.filter((box) => box.checked);
+      return checked.length === 1 && tenth(boxText(checked[0]))
+        ? { ok: true } : { ok: false, reason: 'O CAD não confirmou somente 10º BPM no filtro de unidade.' };
+    }
+    if (lists.length === 1) {
+      const list = lists[0];
+      const option = [...list.options].find((item) => tenth(item.textContent));
+      for (const item of list.options) item.selected = item === option;
+      if (!list.multiple) list.value = option.value;
+      list.dispatchEvent(new Event('input', { bubbles: true }));
+      list.dispatchEvent(new Event('change', { bubbles: true }));
+      const chosen = [...list.options].filter((item) => item.selected);
+      return chosen.length === 1 && tenth(chosen[0].textContent)
+        ? { ok: true } : { ok: false, reason: 'O CAD não confirmou a unidade 10º BPM.' };
+    }
+    const source = lists.find((list) => [...list.options].some((item) => tenth(item.textContent))) || lists[0];
+    const target = lists.filter((list) => list !== source).at(-1);
+    if (![...target.options].some((item) => tenth(item.textContent))) {
+      const option = [...source.options].find((item) => tenth(item.textContent));
+      for (const item of source.options) item.selected = item === option;
+      source.dispatchEvent(new Event('change', { bubbles: true }));
+      const left = source.getBoundingClientRect(), right = target.getBoundingClientRect();
+      const arrows = [...row.querySelectorAll('button,a,input[type="button"],input[type="image"],img')]
+        .filter((item) => visible(item) && item.getBoundingClientRect().left >= left.right - 2
+          && item.getBoundingClientRect().right <= right.left + 2)
+        .filter((item) => !item.closest('a,button') || item.matches('a,button'))
+        .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+      const arrow = row.querySelector('a[id^="Bbpassfld_righ"]')
+        || arrows.find((item) => /MOVER PARA A DIREITA/.test(normalize(item.title || item.alt)))
+        || arrows.find((item) => /^(>|▶|►)$/.test((item.textContent || item.alt || item.title || item.value || '').trim()))
+        || (arrows.length === 4 ? arrows[1] : null);
+      if (arrow) arrow.click();
+      else option.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    }
+    const inTarget = [...target.options].filter((item) => tenth(item.textContent));
+    if (!inTarget.length) return { ok: false, reason: 'O CAD não moveu 10º BPM para a lista de unidades selecionadas.' };
+    if (inTarget.length !== target.options.length) return { ok: false, reason: 'O filtro de unidade inclui outras unidades além de 10º BPM.' };
+    return { ok: true };
+  }
   if (action === 'dispatchUnit') {
     const hasTenthBpm = (row) => [...row.querySelectorAll('select')].some((list) =>
       visible(list) && [...list.options].some((option) => normalize(option.textContent) === '10º BPM'));
