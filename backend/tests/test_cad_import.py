@@ -172,7 +172,8 @@ def test_cad_arms_uses_advanced_search_and_imports_arms_xls(tmp_path, monkeypatc
         def save_as(self, path):
             path.write_bytes(b"synthetic XLS content")
 
-    monkeypatch.setattr(manager, "_wait_control", lambda _page, label, *_args: actions.append(label))
+    monkeypatch.setattr(manager, "_wait_control", lambda _page, label, *_args: actions.append(label) or (
+        "Exportação" if label == ("Exportação", "XLS") else None))
     monkeypatch.setattr(manager, "_action", lambda _page, action, _message, options=None,
                         **_kwargs: actions.append((action, options)) or {"ok": True})
     monkeypatch.setattr(manager, "_select_all_columns", lambda _page, source: actions.append(("select_all", source)))
@@ -219,6 +220,8 @@ def test_cad_drugs_uses_available_search_button_and_imports_xls(tmp_path, monkey
 
     def wait_control(_page, label, *_args):
         actions.append(("wait", label))
+        if label == ("Exportação", "XLS"):
+            return "Exportação"
         return "Pesquisar" if isinstance(label, tuple) else label
 
     monkeypatch.setattr(manager, "_wait_control", wait_control)
@@ -398,7 +401,8 @@ def test_cad_mvi_uses_envolvidos_grid_with_unit_and_mvi_natures(tmp_path, monkey
         return {"ok": True}
 
     monkeypatch.setattr(manager, "_wait_control", lambda _page, label, *_args: (
-        actions.append(("wait", label)) or ("Filtrar" if isinstance(label, tuple) else label)))
+        actions.append(("wait", label)) or ("XLS" if label == ("Exportação", "XLS")
+                                            else "Filtrar" if isinstance(label, tuple) else label)))
     monkeypatch.setattr(manager, "_action", action)
     monkeypatch.setattr(manager, "_select_all_columns", lambda _page, source: actions.append(("select_all", source)))
     monkeypatch.setattr(manager, "_request_xls_download", lambda _page: Download())
@@ -416,6 +420,7 @@ def test_cad_mvi_uses_envolvidos_grid_with_unit_and_mvi_natures(tmp_path, monkey
     assert actions.index(("dateRangeValues", {"startDate": "2026-11-01", "endDate": "2026-11-30"})) < actions.index(("filter", None))
     assert ("titular", None) not in actions
     assert ("columns", {"grade": "mvi_cad"}) in actions
+    assert ("exportMenu", None) not in actions  # a grade de envolvidos mostra XLS na barra
     assert ("import", "mvi_cad", "cad_grid_tb_ocor_despc_envl_envolvidos_pesquisa.xls") in actions
     assert result["inserted"] == 3
 

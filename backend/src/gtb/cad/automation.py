@@ -566,9 +566,11 @@ class CadImportManager:
         self._select_all_columns(page, source)
         self._action(page, "columns", "Aplicando todas as colunas.",
                      {"grade": source if source in GRID_SOURCES else "occurrences"}, progress=72)
-        self._wait_control(page, "Exportação", 120000)
-        self._action(page, "exportMenu", "Abrindo as opções de exportação.", progress=75)
-        page.wait_for_timeout(300)
+        # Algumas grades (como a de envolvidos) mostram XLS direto na barra, sem o menu Exportação.
+        export_control = self._wait_control(page, ("Exportação", "XLS"), 120000)
+        if export_control == "Exportação":
+            self._action(page, "exportMenu", "Abrindo as opções de exportação.", progress=75)
+            page.wait_for_timeout(300)
         download = self._request_xls_download(page)
         if download.failure():
             raise ValueError("O CAD não concluiu o download do XLS.")

@@ -8,7 +8,8 @@ function cadPageAction(action, options = {}) {
   const controls = 'button,input[type="button"],input[type="submit"],a,[role="button"]';
   const click = (label) => {
     const matches = [...document.querySelectorAll(controls)].filter((element) => visible(element) && exact(element, label));
-    if (!matches.length || (matches.length > 1 && label !== 'Pesquisar')) return { ok: false, reason: `${label}: ${matches.length} botão(ões) encontrados.` };
+    // O formulário de pesquisa repete Pesquisar/Filtrar no topo e no rodapé.
+    if (!matches.length || (matches.length > 1 && !['Pesquisar', 'Filtrar'].includes(label))) return { ok: false, reason: `${label}: ${matches.length} botão(ões) encontrados.` };
     setTimeout(() => matches[0].click(), 0);
     return { ok: true };
   };

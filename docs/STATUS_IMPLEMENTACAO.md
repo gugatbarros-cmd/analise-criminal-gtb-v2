@@ -1,6 +1,14 @@
 # Andamento da implantação — 07/12/2026
 
-> **Resumo atual (0.1.139).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.140).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## MVI CAD automático validado na sessão oficial — 0.1.140
+
+**Ensaio assistido.** Em 07/12/2026, com autorização do usuário, o login foi feito por ele numa janela visível e a automação percorreu a tela Pesquisar pessoas do CAD oficial com um período curto, importando num banco temporário. O ensaio mostrou dois ajustes: o formulário repete o botão **Filtrar** no topo e no rodapé, e a grade de envolvidos mostra **XLS** direto na barra (com Gerar PDF, WORD e CSV), sem o menu Exportação.
+
+**Correção.** Filtrar repetido é aceito como Pesquisar já era, e a exportação clica em XLS quando ele está na barra, abrindo o menu Exportação só nas grades que o têm. Na segunda tentativa, todos os passos foram concluídos: datas, somente 10º BPM, Filtrar, todas as colunas, Aplicar, XLS, Baixar e importação do arquivo, com as linhas aceitas e uma em quarentena para revisão. O banco temporário, o arquivo baixado, o perfil do navegador e os registros do ensaio foram apagados em seguida.
+
+**Validação.** Testes da automação CAD aprovados, incluindo a exportação com e sem o menu Exportação.
 
 ## Localidade da zona rural e unidade única no MVI CAD — 0.1.139
 
