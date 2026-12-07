@@ -172,28 +172,56 @@ function cadPageAction(action, options = {}) {
       return chosen.length === 1 && tenth(chosen[0].textContent)
         ? { ok: true } : { ok: false, reason: 'O CAD não confirmou a unidade 10º BPM.' };
     }
-    const source = lists.find((list) => [...list.options].some((item) => tenth(item.textContent))) || lists[0];
-    const target = lists.filter((list) => list !== source).at(-1);
-    if (![...target.options].some((item) => tenth(item.textContent))) {
-      const option = [...source.options].find((item) => tenth(item.textContent));
-      for (const item of source.options) item.selected = item === option;
-      source.dispatchEvent(new Event('change', { bubbles: true }));
+    // Lista dupla: a da esquerda oferece as unidades e a da direita guarda as escolhidas.
+    const byLeft = [...lists].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+    const source = byLeft[0], target = byLeft.at(-1);
+    const arrowsBetween = () => {
       const left = source.getBoundingClientRect(), right = target.getBoundingClientRect();
-      const arrows = [...row.querySelectorAll('button,a,input[type="button"],input[type="image"],img')]
+      return [...row.querySelectorAll('button,a,input[type="button"],input[type="image"],img')]
         .filter((item) => visible(item) && item.getBoundingClientRect().left >= left.right - 2
           && item.getBoundingClientRect().right <= right.left + 2)
         .filter((item) => !item.closest('a,button') || item.matches('a,button'))
         .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
-      const arrow = row.querySelector('a[id^="Bbpassfld_righ"]')
-        || arrows.find((item) => /MOVER PARA A DIREITA/.test(normalize(item.title || item.alt)))
-        || arrows.find((item) => /^(>|▶|►)$/.test((item.textContent || item.alt || item.title || item.value || '').trim()))
-        || (arrows.length === 4 ? arrows[1] : null);
+    };
+    const describe = (item) => normalize([item.id, item.title, item.alt, item.value,
+      item.getAttribute('aria-label'), item.textContent].join(' ').replace(/[_-]/g, ' '));
+    // Nunca usa as setas de mover todas as unidades.
+    const moveAll = (item) => /\b(ALL|TODOS|TODAS)\b|RIGHTALL|LEFTALL|>>|<<|»|«/.test(describe(item));
+    const arrowFor = (direction) => {
+      const arrows = arrowsBetween().filter((item) => !moveAll(item));
+      const id = direction === 'right' ? /^BBPASSFLD RIGH(T)?( |$)/ : /^BBPASSFLD LEFT( |$)/;
+      const word = direction === 'right' ? /MOVER PARA A DIREITA/ : /MOVER PARA A ESQUERDA/;
+      const symbol = direction === 'right' ? /^(>|▶|►)$/ : /^(<|◀|◄)$/;
+      return arrows.find((item) => id.test(normalize((item.id || '').replace(/[_-]/g, ' '))))
+        || arrows.find((item) => word.test(normalize(item.title || item.alt || item.getAttribute('aria-label'))))
+        || arrows.find((item) => symbol.test((item.textContent || item.alt || item.title || item.value || '').trim()))
+        || (arrowsBetween().length === 4 ? arrowsBetween()[direction === 'right' ? 1 : 2] : null);
+    };
+    const move = (from, to, wanted, direction) => {
+      const items = [...from.options].filter(wanted);
+      if (!items.length) return true;
+      for (const item of from.options) item.selected = items.includes(item);
+      from.dispatchEvent(new Event('change', { bubbles: true }));
+      const arrow = arrowFor(direction);
       if (arrow) arrow.click();
-      else option.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      else for (const item of items) item.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      return ![...from.options].some((item) => items.includes(item) && item.parentElement === from)
+        || [...to.options].some((item) => items.some((moved) => moved.textContent === item.textContent));
+    };
+    // Primeiro devolve o que já estava escolhido e não é 10º BPM; depois leva o 10º BPM.
+    move(target, source, (item) => !tenth(item.textContent), 'left');
+    if (![...target.options].some((item) => tenth(item.textContent))) {
+      move(source, target, (item) => tenth(item.textContent), 'right');
     }
     const inTarget = [...target.options].filter((item) => tenth(item.textContent));
+    const others = [...target.options].filter((item) => !tenth(item.textContent))
+      .map((item) => item.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean);
     if (!inTarget.length) return { ok: false, reason: 'O CAD não moveu 10º BPM para a lista de unidades selecionadas.' };
-    if (inTarget.length !== target.options.length) return { ok: false, reason: 'O filtro de unidade inclui outras unidades além de 10º BPM.' };
+    if (others.length) {
+      return { ok: false, reason: `O filtro de unidade inclui outras unidades além de 10º BPM: ${others.slice(0, 8).join(', ')}`
+        + `${others.length > 8 ? ` e mais ${others.length - 8}` : ''}. Setas vistas: `
+        + `${arrowsBetween().map((item) => (item.id || item.title || item.textContent || '').trim().slice(0, 30)).join(', ') || 'nenhuma'}.` };
+    }
     return { ok: true };
   }
   if (action === 'dispatchUnit') {

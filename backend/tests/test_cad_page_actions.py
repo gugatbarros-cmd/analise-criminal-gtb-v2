@@ -346,3 +346,74 @@ def test_mvi_unit_reports_fields_seen_when_no_tenth_bpm():
             assert "opm" in result["reason"]
         finally:
             browser.close()
+
+
+FOUR_ARROWS = """
+<tr><td>Unidade</td><td>
+<select multiple id="source" style="display:inline-block;width:160px;height:100px">__SOURCE__</select>
+<span style="display:inline-block;width:40px">
+  <a id="Bbpassfld_rightall_unidade" title="Campo Mover todos para a direita" style="display:block;height:20px">&gt;&gt;</a>
+  <a id="Bbpassfld_righ_unidade" title="Campo Mover para a direita" style="display:block;height:20px">&gt;</a>
+  <a id="Bbpassfld_left_unidade" title="Campo Mover para a esquerda" style="display:block;height:20px">&lt;</a>
+  <a id="Bbpassfld_leftall_unidade" title="Campo Mover todos para a esquerda" style="display:block;height:20px">&lt;&lt;</a>
+</span>
+<select multiple id="target" style="display:inline-block;width:160px;height:100px">__TARGET__</select>
+</td></tr>
+<script>
+  const s = document.querySelector('#source'), t = document.querySelector('#target');
+  const move = (from, to, all) => { for (const o of [...(all ? from.options : from.selectedOptions)]) to.add(o); };
+  document.querySelector('#Bbpassfld_rightall_unidade').onclick = () => move(s, t, true);
+  document.querySelector('#Bbpassfld_righ_unidade').onclick = () => move(s, t, false);
+  document.querySelector('#Bbpassfld_left_unidade').onclick = () => move(t, s, false);
+  document.querySelector('#Bbpassfld_leftall_unidade').onclick = () => move(t, s, true);
+</script>"""
+
+
+@pytest.mark.parametrize("source,target", [
+    (["9º BPM", "10º BPM", "11º BPM"], []),
+    (["9º BPM"], ["1º BPM", "10º BPM", "11º BPM"]),
+    (["9º BPM", "10º BPM"], ["1º BPM", "11º BPM"]),
+    (["9º BPM", "11º BPM"], ["10º BPM"]),
+])
+def test_mvi_unit_never_uses_move_all_and_returns_other_units(source, target):
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch(channel="chrome", headless=True)
+        except PlaywrightError:
+            try:
+                browser = playwright.chromium.launch(channel="msedge", headless=True)
+            except PlaywrightError:
+                pytest.skip("Chrome ou Edge necessário para testar os controles CAD")
+        try:
+            page = browser.new_page()
+            options = lambda names: "".join(f"<option>{name}</option>" for name in names)
+            page.set_content("<table>" + FOUR_ARROWS.replace("__SOURCE__", options(source))
+                             .replace("__TARGET__", options(target)) + "</table>")
+            assert page.evaluate(f"({ACTIONS})('mviUnit')") == {"ok": True}
+            assert page.locator("#target option").all_text_contents() == ["10º BPM"]
+            assert sorted(page.locator("#source option").all_text_contents()) == sorted(
+                name for name in source + target if name != "10º BPM")
+        finally:
+            browser.close()
+
+
+def test_mvi_unit_names_units_left_in_selection():
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch(channel="chrome", headless=True)
+        except PlaywrightError:
+            try:
+                browser = playwright.chromium.launch(channel="msedge", headless=True)
+            except PlaywrightError:
+                pytest.skip("Chrome ou Edge necessário para testar os controles CAD")
+        try:
+            page = browser.new_page()
+            # Seta para a esquerda sem efeito: o CAD manteria a outra unidade na seleção.
+            page.set_content("<table>" + FOUR_ARROWS.replace("__SOURCE__", "<option>10º BPM</option>")
+                             .replace("__TARGET__", "<option>4º BPM</option>") + "</table>"
+                             + "<script>document.querySelector('#Bbpassfld_left_unidade').onclick = null;</script>")
+            result = page.evaluate(f"({ACTIONS})('mviUnit')")
+            assert result["ok"] is False
+            assert "4º BPM" in result["reason"] and "Bbpassfld_left_unidade" in result["reason"]
+        finally:
+            browser.close()

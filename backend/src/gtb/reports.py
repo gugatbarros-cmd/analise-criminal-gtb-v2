@@ -19,6 +19,7 @@ from gtb.indicators.teams import (
     team_officers,
 )
 from gtb.ingestion.adapters.normalize import pick
+from gtb.rural_location import occurrence_places, refine_neighborhood, unify_spellings
 
 log = logging.getLogger(__name__)
 
@@ -85,9 +86,15 @@ def report_dataset(store) -> dict:
         batches = db.execute('SELECT max(imported_at),count(*) FROM import_batches').fetchone()
         source_imports = db.execute('SELECT source,max(imported_at) FROM import_batches GROUP BY source').fetchall()
         quarantine = db.execute('SELECT count(*) FROM quarantine').fetchone()[0]
+    parsed = [json.loads(record[9]) for record in records]
+    places = occurrence_places((record[7], row) for record, row in zip(records, parsed)
+                               if record[0] == 'ocorrencias')
+    neighborhoods = unify_spellings([
+        (record[2] or '', refine_neighborhood(pick(row, 'neighborhood'), row, places, record[7]))
+        for record, row in zip(records, parsed)])
     facts = []
-    for source, day, city, nature, category, eligible, indicators, occurrence, victim, raw in records:
-        row = json.loads(raw)
+    for (source, day, city, nature, category, eligible, indicators, occurrence, victim, _raw), row, neighborhood in zip(
+            records, parsed, neighborhoods):
         normalized = {key(name): str(value).strip() for name, value in row.items()}
         people = people_fields(row, source, normalized)
         victim_profile = next((item for item in people if item['role'] == 'Vítima'), {})
@@ -97,7 +104,7 @@ def report_dataset(store) -> dict:
             'nature': nature or '', 'category': category or '', 'eligible': eligible,
             'indicators': indicators, 'occurrence': occurrence,
             'victim': victim if source.startswith('mvi_') else '',
-            'hour': mvi_hour(row), 'neighborhood': pick(row, 'neighborhood'),
+            'hour': mvi_hour(row), 'neighborhood': neighborhood,
             'age': age, 'sex': sex, 'instrument': pick(row, 'instrument'),
             'people': people,
             'solution': pick(row, 'solution'),

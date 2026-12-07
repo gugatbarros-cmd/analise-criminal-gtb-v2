@@ -15,6 +15,7 @@ from gtb.indicators.rules import key, plain
 from gtb.indicators.teams import canonical_team, team_complexity, team_field, team_group
 from gtb.ingestion.adapters.normalize import pick
 from gtb.map_location import incident_location
+from gtb.rural_location import occurrence_places, refine_neighborhood, unify_spellings
 
 # Marcadores procurados no relato e nos campos de meio empregado. A lista é
 # conservadora: só termos explícitos, sem inferir circunstâncias ausentes.
@@ -70,24 +71,31 @@ def narrative_tags(source: str, row: dict, reviewed: str | None = None) -> list[
 def insights_dataset(store) -> dict:
     with store.lock, store._connect() as db:
         records = db.execute("""SELECT v.source,v.event_date,v.municipality,v.nature,v.category,
-            v.eligible,v.indicators,v.raw_json,m.latitude,m.longitude,o.instrument
+            v.eligible,v.indicators,v.raw_json,m.latitude,m.longitude,o.instrument,v.occurrence
             FROM record_versions v LEFT JOIN narrative_instrument_overrides o
               ON v.source = o.source AND v.natural_key = o.natural_key AND v.row_hash = o.row_hash LEFT JOIN map_location_overrides m
               ON v.source = m.source AND v.natural_key = m.natural_key AND v.row_hash = m.row_hash
             WHERE v.is_current ORDER BY v.source,v.event_date,v.natural_key""").fetchall()
         updated = db.execute("SELECT max(imported_at) FROM import_batches").fetchone()[0]
         goals = store.goals()
+    parsed = [json.loads(record[7]) for record in records]
+    places = occurrence_places((record[11], fields) for record, fields in zip(records, parsed)
+                               if record[0] == "ocorrencias")
+    located = [record[0] in NARRATIVE_SOURCES and record[5] for record in records]
+    neighborhoods = unify_spellings([
+        (record[2] or "", refine_neighborhood(incident_neighborhood(record[0], fields), fields,
+                                              places, record[11]) if wanted else "")
+        for record, fields, wanted in zip(records, parsed, located)])
     groups: dict[tuple, dict] = {}
-    for (source, day, city, nature, category, eligible, indicators, raw, manual_lat, manual_lon,
-         reviewed) in records:
-        fields = json.loads(raw)
+    for (source, day, city, nature, category, eligible, indicators, _raw, manual_lat, manual_lon,
+         reviewed, _occurrence), fields, wanted, refined in zip(records, parsed, located, neighborhoods):
         hour = record_hour(fields)
         street = neighborhood = ""
         latitude = longitude = None
-        if source in NARRATIVE_SOURCES and eligible:
+        if wanted:
             location = incident_location(source, fields) or {}
             street = location.get("street", "")
-            neighborhood = incident_neighborhood(source, fields)
+            neighborhood = refined
             latitude, longitude = location.get("latitude"), location.get("longitude")
             if manual_lat is not None and manual_lon is not None:
                 latitude, longitude = manual_lat, manual_lon

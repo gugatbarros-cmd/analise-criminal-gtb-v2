@@ -1,6 +1,16 @@
 # Andamento da implantação — 07/12/2026
 
-> **Resumo atual (0.1.138).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.139).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## Localidade da zona rural e unidade única no MVI CAD — 0.1.139
+
+**Zona rural.** Cerca de um quarto das ocorrências e dos registros MVI CAD trazia apenas "ZONA RURAL" no bairro, o que juntava povoados distintos num único local. Quando o bairro é zona rural, o sistema procura a localidade no endereço, logradouro, complemento, ponto de referência e estabelecimento; depois nos textos do Quimera, do despachante, de divulgação, narrativa e relatos. Reconhece povoado, sítio, fazenda, assentamento, comunidade, vila, distrito, aldeia, agrovila, colônia e chácara, o nome do lugar escrito diretamente no endereço e, por último, a rodovia (AL/BR). O bairro passa a ser exibido como "Zona Rural – Povoado …" nos painéis, alertas, mapa e relatórios. Drogas e armas, que não têm endereço, usam a localidade da ocorrência de mesmo número; na base geral o número vem colado à data e é separado antes da comparação. Grafias do mesmo lugar no mesmo município (acentos, de/do, com ou sem o tipo, numeral romano) são unificadas pela forma mais frequente. Os dados originais, as chaves e as identidades dos registros não mudam; sem indicação, permanece "Zona Rural". O MVI NEAC não é alterado, porque seu bairro simples pode ser o domicílio da vítima.
+
+**Conferência local (somente leitura, cópia apagada em seguida).** A localidade foi encontrada em 89% das ocorrências, 90% dos registros MVI CAD, 92% das drogas e 94% das armas em zona rural. O passo acrescenta cerca de 1,5 s ao cálculo dos painéis e relatórios nesta base.
+
+**MVI CAD.** Na segunda execução oficial, o 10º BPM foi movido, mas a lista de unidades escolhidas continuou com outras unidades. A ação passa a identificar as listas pela posição (esquerda = disponíveis, direita = escolhidas), devolve à esquerda as unidades já escolhidas que não são o 10º BPM, nunca usa as setas de mover todas e, se ainda sobrar unidade, informa quais são e as setas vistas.
+
+**Validação.** 271 testes do backend aprovados, incluindo 16 testes sintéticos de localidade rural e 62 da automação CAD. A confirmação do MVI CAD depende de nova execução na sessão oficial.
 
 ## MVI CAD: campo Unidade da tela Pesquisar pessoas — 0.1.138
 
