@@ -8,7 +8,7 @@ const baseOptions: { id: CadSource; label: string; hint: string }[] = [
   { id: 'ocorrencias', label: 'Ocorrências', hint: 'Consulta com cadastro · base geral' },
   { id: 'drogas', label: 'Drogas', hint: 'Somente titular da ocorrência' },
   { id: 'armas', label: 'Armas', hint: 'Armas por boletim' },
-  { id: 'mvi_cad', label: 'MVI CAD', hint: 'Pesquisar pessoas · as regras separam as vítimas' },
+  { id: 'mvi_cad', label: 'MVI CAD', hint: 'Pesquisar pessoas · confirma no IML cada homicídio e tentativa' },
 ]
 const SOURCES_KEY = 'gtb-v2-cad-sources'
 function savedSources(): CadSource[] {
@@ -55,7 +55,7 @@ export function CadImport({ onComplete }: { onComplete: () => void }) {
 
   const busy = start.isPending || verify.isPending ||
     !!status.data && !['idle', 'error', 'complete', 'cancelled', 'ready'].includes(status.data.phase)
-  const canCancel = !!status.data && ['opening', 'token', 'verifying', 'filtering', 'downloading', 'validating'].includes(status.data.phase)
+  const canCancel = !!status.data && ['opening', 'token', 'verifying', 'filtering', 'downloading', 'validating', 'checking'].includes(status.data.phase)
   const step = cadStep(status.data?.phase)
   const toggle = (id: CadSource) => {
     const next = chosen.includes(id) ? chosen.filter(item => item !== id) : baseOptions.map(option => option.id).filter(item => item === id || chosen.includes(item))
@@ -138,7 +138,7 @@ export function CadImport({ onComplete }: { onComplete: () => void }) {
       <progress value={status.data.progress} max={100} aria-label="Andamento da importação do CAD" />
       <small>O percentual avança quando cada etapa é confirmada. A gravação no banco termina em 100%.</small>
     </div>}
-    {status.data?.result && <p className="success" role="status">{status.data.result.repeated ? 'Arquivo já importado.' :
+    {status.data?.result && status.data.result.kind !== 'iml' && <p className="success" role="status">{status.data.result.repeated ? 'Arquivo já importado.' :
       `Lote concluído: ${status.data.result.inserted} novos, ${status.data.result.updated} atualizados, ${status.data.result.quarantined} em quarentena.`}</p>}
     {status.isError && <p className="error" role="alert">{status.error.message}</p>}
     {localError && <p className="error" role="alert">{localError}</p>}

@@ -212,7 +212,7 @@ def test_every_restricted_route_declares_its_permission():
     from fastapi.routing import APIRoute
     admin_prefixes = ("/auth/users", "/online/", "/reports/", "/imports/checkpoints",
                       "/audit/",
-                      "/mvi/cad/reviews", "/map/location-reviews", "/system/update", "/ai/")
+                      "/mvi/cad/reviews", "/cad/iml", "/map/location-reviews", "/system/update", "/ai/")
     for route in main.app.routes:
         if not isinstance(route, APIRoute):
             continue

@@ -40,6 +40,7 @@ import { DashboardAlerts } from './components/DashboardAlerts'
 import type { IntelligenceTab } from './components/IntelligenceCenter'
 import './intelligence.css'
 import { CadImport } from './components/CadImport'
+import { ImlCheck } from './components/ImlCheck'
 import { FileImport, ImportOverview } from './components/FileImport'
 import './import.css'
 import { StorageStatus } from './components/StorageStatus'
@@ -658,6 +659,14 @@ function App() {
             {activeSource === 'mvi_cad' && !isCloud && !demo && auth.data?.role === 'admin' && <CadNarrativeReview />}
             <MviComparison year={year ? Number(year) : undefined} municipality={municipality || undefined} />
           </IndicatorSection>
+        </Page>
+        <Page show={page === 'checagem-iml'}>
+          <div id="checagem-iml">
+            {!isCloud && !demo && auth.data?.role === 'admin' ? <ImlCheck /> : (
+              <section className="panel"><h2>Checagem de óbitos (IML)</h2>
+                <p className="muted">Disponível somente no GTB local, para administradores: a checagem usa a sessão do CAD e dados pessoais que não saem deste computador.</p></section>
+            )}
+          </div>
         </Page>
         <Page show={page === 'mapa-criminal'}>
           <div id="mapa-criminal">

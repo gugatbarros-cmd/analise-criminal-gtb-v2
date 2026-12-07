@@ -14,6 +14,7 @@ const menuGroups: MenuGroup[] = [
     { label: 'Dashboard criminal', target: 'dashboard', icon: 'chart' },
     { label: 'MVI CAD', target: 'mvi-cad' },
     { label: 'MVI NEAC', target: 'mvi-neac' },
+    { label: 'Checagem de óbitos (IML)', target: 'checagem-iml' },
   ] },
   { label: 'Análises criminais', items: [
     { label: 'Ocorrências', target: 'ocorrencias' },

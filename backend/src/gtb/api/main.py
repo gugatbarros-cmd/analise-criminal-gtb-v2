@@ -30,7 +30,7 @@ from gtb.ops.auto_update import AutoUpdater, latest_release_version
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.140"
+APP_VERSION = "0.1.141"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -126,6 +126,14 @@ class CadStartRequest(BaseModel):
     sources: list[str] = ["ocorrencias"]
 
 
+class CadImlRequest(BaseModel):
+    cpf: str = ""
+    password: str = ""
+    start_date: str
+    end_date: str
+    only_pending: bool = True
+
+
 class CadTokenRequest(BaseModel):
     token: str
 
@@ -214,7 +222,7 @@ async def authorize(request: Request, call_next):
                               or path.startswith("/assets/"))):
         response = await call_next(request)
     elif demo_mode():
-        if request.method != "GET" or path.startswith(("/auth/", "/audit/", "/ai/", "/assistant/", "/mvi/cad/reviews",
+        if request.method != "GET" or path.startswith(("/auth/", "/audit/", "/ai/", "/assistant/", "/mvi/cad/reviews", "/cad/iml",
                                                          "/map/location-reviews")):
             return JSONResponse({"detail": "Demonstração somente para consulta"}, status_code=403)
         response = await call_next(request)
@@ -683,6 +691,32 @@ def cad_start(body: CadStartRequest, request: Request) -> dict:
     try:
         return cad_import.start(body.cpf, body.password, body.start_date, body.end_date,
                                 request.state.user["username"], body.sources)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.post("/cad/iml/start", dependencies=ADMIN_ONLY)
+def cad_iml_start(body: CadImlRequest, request: Request) -> dict:
+    """Checa óbitos de MVI e tentativas na aba IML da pesquisa integrada do CAD."""
+    if demo_mode():
+        raise HTTPException(403, "Demonstração somente para consulta")
+    try:
+        status = cad_import.start_iml(body.cpf, body.password, body.start_date, body.end_date,
+                                      request.state.user["username"], body.only_pending)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    auth_manager.log_activity(request.state.user["username"], "cad_iml_check",
+                              f"{body.start_date} a {body.end_date}")
+    return status
+
+
+@app.get("/cad/iml/results", dependencies=ADMIN_ONLY)
+def cad_iml_results(start_date: str, end_date: str) -> dict:
+    """Cruzamento MVI CAD × IML × NEAC. Contém dados pessoais: fica só na base local."""
+    try:
+        from gtb.cad.automation import check_period
+        check_period(start_date, end_date)
+        return store.iml_check_results(start_date, end_date)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 

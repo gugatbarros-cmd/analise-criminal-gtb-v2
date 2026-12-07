@@ -35,7 +35,7 @@ export type BatchAudit = {
 }
 export type ImportResult = Pick<Batch, 'id' | 'row_count' | 'inserted' | 'updated' | 'unchanged' | 'quarantined' | 'differences' | 'status'> & { repeated: boolean }
 export type ImportValidation = { filename: string; source: Source; sha256: string; row_count: number; accepted: number; eligible: number; ineligible: number; quarantined: number; reasons: { reason: string; count: number }[] }
-export type CadStatus = { phase: string; message: string; progress: number; session_active: boolean; result: null | { row_count: number; inserted: number; updated: number; quarantined: number; repeated: boolean } }
+export type CadStatus = { phase: string; message: string; progress: number; session_active: boolean; result: null | { kind?: 'iml'; row_count: number; inserted: number; updated: number; quarantined: number; repeated: boolean; checked?: number; deaths?: number; errors?: number; total?: number } }
 export type RecordItem = { natural_key: string; event_date: string; municipality: string; occurrence: string; victim: string; nature: string; category: string; eligible: boolean; reason: string; version: number; solution: string; instrument: string; action_evidence: string; indicators: string[]; arm_quantity?: number; arm_situation?: string; arm_caliber?: string; arm_seized?: boolean; arm_restricted?: boolean; drug_quantity?: number; drug_unit?: string; drug_weight_grams?: number; drug_location?: string; drug_procedure?: string; team_score?: number; team_role?: string; team_group?: 'roster' | 'extra' | 'unlisted'; team_officers?: { name: string; registration: string; role: string }[] }
 export type RecordPage = { total: number; page: number; size: number; items: RecordItem[] }
 export type ConsolidatedRecord = Pick<RecordItem, 'natural_key' | 'event_date' | 'municipality' | 'occurrence' | 'victim' | 'nature' | 'category' | 'eligible' | 'reason' | 'version'> & { source: Source }
@@ -147,6 +147,23 @@ export async function startCadImport(cpf: string, password: string, startDate: s
   sources: CadSource[]): Promise<CadStatus> {
   return json(await apiFetch(`${baseUrl}/cad/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ cpf, password, start_date: startDate, end_date: endDate, sources }) }))
+}
+
+export type ImlEntry = { cod_obito?: string; tipo_morte?: string; tipo_entrada?: string; nome?: string; cpf?: string; rg?: string; mae?: string; pai?: string;
+  data_entrada?: string; hora_entrada?: string; data_obito?: string; hora_obito?: string; idade?: number | ''; bo_pm?: string; bo_pc?: string;
+  exact_name?: boolean; age_match?: boolean | null; days_after?: number | null; death?: boolean; notes?: string[] }
+export type ImlVerdict = 'tentativa_evoluiu' | 'mvi_fora_neac' | 'mvi_sem_iml' | 'mvi_nao_confirmado' | 'ambiguo' | 'confirmado' | 'confirmado_neac' | 'tentativa_sem_obito' | 'pendente'
+export type NeacMatch = { natural_key: string; occurrence: string; victim: string; event_date: string; municipality: string; category: string; age: number | null; exact_name?: boolean; same_city?: boolean; days_after?: number }
+export type ImlCheckItem = { natural_key: string; row_hash: string; occurrence: string; victim: string; event_date: string; municipality: string; nature: string; category: string;
+  kind: 'mvi' | 'tentativa'; age: number | null; verdict: ImlVerdict; verdict_label: string; review: string | null; neac: NeacMatch | null
+  iml: null | { checked_at: string; checked_by: string; status: string; confidence: string; summary: string; match: ImlEntry | null; entries: ImlEntry[]; count: number | null; truncated: boolean } }
+export type ImlCheckReport = { items: ImlCheckItem[]; neac_only: NeacMatch[]; totals: Record<ImlVerdict, number>; checked: number; total: number; verdict_labels: Record<ImlVerdict, string> }
+export async function getImlCheck(startDate: string, endDate: string): Promise<ImlCheckReport> {
+  return json(await apiFetch(`${baseUrl}/cad/iml/results?start_date=${startDate}&end_date=${endDate}`))
+}
+export async function startImlCheck(cpf: string, password: string, startDate: string, endDate: string, onlyPending: boolean): Promise<CadStatus> {
+  return json(await apiFetch(`${baseUrl}/cad/iml/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cpf, password, start_date: startDate, end_date: endDate, only_pending: onlyPending }) }))
 }
 
 export async function submitCadToken(token: string): Promise<CadStatus> {
@@ -330,7 +347,7 @@ export async function validateUpload(source: Source, file: File): Promise<Import
   }))
 }
 
-export type ActivityAction = 'report_generated' | 'report_printed' | 'csv_exported' | 'xlsx_exported' | 'whatsapp_shared' | 'map_printed'
+export type ActivityAction = 'report_generated' | 'report_printed' | 'csv_exported' | 'xlsx_exported' | 'whatsapp_shared' | 'map_printed' | 'cad_iml_check'
 export type ActivityItem = { at: string; username: string; action: ActivityAction; label: string; detail: string }
 
 /** Registra no aplicativo local quem gerou ou exportou documentos. Falhas não interrompem a exportação. */

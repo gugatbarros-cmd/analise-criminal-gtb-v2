@@ -1,6 +1,20 @@
 # Andamento da implantação — 07/12/2026
 
-> **Resumo atual (0.1.140).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.141).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## Checagem de óbitos MVI CAD × IML × NEAC e nota das tentativas que evoluíram — 0.1.141
+
+**O que faz.** A nova aba **Checagem de óbitos (IML)** (menu Visão geral, somente no GTB local e para administradores) lista as vítimas de MVI e de tentativa de homicídio do MVI CAD no período escolhido. Com a sessão do CAD aberta (CPF, senha e token informados pelo usuário), o GTB abre a **Pesquisa de Pessoas Integrado** sem janela visível e, vítima por vítima, pesquisa o nome completo, abre a aba **PERICIA OFICIAL (IML)**, percorre todas as páginas da lista e abre o detalhe das entradas com o mesmo nome (mesmo primeiro nome) e data compatível, lendo código do óbito, tipo de entrada (cadáver ou lesão corporal), data e hora do óbito, idade, tipo da morte, mãe, pai e CPF. Quando o nome com acento não traz registro do IML, a pesquisa é repetida sem acentos. Homônimos com data fora da janela (30 dias para MVI, 180 para tentativas) ou idade divergente são descartados e listados.
+
+**Sempre que aparecer homicídio ou tentativa.** Toda importação do MVI CAD pelo CAD executa a checagem IML logo em seguida, na mesma sessão, para as vítimas novas do período importado. A fila também traz de volta as tentativas sem óbito, a cada 3 dias por até 180 dias após o fato (podem evoluir para morte), e os MVI sem cadáver no IML, diariamente por 30 dias (o registro do IML pode atrasar). Óbito confirmado e identidade incerta não são consultados de novo; o botão da aba permite rechecar tudo.
+
+**Cruzamento.** Cada vítima é cruzada com o NEAC (oficial) por nome, data do óbito, idade e município. As conclusões, da mais à menos urgente: tentativa que evoluiu para óbito; óbito no IML ausente no NEAC; MVI CAD sem óbito localizado no IML; MVI sem confirmação no IML nem no NEAC; identidade incerta; confirmado nas três fontes. A aba também mostra os óbitos do NEAC sem vítima compatível no MVI CAD. Nada muda no MVI automaticamente: a tentativa que evoluiu é incluída pelo botão **Confirmar como MVI**, que usa a revisão humana já existente com a referência do IML e do NEAC e a data do óbito.
+
+**Nota para divulgação.** Quando há tentativas que evoluíram, a aba gera a **Nota informativa — evolução de tentativas de homicídio para óbito**: período, quantidade e a relação (ocorrência, data do fato, município, vítima, idade, data do óbito, dias após o fato, código do IML, NEAC e situação no MVI). As vítimas saem só com as iniciais por padrão. A nota pode ser copiada, impressa ou salva em PDF e enviada pelo WhatsApp; cada uso fica no registro de atividades.
+
+**Privacidade.** Os resultados (com CPF e filiação de quem aparece no IML) ficam somente na base local, na tabela `cad_iml_checks`, que não entra na sincronização online. Cada checagem fica no registro de atividades.
+
+**Validação.** Com autorização do usuário em 07/12/2026, a checagem rodou na sessão oficial do CAD sobre uma cópia temporária da base local: os MVI de outubro e novembro de 2026 foram confirmados no IML com data e idade (inclusive um nome comum com 345 entradas em 7 páginas), um MVI do NEAC não tem cadáver no IML com o mesmo nome e dois MVI com óbito no IML ainda não constam no NEAC. Testes sintéticos do backend (leitura do quadro do CAD, comparação de nomes, conclusões, cruzamento com o NEAC, execução da fila e permissões) e do frontend (nota, iniciais e escape do HTML) aprovados.
 
 ## MVI CAD automático validado na sessão oficial — 0.1.140
 

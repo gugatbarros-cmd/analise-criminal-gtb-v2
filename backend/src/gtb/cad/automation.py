@@ -7,13 +7,14 @@ import queue
 import re
 import threading
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
+from gtb.cad.iml_check import WINDOW_DAYS, ImlPageDriver, assess
 from gtb.db.store import MAX_UPLOAD_BYTES, Store
 
 CAD_ORIGIN = "https://analisacad.seguranca.al.gov.br"
@@ -87,6 +88,17 @@ class CadImportManager:
         sources = sources if sources is not None else ["ocorrencias"]
         if not sources or len(sources) != len(set(sources)) or any(source not in CAD_SOURCES for source in sources):
             raise ValueError("Marque ocorrências, drogas, armas e/ou MVI CAD para consultar o CAD.")
+        return self._submit(("import", (start_date, end_date, sources)), cpf, password, owner)
+
+    def start_iml(self, cpf: str, password: str, start_date: str, end_date: str, owner: str = "",
+                  only_pending: bool = True) -> dict:
+        """Checa no IML (pesquisa integrada) as vítimas de MVI e tentativas do período."""
+        check_period(start_date, end_date)
+        if not self.store.iml_candidates(start_date, end_date):
+            raise ValueError("Nenhuma vítima de MVI ou tentativa no MVI CAD deste período. Importe o MVI CAD antes.")
+        return self._submit(("iml", (start_date, end_date, bool(only_pending), owner)), cpf, password, owner)
+
+    def _submit(self, job: tuple[str, tuple], cpf: str, password: str, owner: str) -> dict:
         with self.lock:
             if self.worker and self.worker.is_alive():
                 if self.session_owner != owner:
@@ -96,7 +108,7 @@ class CadImportManager:
                 self.phase, self.message, self.result = "filtering", "Reutilizando a sessão do CAD…", None
                 self.progress = 2
                 self.cancel_requested.clear()
-                self.commands.put(("import", (start_date, end_date, sources)))
+                self.commands.put(job)
                 return {"phase": self.phase, "message": self.message, "progress": self.progress,
                         "result": self.result, "session_active": True}
             if not re.fullmatch(r"\d{11}", cpf or "") or len(password) > 200 or (not password and not self.profile_dir.exists()):
@@ -108,9 +120,7 @@ class CadImportManager:
             self.cancel_requested.clear()
             self.session_active = False
             self.session_owner = owner
-            self.worker = threading.Thread(
-                target=self._run, args=(cpf, password, start_date, end_date, sources), daemon=True
-            )
+            self.worker = threading.Thread(target=self._run, args=(cpf, password, job), daemon=True)
             self.worker.start()
         return self.status()
 
@@ -141,7 +151,8 @@ class CadImportManager:
         current = self.status()
         if current["phase"] == "importing":
             raise ValueError("A gravação do lote já começou. Aguarde sua conclusão para preservar os dados.")
-        if current["phase"] not in {"opening", "token", "verifying", "filtering", "downloading", "validating"}:
+        if current["phase"] not in {"opening", "token", "verifying", "filtering", "downloading", "validating",
+                                    "checking"}:
             return current
         self.cancel_requested.set()
         self.commands.put(("cancel", ""))
@@ -154,8 +165,11 @@ class CadImportManager:
         if self.cancel_requested.is_set():
             raise CadCancelled()
 
-    def _run(self, cpf: str, password: str, start_date: str, end_date: str,
-             sources: list[str]) -> None:
+    def _run_job(self, page, job: tuple[str, tuple]) -> bool:
+        command, value = job
+        return self._run_iml(page, *value) if command == "iml" else self._run_import(page, *value)
+
+    def _run(self, cpf: str, password: str, job: tuple[str, tuple]) -> None:
         try:
             with sync_playwright() as playwright:
                 self.profile_dir.mkdir(parents=True, exist_ok=True)
@@ -174,14 +188,14 @@ class CadImportManager:
                         self._await_access(page)
                     with self.lock:
                         self.session_active = True
-                    keep_session = self._run_import(page, start_date, end_date, sources)
+                    keep_session = self._run_job(page, job)
                     while keep_session and not self.stop.is_set() and not page.is_closed():
                         try:
                             command, value = self.commands.get(timeout=1)
                         except queue.Empty:
                             continue
-                        if command == "import":
-                            keep_session = self._run_import(page, *value)
+                        if command in {"import", "iml"}:
+                            keep_session = self._run_job(page, (command, value))
                         elif command == "disconnect":
                             break
                 finally:
@@ -219,8 +233,20 @@ class CadImportManager:
                     totals[key] += result[key]
                 totals["repeated"] = totals["repeated"] and result["repeated"]
                 totals["sources"].append(source)
-            self._set("complete", "Importação do CAD concluída: " + ", ".join(sources) + ".",
-                      totals, progress=100)
+            message = "Importação do CAD concluída: " + ", ".join(sources) + "."
+            if "mvi_cad" in sources:
+                # Toda vítima nova de MVI ou tentativa é confirmada no IML logo após a importação;
+                # tentativas ainda sem óbito são rechecadas enquanto estiverem na janela de evolução.
+                window_start = (date.fromisoformat(end_date) - timedelta(days=WINDOW_DAYS["tentativa"])).isoformat()
+                try:
+                    totals["iml"] = self._check_iml(page, min(start_date, window_start), end_date, True,
+                                                    self.session_owner)
+                    message += " " + self._iml_message(totals["iml"])
+                except CadCancelled:
+                    message += " Checagem IML cancelada; os resultados lidos foram mantidos."
+                except (PlaywrightError, ValueError, OSError, TimeoutError) as error:
+                    message += " Checagem IML não concluída: " + str(error)[:200]
+            self._set("complete", message, totals, progress=100)
             return True
         except CadCancelled:
             self._set("cancelled", "Consulta cancelada. A sessão do CAD permanece disponível.")
@@ -236,6 +262,65 @@ class CadImportManager:
                 return True
         except Exception:  # noqa: BLE001
             self._set("error", "A consulta CAD falhou. A sessão continua aberta; tente novamente ou encerre-a.")
+            return True
+
+    def _check_iml(self, page, start_date: str, end_date: str, only_pending: bool = True,
+                   owner: str = "") -> dict:
+        """Percorre as vítimas uma a uma na aba IML; grava cada resultado assim que lido."""
+        candidates = (self.store.iml_pending(start_date, end_date) if only_pending
+                      else self.store.iml_candidates(start_date, end_date))
+        totals = {"kind": "iml", "checked": 0, "deaths": 0, "errors": 0, "total": len(candidates)}
+        if not candidates:
+            return totals
+        driver = ImlPageDriver(page, CAD_ORIGIN, self._check_stop)
+        self._set("checking", "Abrindo a Pesquisa de Pessoas Integrado.", progress=5)
+        driver.open()
+        for index, candidate in enumerate(candidates, start=1):
+            self._check_stop()
+            with self.lock:
+                self.phase = "checking"
+                self.message = f"Checando no IML {index} de {len(candidates)}: ocorrência {candidate['occurrence']}."
+                self.progress = max(self.progress, 5 + 90 * (index - 1) // len(candidates))
+            try:
+                entries, count, truncated = driver.lookup(candidate)
+                result = assess(candidate, entries, count, truncated)
+            except (TimeoutError, ValueError) as error:
+                # Uma vítima com tela inesperada não interrompe as demais; a sessão perdida sim.
+                if self.stop.is_set() or page.is_closed():
+                    raise
+                totals["errors"] += 1
+                result = {"status": "erro", "summary": str(error)[:300], "entries": []}
+                driver.open()
+            self.store.save_iml_check(candidate, result, owner or "cad")
+            totals["checked"] += 1
+            totals["deaths"] += result["status"] in {"obito_confirmado", "tentativa_com_obito"}
+        return totals
+
+    @staticmethod
+    def _iml_message(totals: dict) -> str:
+        if not totals["total"]:
+            return "Nenhuma vítima pendente de checagem no IML."
+        return (f"Checagem IML: {totals['checked']} vítima(s), {totals['deaths']} com óbito no IML, "
+                f"{totals['errors']} com erro.")
+
+    def _run_iml(self, page, start_date: str, end_date: str, only_pending: bool = True,
+                 owner: str = "") -> bool:
+        try:
+            totals = self._check_iml(page, start_date, end_date, only_pending, owner)
+            self._set("complete", self._iml_message(totals), totals, progress=100)
+            if self.on_import and totals["checked"]:
+                self.on_import()
+            return True
+        except CadCancelled:
+            self._set("cancelled", "Checagem IML cancelada. Os resultados já lidos foram mantidos.")
+            return True
+        except (PlaywrightError, ValueError, OSError, TimeoutError) as error:
+            if page.is_closed() or not page.url.startswith(CAD_ORIGIN + "/") or urlparse(page.url).path == urlparse(LOGIN_URL).path:
+                with self.lock:
+                    self.session_active = False
+                self._set("error", "A sessão do CAD expirou. Entre novamente para continuar a checagem.")
+                return False
+            self._set("error", str(error)[:500])
             return True
 
     def _login(self, page, cpf: str, password: str) -> None:

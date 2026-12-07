@@ -1,0 +1,30 @@
+/* Checagem de óbitos MVI CAD × IML × NEAC. */
+.iml-check { border-top: 4px solid var(--legacy-blue, #0a3d75); }
+.iml-controls, .iml-run { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; margin: 14px 0; }
+.iml-controls label, .iml-run label { display: grid; gap: 4px; font-size: .82rem; font-weight: 700; }
+.iml-run .iml-recheck { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.iml-run .success { margin: 0; }
+.iml-check .chip { padding: 6px 12px; border-radius: 999px; font-size: .8rem; }
+.iml-check .chip.selected { border-color: var(--legacy-blue, #0a3d75); background: var(--legacy-blue, #0a3d75); color: #fff; }
+.iml-totals { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 10px; }
+.iml-table-wrap { overflow-x: auto; }
+.iml-table { width: 100%; border-collapse: collapse; font-size: .84rem; }
+.iml-table th { text-align: left; padding: 8px; background: #eef4fb; color: var(--legacy-text, #17324d); border-bottom: 2px solid var(--legacy-border, #d8e2ec); }
+.iml-table td { vertical-align: top; padding: 8px; border-bottom: 1px solid var(--legacy-border, #d8e2ec); }
+.iml-table td > small, .iml-table td > span { display: block; }
+.iml-table small { color: var(--legacy-muted, #657b90); font-size: .76rem; margin-top: 2px; }
+.iml-table tr.iml-alert td:first-child { box-shadow: inset 4px 0 0 #c0392b; }
+.iml-table tr.iml-warn td:first-child { box-shadow: inset 4px 0 0 var(--legacy-gold, #dda928); }
+.iml-table tr.iml-ok td:first-child { box-shadow: inset 4px 0 0 #2f9e6b; }
+.iml-table button { margin-top: 6px; }
+.iml-table details ul { margin: 4px 0 0; padding-left: 18px; }
+.iml-badge { display: inline-block; padding: 3px 8px; border-radius: 8px; font-weight: 700; font-size: .76rem; background: #eef1f4; color: #3d5266; }
+.iml-badge.iml-alert, .chip.iml-alert:not(.selected) { background: #fdecea; color: #a8281c; }
+.iml-badge.iml-warn, .chip.iml-warn:not(.selected) { background: #fff6dd; color: #8a6100; }
+.iml-badge.iml-ok, .chip.iml-ok:not(.selected) { background: #e6f5ec; color: #23704a; }
+.iml-neac-only { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--legacy-border, #d8e2ec); }
+.iml-neac-only ul { margin: 6px 0 0; padding-left: 18px; font-size: .84rem; }
+.iml-note { margin: 16px 0; padding: 14px 16px; border: 1px solid #f1c4bf; border-left: 4px solid #c0392b; border-radius: 12px; background: #fffafa; }
+.iml-note h3 { margin: 0; }
+.iml-note-text { white-space: pre-wrap; font: .82rem/1.5 Consolas, 'Courier New', monospace; background: #fff; border: 1px solid var(--legacy-border, #d8e2ec); border-radius: 8px; padding: 12px; max-height: 360px; overflow: auto; }
+.iml-note .import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

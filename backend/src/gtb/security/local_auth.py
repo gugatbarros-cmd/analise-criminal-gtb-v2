@@ -18,6 +18,7 @@ LOGIN_ATTEMPTS = 5
 LOGIN_WINDOW_SECONDS = 300
 ACTIVITY_ACTIONS = {
     "report_generated": "Relatório gerado",
+    "cad_iml_check": "Checagem de óbitos no IML pelo CAD",
     "report_printed": "Relatório impresso ou salvo em PDF",
     "csv_exported": "CSV exportado",
     "xlsx_exported": "Planilha XLSX exportada",
