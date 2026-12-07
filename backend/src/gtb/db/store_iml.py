@@ -5,9 +5,9 @@ from datetime import UTC, date, datetime, timedelta
 
 import duckdb
 
-from gtb.cad.iml_check import STATUSES, WINDOW_DAYS, similar_name, to_int
+from gtb.cad.iml_check import STATUSES, WINDOW_DAYS, name_score, similar_name, to_int
 from gtb.indicators.mvi_narrative import cad_attempted_mvi
-from gtb.indicators.rules import key, victim_role
+from gtb.indicators.rules import key, plain, victim_role
 from gtb.ingestion.adapters.normalize import pick
 
 # Conclusões do cruzamento das três fontes, da mais à menos urgente para revisão.
@@ -57,6 +57,13 @@ class StoreImlMixin:
                           "victim": victim, "event_date": str(day), "municipality": city,
                           "nature": nature, "category": category, "kind": kind,
                           "age": to_int(pick(fields, "age"))})
+        if items:
+            # Grafia do NEAC como alternativa de pesquisa no IML quando o nome difere.
+            neac = self._neac_rows(first - timedelta(days=2), last + timedelta(days=WINDOW_DAYS["tentativa"]))
+            for item in items:
+                match = self.neac_match(item, neac)
+                if match and key(match["victim"]) != key(item["victim"]):
+                    item["alt_names"] = [match["victim"]]
         return items
 
     def iml_pending(self, start_date: str, end_date: str, today: date | None = None) -> list[dict]:
@@ -119,14 +126,26 @@ class StoreImlMixin:
         best = None
         for row in neac:
             day = date.fromisoformat(row["event_date"])
-            if not similar_name(candidate["victim"], row["victim"]) or not event - timedelta(days=2) <= day <= end:
+            if not event - timedelta(days=2) <= day <= end:
                 continue
-            if candidate.get("age") is not None and row.get("age") is not None and abs(candidate["age"] - row["age"]) > 1:
+            ages = candidate.get("age"), row.get("age")
+            if None not in ages and abs(ages[0] - ages[1]) > 1:
                 continue
-            score = (key(candidate["victim"]) == key(row["victim"]),
-                     key(candidate["municipality"]) == key(row["municipality"]), -abs((day - event).days))
+            same_city = key(candidate["municipality"]) == key(row["municipality"])
+            fuzzy = False
+            if not similar_name(candidate["victim"], row["victim"]):
+                # Erro de digitação no CAD ou no NEAC: só no mesmo município, com idade igual
+                # quando as duas fontes a informam, e grafia muito próxima ou mesmos dois
+                # primeiros nomes com a data a até dois dias.
+                words = plain(candidate["victim"]).split()[:2], plain(row["victim"]).split()[:2]
+                close = name_score(candidate["victim"], row["victim"]) >= 0.9 or (
+                    len(words[0]) == 2 and words[0] == words[1] and None not in ages and abs((day - event).days) <= 2)
+                if not same_city or not close:
+                    continue
+                fuzzy = True
+            score = (not fuzzy, key(candidate["victim"]) == key(row["victim"]), same_city, -abs((day - event).days))
             if best is None or score > best[0]:
-                best = (score, {**row, "exact_name": score[0], "same_city": score[1],
+                best = (score, {**row, "exact_name": score[1], "same_city": same_city, "fuzzy_name": fuzzy,
                                 "days_after": (day - event).days})
         return best[1] if best else None
 

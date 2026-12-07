@@ -662,9 +662,16 @@ function App() {
         </Page>
         <Page show={page === 'checagem-iml'}>
           <div id="checagem-iml">
-            {!isCloud && !demo && auth.data?.role === 'admin' ? <ImlCheck /> : (
-              <section className="panel"><h2>Checagem de óbitos (IML)</h2>
-                <p className="muted">Disponível somente no GTB local, para administradores: a checagem usa a sessão do CAD e dados pessoais que não saem deste computador.</p></section>
+            {!isCloud && !demo && auth.data?.role === 'admin' ? (
+              <ImlCheck />
+            ) : (
+              <section className="panel">
+                <h2>Checagem de óbitos (IML)</h2>
+                <p className="muted">
+                  Disponível somente no GTB local, para administradores: a checagem usa a sessão do CAD e dados pessoais que não saem deste
+                  computador.
+                </p>
+              </section>
             )}
           </div>
         </Page>

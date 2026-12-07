@@ -153,7 +153,7 @@ export type ImlEntry = { cod_obito?: string; tipo_morte?: string; tipo_entrada?:
   data_entrada?: string; hora_entrada?: string; data_obito?: string; hora_obito?: string; idade?: number | ''; bo_pm?: string; bo_pc?: string;
   exact_name?: boolean; age_match?: boolean | null; days_after?: number | null; death?: boolean; notes?: string[] }
 export type ImlVerdict = 'tentativa_evoluiu' | 'mvi_fora_neac' | 'mvi_sem_iml' | 'mvi_nao_confirmado' | 'ambiguo' | 'confirmado' | 'confirmado_neac' | 'tentativa_sem_obito' | 'pendente'
-export type NeacMatch = { natural_key: string; occurrence: string; victim: string; event_date: string; municipality: string; category: string; age: number | null; exact_name?: boolean; same_city?: boolean; days_after?: number }
+export type NeacMatch = { natural_key: string; occurrence: string; victim: string; event_date: string; municipality: string; category: string; age: number | null; exact_name?: boolean; same_city?: boolean; fuzzy_name?: boolean; days_after?: number }
 export type ImlCheckItem = { natural_key: string; row_hash: string; occurrence: string; victim: string; event_date: string; municipality: string; nature: string; category: string;
   kind: 'mvi' | 'tentativa'; age: number | null; verdict: ImlVerdict; verdict_label: string; review: string | null; neac: NeacMatch | null
   iml: null | { checked_at: string; checked_by: string; status: string; confidence: string; summary: string; match: ImlEntry | null; entries: ImlEntry[]; count: number | null; truncated: boolean } }

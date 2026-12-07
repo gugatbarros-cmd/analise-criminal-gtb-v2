@@ -64,7 +64,7 @@ function Row({ item, onConfirm, busy }: { item: ImlCheckItem; onConfirm: (item: 
       <small className="muted">Checado em {item.iml.checked_at.slice(0, 16).replace('T', ' ')} por {item.iml.checked_by}</small>
     </> : <span className="muted">Não checado</span>}</td>
     <td>{item.neac ? <><span>{br(item.neac.event_date)} · {item.neac.category}</span>
-      <small>{item.neac.municipality}{item.neac.same_city ? '' : ' (município diferente)'}{item.neac.exact_name ? '' : ' · nome semelhante'}</small></>
+      <small>{item.neac.municipality}{item.neac.same_city ? '' : ' (município diferente)'}{item.neac.fuzzy_name ? ` · grafia diferente no NEAC: ${item.neac.victim} (conferir)` : item.neac.exact_name ? '' : ' · nome semelhante'}</small></>
       : <span className="muted">Não consta</span>}</td>
     <td><span className={`iml-badge iml-${tone[item.verdict]}`}>{item.verdict_label}</span>
       {item.kind === 'tentativa' && item.verdict === 'tentativa_evoluiu' && (item.review === 'confirmed'

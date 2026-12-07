@@ -7,6 +7,7 @@ export type EvolutionCase = {
 }
 
 const br = (value?: string | null) => value ? value.split('-').reverse().join('/') : 'não informada'
+const after = (value: number | null) => value == null ? '' : value === 0 ? ' (no mesmo dia do fato)' : ` (${value} dia(s) após o fato)`
 const days = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000)
 
 /** Iniciais para divulgação: "Joana Ribeiro da Lima" → "J. R. L." */
@@ -37,7 +38,7 @@ function caseLines(item: EvolutionCase, index: number, hideNames: boolean): stri
   return [
     `${index + 1}. Ocorrência ${item.occurrence || 's/ nº'} — ${br(item.eventDate)} — ${item.municipality}`,
     `   Vítima: ${victim}${item.age != null ? `, ${item.age} anos` : ''}`,
-    `   Óbito: ${br(item.deathDate)}${item.daysAfter != null ? ` (${item.daysAfter} dia(s) após o fato)` : ''}${sources ? ` — ${sources}` : ''}`,
+    `   Óbito: ${br(item.deathDate)}${after(item.daysAfter)}${sources ? ` — ${sources}` : ''}`,
     `   Situação no MVI: ${item.confirmed ? 'incluída após confirmação' : 'pendente de confirmação'}`,
   ]
 }
@@ -64,7 +65,7 @@ export function evolutionNoteText(cases: EvolutionCase[], options: NoteOptions):
 export function evolutionNoteHtml(cases: EvolutionCase[], options: NoteOptions): string {
   const unit = options.unit || '10º BPM'
   const rows = cases.map((item, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(item.occurrence || 's/ nº')}</td><td>${br(item.eventDate)}</td><td>${escapeHtml(item.municipality)}</td>`
-    + `<td>${escapeHtml(options.hideNames ? initials(item.victim) : item.victim)}${item.age != null ? `, ${item.age} anos` : ''}</td><td>${br(item.deathDate)}${item.daysAfter != null ? `<br><small>${item.daysAfter} dia(s) após</small>` : ''}</td>`
+    + `<td>${escapeHtml(options.hideNames ? initials(item.victim) : item.victim)}${item.age != null ? `, ${item.age} anos` : ''}</td><td>${br(item.deathDate)}${item.daysAfter != null ? `<br><small>${item.daysAfter === 0 ? 'no mesmo dia' : `${item.daysAfter} dia(s) após`}</small>` : ''}</td>`
     + `<td>${escapeHtml([item.imlCode ? `IML ${item.imlCode}${item.cause ? ` (${item.cause})` : ''}` : '', item.neac ? `NEAC: ${item.neac}` : ''].filter(Boolean).join(' · '))}</td>`
     + `<td>${item.confirmed ? 'Incluída no MVI' : 'Pendente de confirmação'}</td></tr>`).join('')
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Nota — evolução de tentativas de homicídio</title><style>

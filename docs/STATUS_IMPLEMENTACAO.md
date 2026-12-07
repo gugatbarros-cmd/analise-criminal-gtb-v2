@@ -1,6 +1,18 @@
 # Andamento da implantação — 07/12/2026
 
-> **Resumo atual (0.1.141).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.142).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+## Checagem IML: nomes com erro de digitação e publicação — 0.1.142
+
+**Problema.** Na checagem do ano de 2026 (cópia temporária da base local, sessão oficial do CAD autorizada pelo usuário), vítimas do MVI CAD com nome digitado errado (letra trocada ou faltando, sobrenome diferente ou palavras em outra ordem) não eram encontradas no IML nem no NEAC. Uma tentativa só aparecia no NEAC com o nome em outra ordem, como homicídio no mesmo dia.
+
+**Correção.** O cruzamento com o NEAC aceita nome aproximado (grafia ao menos 90% igual, inclusive com palavras em outra ordem, ou os dois primeiros nomes iguais com data a até 2 dias e idade informada), sempre no mesmo município e com a mesma idade quando as duas fontes a informam. O caso fica marcado como grafia diferente para conferência. A grafia do NEAC passa a ser pesquisada no IML quando o nome do CAD não traz cadáver compatível, e as entradas do IML com erro de digitação de até 10% também são comparadas. A nota mostra "no mesmo dia do fato" quando o óbito ocorre no dia da ocorrência.
+
+**Resultado no ensaio.** Das 46 vítimas de 2026, 20 ficaram confirmadas nas três fontes (eram 16), 2 tentativas evoluíram para óbito (uma pelo IML 91 dias depois e outra pelo NEAC no mesmo dia), 4 óbitos do IML ainda não constam no NEAC, 4 MVI do NEAC não têm cadáver com o mesmo nome no IML e 1 tentativa tem cadáver de nome semelhante para conferência. Os óbitos do NEAC sem vítima no MVI CAD caíram de 9 para 4. Uma consulta que não respondeu a tempo fica pendente e volta à fila.
+
+**Publicação.** A v0.1.141 foi enviada ao GitHub, mas o site não foi publicado porque a verificação de formatação do `main.tsx` falhou no GitHub Actions; ela não teve release. Esta versão inclui a formatação e publica site e instalador.
+
+**Validação.** Testes sintéticos do cruzamento com nome aproximado (erro de digitação, ordem trocada, município ou idade diferentes recusados) aprovados, além das suítes completas do backend e do frontend no script de publicação.
 
 ## Checagem de óbitos MVI CAD × IML × NEAC e nota das tentativas que evoluíram — 0.1.141
 

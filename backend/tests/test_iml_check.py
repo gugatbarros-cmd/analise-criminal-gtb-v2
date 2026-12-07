@@ -57,7 +57,7 @@ def test_iml_row_normalization_and_name_similarity():
     assert similar_name("Maria Aparecida Silva", "MARIA APARECIDA SILVA")
     assert similar_name("Maria Silva", "Maria Aparecida da Silva")
     assert not similar_name("Maria Silva", "José Maria Souza")
-    assert not similar_name("Eduardo da Silva", "Carlos Eduardo da Silva")
+    assert not similar_name("Ravi Sintético", "Caio Ravi Sintético")
     assert wants_detail(mvi(), entry())
     assert not wants_detail(mvi(), entry(data_entrada="2025-01-06"))
 
@@ -206,3 +206,29 @@ def test_mvi_cad_import_confirms_new_victims_in_iml(tmp_path, monkeypatch):
     assert status["phase"] == "complete"
     assert status["result"]["iml"]["deaths"] == 1
     assert "Checagem IML: 3 vítima(s), 1 com óbito no IML" in status["message"]
+
+
+def test_neac_accepts_typos_only_in_same_city_and_age_and_feeds_iml_search(tmp_path):
+    store = Store(tmp_path / "gtb.duckdb")
+    neac = [{"natural_key": "n1", "occurrence": "", "victim": "Taís Fictícia da Silva", "event_date": "2026-01-05",
+             "municipality": "Igaci", "category": "Homicídio doloso", "age": 37},
+            {"natural_key": "n2", "occurrence": "", "victim": "Otávio Rui dos Testes Júnior", "event_date": "2026-06-28",
+             "municipality": "Município Sintético", "category": "Homicídio doloso", "age": 38},
+            {"natural_key": "n3", "occurrence": "", "victim": "Ravi Sintético de Sena", "event_date": "2026-06-03",
+             "municipality": "Igaci", "category": "Homicídio doloso", "age": 40}]
+    base = {"kind": "mvi", "municipality": "Igaci"}
+    typo = store.neac_match(base | {"victim": "Taís Fictícia da Sdilva", "event_date": "2026-01-05", "age": 37}, neac)
+    assert typo["natural_key"] == "n1" and typo["fuzzy_name"] is True
+    swapped = store.neac_match({"kind": "tentativa", "municipality": "Município Sintético", "victim": "Rui Otávio dos Testes Júnior",
+                                "event_date": "2026-06-28", "age": None}, neac)
+    assert swapped["natural_key"] == "n2"
+    assert store.neac_match(base | {"victim": "Ravi Sintético Santos", "event_date": "2026-06-03", "age": 40}, neac)["natural_key"] == "n3"
+    # Sem idade nas duas fontes, os dois primeiros nomes não bastam; outro município ou outra idade também não.
+    assert store.neac_match(base | {"victim": "Ravi Sintético Santos", "event_date": "2026-06-03", "age": None}, neac) is None
+    assert store.neac_match(base | {"victim": "Taís Fictícia da Sdilva", "event_date": "2026-01-05", "age": 37,
+                                    "municipality": "Arapiraca"}, neac) is None
+    assert store.neac_match(base | {"victim": "Taís Fictícia da Sdilva", "event_date": "2026-01-05", "age": 50}, neac) is None
+    # A grafia do NEAC vira nome alternativo: a entrada do IML com o nome correto é aceita.
+    candidate = mvi(victim="Taís Fictícia da Sdilva", age=37, alt_names=["Taís Fictícia da Silva"])
+    result = assess(candidate, [entry(nome="TAÍS FICTÍCIA DA SILVA", idade=37)])
+    assert result["status"] == "obito_confirmado"

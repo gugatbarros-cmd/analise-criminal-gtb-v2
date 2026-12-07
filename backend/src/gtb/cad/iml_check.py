@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import time
 from datetime import date, timedelta
+from difflib import SequenceMatcher
 
 from playwright.sync_api import Error as PlaywrightError
 
@@ -153,7 +154,7 @@ def similar_name(victim: str, other: str) -> bool:
     if key(victim) == key(other):
         return True
     shorter, longer = (first, second) if len(first) <= len(second) else (second, first)
-    # Exige o mesmo primeiro nome: "Eduardo da Silva" não é "Carlos Eduardo da Silva".
+    # Exige o mesmo primeiro nome: "Ravi Sintético" não é "Caio Ravi Sintético".
     if len(shorter) < 2 or shorter[0] != longer[0]:
         return False
     position = 0
@@ -163,6 +164,31 @@ def similar_name(victim: str, other: str) -> bool:
     return position == len(shorter)
 
 
+def name_score(first: str, second: str) -> float:
+    """Semelhança de grafia (0 a 1), tolerante a letra trocada e a palavras em outra ordem."""
+    a, b = plain(first), plain(second)
+    if not a or not b:
+        return 0.0
+    ordered = SequenceMatcher(None, a, b).ratio()
+    shuffled = SequenceMatcher(None, " ".join(sorted(a.split())), " ".join(sorted(b.split()))).ratio()
+    return max(ordered, shuffled)
+
+
+def same_person_name(first: str, second: str) -> bool:
+    """Nome compatível na pesquisa do IML: igual, com palavras a mais ou com erro de digitação."""
+    return similar_name(first, second) or name_score(first, second) >= 0.9
+
+
+def candidate_names(candidate: dict) -> list[str]:
+    """Nome do MVI CAD e grafias alternativas vindas do NEAC (nome aproximado)."""
+    names = [candidate["victim"], *candidate.get("alt_names", [])]
+    return [name for index, name in enumerate(names) if name and key(name) not in {key(item) for item in names[:index]}]
+
+
+def matches_candidate(candidate: dict, name: str) -> bool:
+    return any(same_person_name(option, name) for option in candidate_names(candidate))
+
+
 def window(candidate: dict) -> tuple[date, date]:
     event = date.fromisoformat(str(candidate["event_date"]))
     return event - timedelta(days=1), event + timedelta(days=WINDOW_DAYS[candidate["kind"]])
@@ -170,7 +196,7 @@ def window(candidate: dict) -> tuple[date, date]:
 
 def wants_detail(candidate: dict, entry: dict) -> bool:
     """Só abre o detalhe de entradas com nome compatível e entrada dentro da janela."""
-    if not similar_name(candidate["victim"], entry.get("nome", "")):
+    if not matches_candidate(candidate, entry.get("nome", "")):
         return False
     start, end = window(candidate)
     entered = entry.get("data_entrada")
@@ -192,7 +218,7 @@ def assess(candidate: dict, entries: list[dict], count: int | None = None,
     age = to_int(candidate.get("age"))
     relevant, exact_deaths, similar_deaths, injuries, excluded = [], [], [], [], []
     for entry in entries:
-        if not similar_name(candidate["victim"], entry.get("nome", "")):
+        if not matches_candidate(candidate, entry.get("nome", "")):
             continue
         reference = entry.get("data_obito") or entry.get("data_entrada")
         when = date.fromisoformat(reference) if reference else None
@@ -205,7 +231,7 @@ def assess(candidate: dict, entries: list[dict], count: int | None = None,
             notes.append("data fora da janela da ocorrência")
         if age_match is False:
             notes.append(f"idade divergente ({iml_age} no IML, {age} no CAD)")
-        item = {**entry, "exact_name": key(candidate["victim"]) == key(entry.get("nome", "")),
+        item = {**entry, "exact_name": any(key(name) == key(entry.get("nome", "")) for name in candidate_names(candidate)),
                 "age_match": age_match, "days_after": (when - event).days if when else None,
                 "death": is_death(entry), "notes": notes}
         if notes:
@@ -334,9 +360,20 @@ class ImlPageDriver:
 
     def lookup(self, candidate: dict) -> tuple[list[dict], int | None, bool]:
         """Pesquisa o nome e devolve as entradas do IML com nome compatível, com detalhe."""
-        count = self._search(candidate["victim"])
-        plain_name = unaccented(candidate["victim"])
-        if not count and plain_name != " ".join(candidate["victim"].upper().split()):
+        entries, total, truncated = [], 0, False
+        for name in candidate_names(candidate):
+            found, count, cut = self._lookup_name(candidate, name)
+            entries += [entry for entry in found if entry not in entries]
+            total, truncated = total + (count or 0), truncated or cut
+            # A grafia do NEAC só é pesquisada quando o nome do CAD não trouxe cadáver compatível.
+            if any(is_death(entry) for entry in entries):
+                break
+        return entries, total, truncated
+
+    def _lookup_name(self, candidate: dict, name: str) -> tuple[list[dict], int | None, bool]:
+        count = self._search(name)
+        plain_name = unaccented(name)
+        if not count and plain_name != " ".join(name.upper().split()):
             # O IML costuma registrar nomes sem acento; a pesquisa do CAD distingue acentos.
             count = self._search(plain_name)
         if not count:
