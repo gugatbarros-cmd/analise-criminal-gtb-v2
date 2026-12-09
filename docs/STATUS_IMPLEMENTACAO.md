@@ -1,6 +1,21 @@
 # Andamento da implantação — 09/12/2026
 
-> **Resumo atual (0.1.147).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.148).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+
+## Cumprimento de mandados revisado, com desfecho de cada mandado — 0.1.148
+
+**Pedido.** Rever a contagem de cumprimento de mandados, classificando quais foram executados e os demais desfechos.
+
+**O que estava errado.** A regra antiga contava ocorrências com solução “fuga do infrator” e “duplicidade de ocorrência” e excluía cumprimentos só porque o relato citava “mandado expedido pela Vara” ou qualquer “não encontrado” (por exemplo, droga não encontrada numa busca). Os mandados não cumpridos simplesmente sumiam, sem aparecer como tentativa.
+
+**Nova classificação.** Toda ocorrência que cita mandado recebe um desfecho: cumprido com prisão ou condução; cumprido sem condução; não cumprido por alvo não localizado (solução “nada constatado” ou “endereço não localizado”, ou relato de alvo ausente, que não reside mais ou casa fechada); não cumprido por fuga; pendente ou apenas expedido; sem confirmação; e descartado (cancelado, duplicado ou trote). A solução do CAD prevalece sobre o relato. Sinais de ausência no relato não valem quando houve prisão ou condução e, na busca e apreensão, não desfazem um cumprimento confirmado. Cada caso também recebe o tipo de mandado: prisão, busca e apreensão, internação de adolescente, medida protetiva, condução coercitiva ou intimação, reintegração de posse ou não especificado.
+
+**Indicador e tela.** O indicador Mandados conta os cumpridos, com e sem condução. A tela mostra cumpridos, não cumpridos e a taxa de cumprimento (cumpridos ÷ tentativas), os sete desfechos (clicar filtra a relação) e a tabela por tipo, com cumpridos, tentativas e taxa. A evidência de cada caso informa desfecho, tipo e regra aplicada.
+
+**Efeito na base local (contagem agregada, sem leitura de relatos).** 2025: de 151 para 157 mandados cumpridos; 2026: de 192 para 179. Ao instalar, o GTB reclassifica as ocorrências já salvas, com backup antes. A reprocessagem das ocorrências deixou de marcar MVI CAD e NEAC como desatualizados, o que provocava reprocessamentos e backups extras dessas bases.
+
+**Validação.** Testes do backend e do frontend aprovados, com 14 casos sintéticos de desfecho e tipo; tela conferida no navegador com dados sintéticos. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 
 ## Som e notificação de ocorrência nova do CAD — 0.1.147

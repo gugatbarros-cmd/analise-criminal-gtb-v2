@@ -43,7 +43,11 @@ export type ConsolidatedPage = { total: number; page: number; size: number; item
 export type MunicipalityOverview = { municipality: string; total: number; ocorrencias: number; mvi_cad: number; mvi_neac: number; armas: number; drogas: number; guarnicoes: number }
 export type TcoAnalysis = { total: number; monthly: { period: string; total: number }[]; municipalities: { name: string; total: number }[]; natures: { name: string; total: number }[] }
 export type OperationalKind = 'Mandados' | 'Visitas' | 'Sossego'
-export type OperationalAnalysis = TcoAnalysis
+export type WarrantOutcome = { status: string; label: string; total: number }
+export type OperationalAnalysis = TcoAnalysis & {
+  outcomes?: WarrantOutcome[]; kinds?: { name: string; total: number; attempts: number }[]
+  attempts?: number; success_rate?: number | null
+}
 export type DomesticAnalysis = TcoAnalysis & { reviews: { pending: number; excluded: number; outside: number } }
 export type ArmsAnalysis = { total: number; seized: number; restricted: number; records: number; available_types: string[]; available_situations: string[]; monthly: { period: string; total: number }[]; municipalities: { name: string; total: number }[]; types: { name: string; total: number }[]; calibers: { name: string; total: number }[]; situations: { name: string; total: number }[] }
 export type ArmsFilters = { month?: number; startDate?: string; endDate?: string; armType?: string; situation?: string }

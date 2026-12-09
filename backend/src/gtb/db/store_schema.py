@@ -256,7 +256,9 @@ class StoreSchemaMixin:
                         WHERE target.source = 'ocorrencias'
                           AND target.natural_key = changes.natural_key
                           AND target.version = changes.version""", [json.dumps(changes)])
-                db.execute("UPDATE source_types SET adapter_version = ?", [ADAPTER_VERSION])
+                # Só a base de ocorrências: CAD e NEAC têm versões próprias de reprocessamento.
+                db.execute("UPDATE source_types SET adapter_version = ? WHERE code NOT IN ('mvi_cad', 'mvi_neac')",
+                           [ADAPTER_VERSION])
                 db.execute("COMMIT")
             except Exception:
                 db.execute("ROLLBACK")

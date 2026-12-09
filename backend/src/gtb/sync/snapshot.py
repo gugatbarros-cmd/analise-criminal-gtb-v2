@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from gtb.comparisons import comparison_dataset
 from gtb.db.store import Store
+from gtb.indicators.rules import WARRANT_STATUSES
 from gtb.ingestion.adapters.mvi_fields import project_mvi_fields
 from gtb.ingestion.adapters.normalize import SOURCES
 from gtb.insights import insights_dataset
@@ -61,6 +62,7 @@ def build_snapshot(store: Store, version: str) -> dict:
                 }
         evidence = {}
         for indicator in ('Mandados', 'Visitas', 'Sossego', 'Doméstica',
+                          *(f'Mandado:{status}' for status in WARRANT_STATUSES),
                           'Doméstica:pending', 'Doméstica:excluded', 'Doméstica:outside'):
             first = store.records('ocorrencias', size=100, indicator=indicator)
             items = first['items']

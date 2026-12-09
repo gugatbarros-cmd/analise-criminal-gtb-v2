@@ -66,6 +66,110 @@ def event_text(row: dict) -> str:
                     not column.startswith('__siopm') and _event_column(column))
 
 
+WARRANT_STATUSES = {
+    "cumprido_conducao": "Cumprido com prisão ou condução",
+    "cumprido": "Cumprido sem condução",
+    "nao_localizado": "Não cumprido: alvo não localizado",
+    "fuga": "Não cumprido: fuga do alvo",
+    "pendente": "Pendente ou apenas expedido",
+    "sem_confirmacao": "Sem confirmação do cumprimento",
+    "descartado": "Cancelado, duplicado ou trote",
+}
+WARRANT_EXECUTED = {"cumprido_conducao", "cumprido"}
+WARRANT_KINDS = (
+    ("Prisão", (r"mandado\s+de\s+prisao|prisao\s+(?:preventiva|temporaria|civil|definitiva)|recaptura|"
+                r"regressao\s+de\s+regime|foragido|guia\s+de\s+recolhimento")),
+    ("Busca e apreensão", r"busca\s+e\s+apreensao|mandado\s+de\s+busca"),
+    ("Internação de adolescente", r"internacao|apreensao\s+de\s+(?:menor|adolescente)|\bmse\b"),
+    ("Medida protetiva", r"afastamento\s+do\s+lar|medida\s+protetiva"),
+    ("Condução coercitiva ou intimação", r"conducao\s+coercitiva|intimacao|citacao|notificacao\s+judicial"),
+    ("Reintegração de posse", r"reintegracao\s+de\s+posse|despejo"),
+)
+_CLASSIFICATION = ("natureza", "tipificacao", "tipicidade", "classificacao", "tipodeocorrencia", "tipododespacho")
+_TARGET = r"(?:alvo|acusad[oa]|individuo|foragid[oa]|procurad[oa]|reu|investigad[oa]|nacional|suspeit[oa]|apenad[oa]|requerid[oa])"
+
+
+def _joined(row: dict, *terms: str, exclude: tuple[str, ...] = ()) -> str:
+    return plain(" ".join(str(value) for column, value in row.items() if value and not column.startswith("__siopm")
+                          and any(term in key(column) for term in terms)
+                          and not any(term in key(column) for term in exclude)))
+
+
+def warrant_kind(text: str) -> str:
+    return next((label for label, pattern in WARRANT_KINDS if re.search(pattern, text)), "Não especificado")
+
+
+def warrant_outcome(row: dict[str, str]) -> dict[str, str] | None:
+    """Desfecho de um mandado citado na ocorrência; None quando não há mandado.
+
+    A ordem importa: descarte, solução do CAD, alvo não localizado, confirmação no relato,
+    tipificação de cumprimento, pendência e, por fim, falta de confirmação.
+    """
+    everything = plain(event_text(row))
+    if "mandado" not in everything:
+        return None
+    classification = _joined(row, *_CLASSIFICATION)
+    solution = _joined(row, "solucao", "desfecho", "providencia")
+    narrative = plain(" ".join(str(value) for column, value in row.items() if value and not column.startswith("__siopm")
+                               and _event_column(column)
+                               and not any(term in key(column) for term in _CLASSIFICATION)))
+    kind = warrant_kind(everything)
+
+    def result(status: str, reason: str) -> dict[str, str]:
+        return {"status": status, "label": WARRANT_STATUSES[status], "kind": kind, "reason": reason}
+
+    if re.search(r"cancelad|duplicidade|duplicad|\btrote\b|improcedente", solution):
+        return result("descartado", "Solução do CAD: ocorrência cancelada, duplicada ou trote")
+    if re.search(r"fuga\s+do", solution):
+        return result("fuga", "Solução do CAD: fuga do infrator ou envolvido")
+    if re.search(r"nada\s+constatado|endereco\s+nao\s+localizado", solution):
+        return result("nao_localizado", "Solução do CAD: nada constatado ou endereço não localizado")
+    taken = re.search(r"\b(?:pres[oa]s?|capturad[oa]|prisao\s+efetuada|conduzid[oa]|recolhid[oa]|"
+                      r"apresentad[oa]\s+(?:na|a)\s+(?:delegacia|autoridade)|encaminhad[oa]\s+(?:a|ao|para)\s+"
+                      r"(?:delegacia|central|presidio|cadeia|unidade))\b", narrative) \
+        or re.search(r"conduziu\s+a\s+ocorrencia", solution)
+    # Sinais no relato só valem sem prisão ou condução ("não estava, mas foi localizado e preso").
+    not_done = re.search(r"mandado\b.{0,80}\bnao\s+(?:foi\s+)?(?:cumprid|executad|realizad)|"
+                         r"\bnao\s+(?:foi\s+)?(?:possivel\s+)?(?:cumprir|executar|dar\s+cumprimento)", narrative)
+    absent = not_done or re.search(
+        rf"{_TARGET}.{{0,60}}\bnao\s+(?:foi\s+|foram\s+|era\s+)?(?:localizad|encontrad)|"
+        rf"\bnao\s+(?:foi\s+|foram\s+)?(?:localizad|encontrad)[oa]s?\s+(?:o|a|os|as)?\s*{_TARGET}|"
+        r"\bnao\s+(?:estava|se\s+encontrava|se\s+achava|reside|mora|residia|morava)\b|"
+        r"\b(?:se\s+)?mudou\b|\bninguem\s+(?:atendeu|em\s+casa|no\s+local)|"
+        r"\b(?:casa|imovel|residencia)\s+(?:estava\s+)?fechad[oa]|\bsem\s+exito\b|\binfrutifer|"
+        r"\b(?:evadiu|fugiu|empreendeu\s+fuga|evadid[oa])\b", narrative)
+    # Na busca e apreensão, a ausência do morador ou a busca sem achados não impede o cumprimento confirmado.
+    search_done = kind == "Busca e apreensão" and re.search(
+        r"\b(?:cumprimento|execucao)\s+(?:d[eo]s?|ao|a)\s+(?:um\s+)?mandados?\b|"
+        r"\bmandados?\b.{0,100}\b(?:cumprid[oa]s?|executad[oa]s?)\b|\bbusca\s+(?:foi\s+)?(?:realizad|efetuad|feita)", narrative)
+    if absent and not taken and (not_done or not search_done):
+        escaped = re.search(r"evadiu|fugiu|empreendeu\s+fuga|evadid", absent.group(0))
+        return result("fuga" if escaped else "nao_localizado",
+                      "Relato: alvo em fuga" if escaped else "Relato: alvo ausente, não localizado ou mandado não cumprido")
+    confirmed = (
+        (r"\b(?:cumprimento|execucao)\s+(?:d[eo]s?|ao|a)\s+(?:um\s+)?mandados?\b", "Relato: cumprimento ou execução de mandado"),
+        (r"\b(?:deu|foi\s+dado|dado|demos|deram)\s+cumprimento\s+ao\s+mandado\b", "Relato: cumprimento confirmado"),
+        (r"\bmandados?\b.{0,100}\b(?:cumprid[oa]s?|executad[oa]s?|efetivad[oa]s?|concluid[oa]s?)\b",
+         "Relato: mandado registrado como cumprido"),
+        (r"\b(?:cumprid[oa]s?|executad[oa]s?|efetivad[oa]s?)\b.{0,100}\bmandados?\b", "Relato: execução confirmada"),
+        (r"\bmandado\b.{0,140}\b(?:prisao\s+efetuada|pres[oa]|capturad[oa]|conduzid[oa]|com\s+exito)\b",
+         "Relato: mandado com prisão ou condução"),
+    )
+    for pattern, reason in confirmed:
+        if re.search(pattern, narrative):
+            return result("cumprido_conducao" if taken else "cumprido", reason)
+    if taken and "mandado" in classification:
+        return result("cumprido_conducao", "Natureza de mandado com prisão ou condução no relato")
+    if re.search(r"cumprimento\s+de\s+mandado", classification):
+        return result("cumprido_conducao" if taken else "cumprido",
+                      "Tipificação: cumprimento de mandado judicial, sem solução negativa")
+    if re.search(r"mandado\s+(?:apenas\s+)?(?:expedid|solicitad|pendente|em\s+aberto|a\s+cumprir)|"
+                 r"(?:expedid|solicitad|pendente|a\s+cumprir)\w*\s+(?:o\s+|um\s+)?mandado|"
+                 r"mandado\s+(?:de\s+\w+\s+){0,4}em\s+aberto", f"{narrative} {classification}"):
+        return result("pendente", "Relato: mandado expedido, em aberto ou a cumprir")
+    return result("sem_confirmacao", "Mandado citado sem confirmação do cumprimento")
+
+
 def operational_action(row: dict[str, str], kind: str) -> tuple[bool, str]:
     """Reconhece ações e perturbação do sossego na base geral."""
     if kind not in {"Mandados", "Visitas", "Sossego"}:
@@ -85,40 +189,26 @@ def operational_action(row: dict[str, str], kind: str) -> tuple[bool, str]:
                      r"sem ilicitude|fato inexistente|improcedente|engano", solution):
             return False, "Ocorrência descartada pela solução"
         return True, "Natureza ou tipificação de perturbação do sossego ou trabalho"
+    if kind == "Mandados":
+        outcome = warrant_outcome(row)
+        if not outcome:
+            return False, "Sem menção a mandado"
+        detail = f"{outcome['label']} · {outcome['kind']} · {outcome['reason']}"
+        return outcome["status"] in WARRANT_EXECUTED, detail
     text = plain(event_text(row))
     excluded = (r"nao\s+(?:cumprid[oa]|realizad[oa]|localizad[oa]|encontrad[oa])|"
                 r"sem\s+exito|cancelad[oa]|improcedente|trote|nada\s+constatado|"
                 r"fato\s+nao\s+constatado")
-    if kind == "Mandados":
-        excluded += (r"|mandado\s+(?:apenas\s+)?(?:expedid[oa]|solicitad[oa]|"
-                     r"pendente|a\s+cumprir)|(?:expedid[oa]|solicitad[oa]|"
-                     r"pendente|a\s+cumprir)\s+mandado")
     if re.search(excluded, text):
         return False, "Ação não realizada, sem êxito ou pendente"
-    if kind == "Mandados":
-        rules = (
-            (r"\b(?:cumprimento|execucao)\s+(?:d[eo]|ao)\s+mandado\b",
-             "Cumprimento ou execução de mandado"),
-            (r"\b(?:deu|foi\s+dado)\s+cumprimento\s+ao\s+mandado\b",
-             "Cumprimento confirmado no relato"),
-            ((r"\bmandado\s+(?:judicial|de\s+prisao|de\s+busca(?:\s+e\s+apreensao)?)\b"
-              r".{0,100}\b(?:cumprid[oa]|executad[oa]|efetivad[oa]|concluid[oa])\b"),
-             "Mandado registrado como executado"),
-            ((r"\b(?:cumprid[oa]|executad[oa]|efetivad[oa]|concluid[oa])\b"
-              r".{0,100}\bmandado\b"), "Execução de mandado confirmada"),
-            ((r"\bmandado\b.{0,140}\b(?:prisao\s+efetuada|preso|capturado|"
-              r"conduzido|localizado\s+e\s+preso|com\s+exito)\b"),
-             "Mandado com resultado operacional efetivo"),
-        )
-    else:
-        rules = (
+    rules = (
             (r"\bvisita\s+orientativa", "Visita orientativa registrada"),
-            (r"\bvisita\s+preventiva", "Visita preventiva registrada"),
-            (r"\bvisita\s+comunitaria", "Visita comunitária registrada"),
-            (r"\bvisita\s+tranquilizadora", "Visita tranquilizadora registrada"),
-            (r"\bvisita\s+(?:de\s+)?acompanhamento",
-             "Visita de acompanhamento registrada"),
-        )
+        (r"\bvisita\s+preventiva", "Visita preventiva registrada"),
+        (r"\bvisita\s+comunitaria", "Visita comunitária registrada"),
+        (r"\bvisita\s+tranquilizadora", "Visita tranquilizadora registrada"),
+        (r"\bvisita\s+(?:de\s+)?acompanhamento",
+         "Visita de acompanhamento registrada"),
+    )
     for pattern, reason in rules:
         if re.search(pattern, text):
             return True, reason

@@ -20,6 +20,7 @@ from gtb.indicators.rules import (
     mvi_instrument,
     operational_action,
     victim_role,
+    warrant_outcome,
 )
 from gtb.indicators.teams import canonical_team, team_field, team_identity
 from gtb.ingestion.adapters.neac_model import is_neac_model, model_date
@@ -209,6 +210,9 @@ def normalize(source: str, row: dict[str, str]) -> Record:
             for action in ("Mandados", "Visitas", "Sossego"):
                 if operational_action(row, action)[0]:
                     labels.append(action)
+            warrant = warrant_outcome(row)
+            if warrant:
+                labels.append(f"Mandado:{warrant['status']}")
             domestic_status = domestic_triage(row)["status"]
             if domestic_status == "recognized":
                 labels.append("Doméstica")

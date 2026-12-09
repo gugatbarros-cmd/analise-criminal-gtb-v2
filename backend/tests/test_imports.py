@@ -785,13 +785,16 @@ def test_warrants_and_visits_are_independent_auditable_occurrence_flags(tmp_path
     assert {item["occurrence"] for item in mandados["items"]} == {"1", "3", "6"}
     assert {item["occurrence"] for item in visitas["items"]} == {"2", "3", "7"}
     both = next(item for item in mandados["items"] if item["occurrence"] == "3")
-    assert both["indicators"] == ["TCO", "Mandados", "Visitas"]
+    assert both["indicators"] == ["TCO", "Mandados", "Visitas", "Mandado:cumprido"]
     assert "cumprimento" in both["action_evidence"].lower()
     filtered = store.operational_analysis("Mandados", 2026, "Igaci")
     assert filtered["total"] == 2
     assert filtered["monthly"] == [{"period": "2026-01", "total": 2}]
     assert filtered["municipalities"] == [{"name": "Igaci", "total": 2}]
     assert filtered["natures"] == [{"name": "Cumprimento de mandado", "total": 2}]
+    outcomes = {item["status"]: item["total"] for item in store.operational_analysis("Mandados")["outcomes"]}
+    assert outcomes["cumprido"] == 2 and outcomes["cumprido_conducao"] == 1 and outcomes["pendente"] == 1
+    assert store.records("ocorrencias", indicator="Mandado:pendente")["items"][0]["occurrence"] == "4"
     assert store.operational_analysis("Visitas", 2026, "Igaci")["total"] == 2
     assert store.operational_analysis("Visitas", 2025)["total"] == 1
 

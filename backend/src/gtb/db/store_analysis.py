@@ -9,7 +9,7 @@ from gtb.db.store_records import occurrence_procedures
 from gtb.indicators.arms import arm_field, arm_quantity, arm_restricted, arm_seized
 from gtb.indicators.drugs import drug_field, drug_procedure, drug_weight_grams, wanted_procedures
 from gtb.indicators.mvi_time import mvi_hour, time_band
-from gtb.indicators.rules import key, plain
+from gtb.indicators.rules import WARRANT_EXECUTED, WARRANT_STATUSES, key, plain, warrant_outcome
 from gtb.indicators.teams import team_complexity, team_field, team_group, team_officers
 from gtb.ingestion.adapters.normalize import SOURCES, declared_instrument, pick
 
@@ -143,7 +143,48 @@ class StoreAnalysisMixin:
                              municipality: str | None = None) -> dict:
         if kind not in {"Mandados", "Visitas", "Sossego"}:
             raise ValueError("Ação operacional desconhecida")
-        return self._occurrence_analysis(kind, year, municipality)
+        result = self._occurrence_analysis(kind, year, municipality)
+        if kind == "Mandados":
+            result.update(self._warrant_outcomes(year, municipality))
+        return result
+
+    def _warrant_outcomes(self, year: int | None, municipality: str | None) -> dict:
+        """Desfecho de todos os mandados citados: cumpridos, não cumpridos, pendentes e descartados."""
+        clauses = ["source = 'ocorrencias'", "is_current", "eligible",
+                   "len(list_filter(indicators, x -> starts_with(x, 'Mandado:'))) > 0"]
+        params: list[object] = []
+        if year:
+            clauses.append("year = ?")
+            params.append(year)
+        if municipality:
+            clauses.append("lower(municipality) = lower(?)")
+            params.append("Tanque d'Arca" if key(municipality) == "tanquedarca" else municipality)
+        with self.lock, self._connect() as db:
+            rows = db.execute(f"SELECT raw_json FROM record_versions WHERE {' AND '.join(clauses)}",
+                              params).fetchall()
+        statuses = {status: 0 for status in WARRANT_STATUSES}
+        kinds: dict[str, dict[str, int]] = {}
+        for (raw,) in rows:
+            outcome = warrant_outcome(json.loads(raw))
+            if not outcome:
+                continue
+            statuses[outcome["status"]] += 1
+            item = kinds.setdefault(outcome["kind"], {"executed": 0, "attempts": 0})
+            if outcome["status"] in WARRANT_EXECUTED:
+                item["executed"] += 1
+            if outcome["status"] in WARRANT_EXECUTED | {"nao_localizado", "fuga"}:
+                item["attempts"] += 1
+        executed = sum(statuses[status] for status in WARRANT_EXECUTED)
+        attempts = executed + statuses["nao_localizado"] + statuses["fuga"]
+        return {
+            "outcomes": [{"status": status, "label": label, "total": statuses[status]}
+                         for status, label in WARRANT_STATUSES.items()],
+            "kinds": sorted(({"name": name, "total": value["executed"], "attempts": value["attempts"]}
+                             for name, value in kinds.items() if value["attempts"]),
+                            key=lambda item: (-item["total"], item["name"])),
+            "attempts": attempts,
+            "success_rate": round(executed / attempts * 100, 1) if attempts else None,
+        }
 
     def domestic_analysis(self, year: int | None = None,
                           municipality: str | None = None) -> dict:
