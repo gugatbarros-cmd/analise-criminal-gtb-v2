@@ -1,6 +1,13 @@
 # Andamento da implantação — 09/12/2026
 
-> **Resumo atual (0.1.148).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.149).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+
+## Ocorrências do CAD ao vivo no mapa criminal — 0.1.149
+
+**Mapa.** No aplicativo local, o mapa criminal ganhou a camada “CAD hoje”, com as ocorrências de hoje lidas pelo CAD ao vivo que têm coordenadas (do Quimera ou da abertura da ocorrência). As novas aparecem maiores, com borda amarela; o popup mostra hora, natureza, endereço, situação, guarnição e o atalho para a ocorrência na tela CAD ao vivo. O botão da camada informa quantas ocorrências de hoje têm ponto e respeita o filtro de município. Na tela CAD ao vivo, o quadro da ocorrência com coordenadas ganhou “Ver no mapa criminal”, que abre o mapa já na posição. Nada disso aparece no site online.
+
+**Validação.** Testes do frontend (157) aprovados e mapa conferido no navegador com dados sintéticos. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 
 ## Cumprimento de mandados revisado, com desfecho de cada mandado — 0.1.148

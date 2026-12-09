@@ -694,6 +694,7 @@ function App() {
                 year={Number(year) || currentYear()}
                 municipality={municipality || undefined}
                 cutoff={periodEndForYear(summary.data, year)}
+                liveCad={canImport}
               />
             </Suspense>
             {!isCloud && !demo && auth.data?.role === 'admin' && <LocationReview />}

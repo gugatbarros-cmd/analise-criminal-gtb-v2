@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { acknowledgeCadLive, getCadLive, type CadLiveEntry } from '../services/api'
 import { CadLive } from './CadLive'
 import { CadAlertControls } from './CadLiveAlerts'
-import { SELECTED_KEY, tickerState } from './CadTicker'
+import { MAP_FOCUS_KEY, SELECTED_KEY, tickerState } from './CadTicker'
 import '../cad-live-details.css'
 
 const clock = (value: string | null | undefined) =>
@@ -103,6 +103,15 @@ function Detail({ entry }: { entry: CadLiveEntry }) {
             value={entry.latitude != null && entry.longitude != null ? `${entry.latitude.toFixed(5)}, ${entry.longitude.toFixed(5)}` : ''}
           />
         </dl>
+        {entry.latitude != null && entry.longitude != null && (
+          <a
+            className="cad-details-maplink"
+            href="#mapa-criminal"
+            onClick={() => sessionStorage.setItem(MAP_FOCUS_KEY, `${entry.latitude},${entry.longitude}`)}
+          >
+            Ver no mapa criminal
+          </a>
+        )}
       </section>
       {materials.length > 0 && (
         <section>

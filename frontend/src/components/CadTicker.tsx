@@ -5,6 +5,8 @@ import '../cad-ticker.css'
 
 /** Ocorrência escolhida na faixa, aberta em seguida na tela CAD ao vivo. */
 export const SELECTED_KEY = 'gtb-cad-live-selected'
+/** Coordenada pedida pela tela CAD ao vivo ("Ver no mapa"), lida ao abrir o mapa criminal. */
+export const MAP_FOCUS_KEY = 'gtb-map-focus'
 
 const clock = (value: string | null) =>
   value ? new Date(value).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—'

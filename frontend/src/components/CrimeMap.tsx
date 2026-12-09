@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { getComparisonDataset, logActivity } from '../services/api'
+import { getCadLive, getComparisonDataset, logActivity } from '../services/api'
+import { MAP_FOCUS_KEY, SELECTED_KEY } from './CadTicker'
 import {
   hasExactCoordinates,
   isMviLayer,
@@ -41,10 +42,28 @@ function leaflet(): Promise<Leaflet> {
   return leafletReady
 }
 
+const LIVE_COLOR = '#ff2d55'
+const foldText = (value: string) =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+
 const dateText = (day: string) => (day ? day.split('-').reverse().join('/') : '—')
 const allLayers = mapLayers.map(item => item.id)
 
-export function CrimeMap({ year, municipality, cutoff }: { year: number; municipality?: string; cutoff?: string | null }) {
+export function CrimeMap({
+  year,
+  municipality,
+  cutoff,
+  liveCad = false,
+}: {
+  year: number
+  municipality?: string
+  cutoff?: string | null
+  /** Só no aplicativo local: mostra as ocorrências de hoje lidas do CAD ao vivo. */
+  liveCad?: boolean
+}) {
   const [visible, setVisible] = useState(false)
   const [city, setCity] = useState(municipality || '')
   const [start, setStart] = useState(`${year}-01-01`)
@@ -63,6 +82,18 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
   const lib = useRef<Leaflet>(null)
   const baseLayers = useRef<{ streets: any; satellite: any } | null>(null)
   const query = useQuery({ queryKey: ['comparison-dataset'], queryFn: getComparisonDataset, enabled: visible, staleTime: 60000 })
+  const [showLive, setShowLive] = useState(true)
+  const live = useQuery({
+    queryKey: ['cad-live'],
+    queryFn: getCadLive,
+    enabled: liveCad && visible,
+    refetchInterval: data => (data.state.data?.running ? 3000 : 15000),
+  })
+  const liveEntries = useMemo(
+    () => (live.data?.entries || []).filter(entry => !city || foldText(entry.municipality || '') === foldText(city)),
+    [live.data, city],
+  )
+  const livePoints = useMemo(() => liveEntries.filter(entry => entry.latitude != null && entry.longitude != null), [liveEntries])
 
   useEffect(() => {
     const element = section.current
@@ -340,9 +371,63 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
         )
         .addTo(group)
     }
+    if (showLive) {
+      for (const entry of livePoints) {
+        const popup = document.createElement('div')
+        const title = document.createElement('strong')
+        title.textContent = `CAD hoje · ${entry.time || '—'} · ${entry.municipality || ''}`
+        popup.append(title)
+        for (const value of [
+          entry.nature || 'Natureza não informada',
+          [entry.address, entry.neighborhood].filter(Boolean).join(' · '),
+          entry.status ? `Situação: ${entry.status}` : '',
+          entry.team ? `Guarnição: ${entry.team}` : '',
+          `Ocorrência ${entry.occurrence}${entry.new ? ' · nova' : ''}`,
+        ].filter(Boolean)) {
+          const line = document.createElement('div')
+          line.textContent = value
+          popup.append(line)
+        }
+        const open = document.createElement('a')
+        open.href = '#cad-ao-vivo'
+        open.className = 'crime-map-popup-action'
+        open.textContent = 'Abrir no CAD ao vivo'
+        open.addEventListener('click', () => sessionStorage.setItem(SELECTED_KEY, entry.occurrence))
+        popup.append(open)
+        L.circleMarker([entry.latitude, entry.longitude], {
+          radius: entry.new ? 12 : 9,
+          color: entry.new ? '#ffd166' : '#ffffff',
+          weight: 3,
+          fillColor: LIVE_COLOR,
+          fillOpacity: 0.95,
+          className: 'crime-map-marker crime-map-live-marker',
+        })
+          .bindPopup(popup)
+          .bindTooltip(`CAD hoje · ${entry.time || ''} · ${entry.nature || ''}`, { direction: 'top' })
+          .addTo(group)
+      }
+    }
     group.addTo(current)
     overlay.current = group
-  }, [municipalTotals, exactFacts, mviPoints, filtered, heat, mapReady])
+  }, [municipalTotals, exactFacts, mviPoints, filtered, heat, mapReady, livePoints, showLive])
+  // "Ver no mapa" na tela CAD ao vivo: aproxima a coordenada pedida quando o mapa estiver pronto.
+  useEffect(() => {
+    if (!mapReady) return
+    const focus = () => {
+      const value = sessionStorage.getItem(MAP_FOCUS_KEY)
+      if (!value || window.location.hash !== '#mapa-criminal') return
+      sessionStorage.removeItem(MAP_FOCUS_KEY)
+      const [latitude, longitude] = value.split(',').map(Number)
+      if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+        setShowLive(true)
+        map.current?.invalidateSize()
+        map.current?.flyTo([latitude, longitude], 17, { animate: false })
+      }
+    }
+    focus()
+    window.addEventListener('hashchange', focus)
+    return () => window.removeEventListener('hashchange', focus)
+  }, [mapReady])
 
   const toggle = (id: MapLayerId) => {
     setLayers(value => (value.includes(id) ? value.filter(item => item !== id) : [...value, id]))
@@ -484,6 +569,22 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
             {layer.label}
           </button>
         ))}
+        {liveCad && (
+          <button
+            type="button"
+            aria-pressed={showLive}
+            onClick={() => setShowLive(value => !value)}
+            style={{ '--layer-color': LIVE_COLOR } as CSSProperties}
+            title={
+              live.data?.enabled
+                ? `${livePoints.length} de ${liveEntries.length} ocorrência(s) de hoje com coordenadas`
+                : 'Ligue o CAD ao vivo para ver as ocorrências de hoje'
+            }
+          >
+            <span />
+            CAD hoje · {livePoints.length}
+          </button>
+        )}
         <button type="button" className="heat-toggle" aria-pressed={heat} onClick={() => setHeat(value => !value)}>
           ✦ Mapa de calor
         </button>
@@ -505,6 +606,7 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
           <div className="crime-map-mapnote">
             ● Borda escura: coordenada importada ou confirmada · ◌ borda tracejada: MVI aproximado pela rua, bairro ou município · círculo
             municipal: demais ocorrências sem local.
+            {liveCad ? ' · Ponto vermelho: CAD hoje (borda amarela: nova).' : ''}
           </div>
         </div>
         <aside className="crime-map-insights">
