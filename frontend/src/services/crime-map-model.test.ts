@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasExactCoordinates, mapFacts, mapSignal, mapTotals } from './crime-map-model'
+import { hasExactCoordinates, mapFacts, mapSignal, mapTotals, municipalityPoints, placeMviFacts } from './crime-map-model'
 import { publicStreet } from './street-geocode'
 import type { ComparisonFact } from './comparison-model'
 
@@ -49,5 +49,26 @@ describe('mapa criminal', () => {
     expect(facts.map(item => item.layer)).toEqual(['cvp', 'mvi'])
     expect(facts.every(hasExactCoordinates)).toBe(true)
     expect(facts[0].indicators).toEqual(['CVP'])
+  })
+
+  it('dá um ponto próprio a cada MVI, aproximando pela rua, pelo bairro ou pelo município', () => {
+    const facts = mapFacts([
+      fact({ street: 'Rua Sintética', neighborhood: 'Bairro Teste', latitude: -9.5300, longitude: -36.6300 }),
+      fact({ street: 'Rua Outra', neighborhood: 'Bairro Teste', latitude: -9.5400, longitude: -36.6400 }),
+      fact({ source: 'mvi_cad', street: 'Rua Sintética', latitude: -9.5369, longitude: -36.6338 }),
+      fact({ source: 'mvi_cad', street: 'Rua Sintética' }),
+      fact({ source: 'mvi_neac', street: 'Rua Desconhecida', neighborhood: 'Bairro Teste' }),
+      fact({ source: 'mvi_neac' }),
+      fact({ source: 'mvi_neac' }),
+    ])
+    const placed = placeMviFacts(facts, facts)
+    expect(placed.map(item => item.precision)).toEqual(['exact', 'street', 'neighborhood', 'municipality', 'municipality'])
+    expect(placed[0].point).toEqual([-9.5369, -36.6338])
+    const street = placed[1].point, neighborhood = placed[2].point
+    expect(Math.abs(street[0] - (-9.5300 - 9.5369) / 2)).toBeLessThan(0.001)
+    expect(Math.abs(neighborhood[0] - -9.535)).toBeLessThan(0.002)
+    const center = municipalityPoints.Igaci
+    expect(placed[3].point).not.toEqual(placed[4].point)
+    expect(Math.abs(placed[3].point[0] - center[0])).toBeLessThan(0.01)
   })
 })

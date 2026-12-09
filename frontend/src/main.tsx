@@ -41,6 +41,7 @@ import type { IntelligenceTab } from './components/IntelligenceCenter'
 import './intelligence.css'
 import { CadImport } from './components/CadImport'
 import { CadLive } from './components/CadLive'
+import { CadTicker } from './components/CadTicker'
 import { ImlCheck } from './components/ImlCheck'
 import { FileImport, ImportOverview } from './components/FileImport'
 import './import.css'
@@ -350,6 +351,7 @@ function App() {
     >
       <main className="shell">
         <Page show={page === 'dashboard'}>
+          {canImport && <CadTicker />}
           <CriminalOverview
             summary={summary.data}
             year={year}

@@ -25,7 +25,7 @@ export const mapLayers = [
   { id: 'outros', label: 'Outras ocorrências', color: '#48b8a8' },
 ] as const
 export type MapLayerId = typeof mapLayers[number]['id']
-export type MapFact = { date: string; city: string; layer: MapLayerId; count: number; nature: string; indicators: string[]; address?: string; street?: string; latitude?: number; longitude?: number }
+export type MapFact = { date: string; city: string; layer: MapLayerId; count: number; nature: string; indicators: string[]; address?: string; street?: string; neighborhood?: string; latitude?: number; longitude?: number }
 export function nearMunicipality(latitude: number, longitude: number, city: string): boolean {
   const center = municipalityPoints[city]
   if (!center || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return false
@@ -37,11 +37,65 @@ export function nearMunicipality(latitude: number, longitude: number, city: stri
 }
 export const hasExactCoordinates = (fact: MapFact) => nearMunicipality(fact.latitude!, fact.longitude!, fact.city)
 
+export const isMviLayer = (layer: MapLayerId) => layer === 'mvi' || layer === 'cad'
+export type MapPrecision = 'exact' | 'street' | 'neighborhood' | 'municipality'
+export type PlacedFact = MapFact & { point: [number, number]; precision: MapPrecision }
+export const precisionLabels: Record<MapPrecision, string> = {
+  exact: 'Coordenada confirmada',
+  street: 'Aproximado pela rua',
+  neighborhood: 'Aproximado pelo bairro',
+  municipality: 'Aproximado pelo centro do município',
+}
+
+const placeKey = (city: string, value?: string) => {
+  const text = fold(value || '')
+  return text && !/^(?:naoinformado|ignorado|sn|semendereco|zonarural|rural|centro)$/.test(text) ? `${city}|${text}` : ''
+}
+/**
+ * Posiciona cada MVI em um ponto próprio. Sem coordenada válida, usa a média das coordenadas
+ * já conhecidas na mesma rua ou no mesmo bairro (qualquer camada, qualquer data) e, por último,
+ * o centro do município. Tudo é calculado no navegador; nenhum endereço sai do sistema.
+ * Pontos aproximados do mesmo lugar são afastados em espiral para continuarem visíveis.
+ */
+export function placeMviFacts(facts: MapFact[], references: MapFact[]): PlacedFact[] {
+  const sums = new Map<string, [number, number, number]>()
+  const add = (key: string, latitude: number, longitude: number) => {
+    if (!key) return
+    const sum = sums.get(key) || [0, 0, 0]
+    sums.set(key, [sum[0] + latitude, sum[1] + longitude, sum[2] + 1])
+  }
+  for (const item of references) {
+    if (!hasExactCoordinates(item)) continue
+    add(`r:${placeKey(item.city, item.street)}`, item.latitude!, item.longitude!)
+    add(`b:${placeKey(item.city, item.neighborhood)}`, item.latitude!, item.longitude!)
+  }
+  const center = (key: string): [number, number] | null => {
+    const sum = key.length > 2 ? sums.get(key) : undefined
+    return sum ? [sum[0] / sum[2], sum[1] / sum[2]] : null
+  }
+  const used = new Map<string, number>()
+  const spread = { exact: 0, street: 0.00025, neighborhood: 0.0007, municipality: 0.0022 }
+  return facts.filter(item => isMviLayer(item.layer)).map(item => {
+    if (hasExactCoordinates(item)) return { ...item, point: [item.latitude!, item.longitude!] as [number, number], precision: 'exact' as const }
+    const street = `r:${placeKey(item.city, item.street)}`, neighborhood = `b:${placeKey(item.city, item.neighborhood)}`
+    const [precision, key, base]: [MapPrecision, string, [number, number]] = center(street) ? ['street', street, center(street)!]
+      : center(neighborhood) ? ['neighborhood', neighborhood, center(neighborhood)!]
+        : ['municipality', `m:${item.city}`, municipalityPoints[item.city]]
+    const index = used.get(key) || 0
+    used.set(key, index + 1)
+    // Espiral de ângulo áureo: o primeiro ponto fica um pouco afastado da referência.
+    const distance = spread[precision] * Math.sqrt(index + 1)
+    const angle = index * 2.39996
+    const point: [number, number] = [base[0] + distance * Math.sin(angle), base[1] + distance * Math.cos(angle)]
+    return { ...item, point, precision }
+  })
+}
+
 export function mapFacts(rows: ComparisonFact[]): MapFact[] {
   return rows.flatMap<MapFact>(row => {
     const city = cityNames.get(fold(row.city))
     if (!city || !row.eligible || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) return []
-    const location = { address: row.address || undefined, street: row.street || undefined, indicators: row.indicators,
+    const location = { address: row.address || undefined, street: row.street || undefined, neighborhood: row.neighborhood || undefined, indicators: row.indicators,
       latitude: row.latitude ?? undefined, longitude: row.longitude ?? undefined }
     if (row.source === 'mvi_neac') return [{ date: row.date, city, layer: 'mvi' as const, count: row.records, nature: row.category || row.nature, ...location }]
     if (row.source === 'mvi_cad') return [{ date: row.date, city, layer: 'cad' as const, count: row.records, nature: row.category || row.nature,

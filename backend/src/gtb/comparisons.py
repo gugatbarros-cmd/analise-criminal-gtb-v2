@@ -5,6 +5,7 @@ from gtb.indicators.arms import arm_quantity, arm_seized
 from gtb.indicators.drugs import drug_weight_grams
 from gtb.indicators.teams import canonical_team, team_complexity, team_field, team_group
 from gtb.ingestion.adapters.normalize import pick
+from gtb.insights import incident_neighborhood
 from gtb.map_location import incident_location
 
 
@@ -29,6 +30,8 @@ def comparison_dataset(store) -> dict:
                 location['latitude'], location['longitude'] = manual_lat, manual_lon
             # A cópia autenticada do mapa mostra a rua, sem número de imóvel.
             location['address'] = location['street']
+            # Bairro do fato: referência local para aproximar pontos sem coordenada.
+            location['neighborhood'] = incident_neighborhood(source, fields)
         identity = (source, day.isoformat(), city, nature or '', category or '', eligible, tuple(sorted(indicators)), group,
                     *(location.values() if location else ()))
         fact = groups.setdefault(identity, {

@@ -1,6 +1,17 @@
-# Andamento da implantação — 08/12/2026
+# Andamento da implantação — 09/12/2026
 
-> **Resumo atual (0.1.143).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.144).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+
+## Pontos de MVI no mapa e faixa do CAD no dashboard — 0.1.144
+
+**Pedido.** No mapa criminal, marcar cada MVI no endereço respectivo e, sem endereço exato, por aproximação, mantendo os pontos no mapa. No dashboard, uma faixa de informação com as ocorrências do CAD em tempo real e a situação de cada uma.
+
+**Mapa criminal.** Cada vítima de MVI CAD e MVI NEAC passa a ter ponto próprio. Com coordenada válida, o ponto fica no local exato (borda escura). Sem ela, o GTB usa a média das coordenadas já conhecidas na mesma rua do mesmo município, em qualquer camada e data; sem rua conhecida, a do mesmo bairro do fato; e, por último, o centro do município. Pontos aproximados têm borda tracejada, a precisão no popup e na relação de locais, e quem cai no mesmo lugar fica lado a lado em espiral, sem sobrepor. A posição é calculada sobre a base inteira e não muda com os filtros. O cálculo é feito no navegador: nenhum endereço vai a serviço de geocodificação. No NEAC, o bairro simples (que pode ser o domicílio da vítima) continua fora; só entra o bairro do fato. As demais ocorrências sem coordenada continuam no círculo municipal.
+
+**Faixa do CAD no dashboard.** No aplicativo local, o dashboard abre com uma faixa que mostra a situação da leitura (ao vivo, lendo, aguardando login, fora do horário, desligada ou erro), o total de ocorrências de hoje, quantas são novas e, passando em letreiro, hora, natureza, município e bairro, situação e guarnição de cada ocorrência. A faixa usa a mesma leitura do painel “Ocorrências em tempo real” (aba Importações, autorização de 08/12/2026); o selo leva ao painel para logar no CAD. A rolagem para ao passar o mouse e fica estática para quem prefere menos movimento. Nada disso aparece no site online nem entra na sincronização.
+
+**Validação.** Testes do frontend (153) e do backend (289) aprovados, com casos sintéticos de aproximação por rua, bairro e município e de estados da faixa. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 
 ## CAD em tempo real, mapa do menu e materiais apreendidos sincronizados — 0.1.143

@@ -1,0 +1,27 @@
+.cad-ticker { display: flex; align-items: stretch; gap: 0; margin: 0 0 14px; min-height: 40px; border-radius: 10px; overflow: hidden;
+  background: #0f2236; color: #e9f1f8; border: 1px solid #1e3b57; font-size: 0.9rem; }
+.cad-ticker-badge { display: flex; align-items: center; gap: 8px; padding: 0 14px; font-weight: 700; letter-spacing: 0.04em; font-size: 0.78rem;
+  white-space: nowrap; color: #fff; text-decoration: none; background: #5d6b78; }
+.cad-ticker.on .cad-ticker-badge { background: #b3261e; }
+.cad-ticker.wait .cad-ticker-badge { background: #9a6b12; }
+.cad-ticker.error .cad-ticker-badge { background: #6e1f2a; }
+.cad-ticker-badge span { width: 9px; height: 9px; border-radius: 50%; background: currentColor; opacity: 0.9; }
+.cad-ticker.on .cad-ticker-badge span { animation: cad-ticker-pulse 1.4s ease-in-out infinite; }
+.cad-ticker-counts { display: flex; align-items: center; gap: 8px; padding: 0 12px; white-space: nowrap; border-right: 1px solid #1e3b57; }
+.cad-ticker-counts em { font-style: normal; font-weight: 700; color: #ffd166; }
+.cad-ticker-track { flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center; }
+.cad-ticker-move { display: flex; width: max-content; animation: cad-ticker-scroll linear infinite; }
+.cad-ticker-track:hover .cad-ticker-move, .cad-ticker-track:focus-within .cad-ticker-move { animation-play-state: paused; }
+.cad-ticker-move ul { display: flex; margin: 0; padding: 0; list-style: none; }
+.cad-ticker-move li { padding: 0 28px; white-space: nowrap; position: relative; }
+.cad-ticker-move li::after { content: '•'; position: absolute; right: -3px; color: #5f86a8; }
+.cad-ticker-move li.new { color: #ffd166; font-weight: 600; }
+.cad-ticker-message { margin: 0; padding: 0 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #b9cad9; }
+@keyframes cad-ticker-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@keyframes cad-ticker-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) {
+  .cad-ticker-move { animation: none; }
+  .cad-ticker-track { overflow-x: auto; }
+  .cad-ticker.on .cad-ticker-badge span { animation: none; }
+}
+@media print { .cad-ticker { display: none; } }

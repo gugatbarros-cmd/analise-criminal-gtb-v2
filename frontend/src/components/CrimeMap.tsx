@@ -3,12 +3,17 @@ import { useQuery } from '@tanstack/react-query'
 import { getComparisonDataset, logActivity } from '../services/api'
 import {
   hasExactCoordinates,
+  isMviLayer,
   mapFacts,
   mapLayers,
   mapSignal,
   mapTotals,
   municipalityPoints,
+  placeMviFacts,
+  precisionLabels,
+  type MapFact,
   type MapLayerId,
+  type PlacedFact,
 } from '../services/crime-map-model'
 import '../crime-map.css'
 
@@ -151,24 +156,35 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
       ].sort((a, b) => a.localeCompare(b, 'pt-BR')),
     [facts, layers, city],
   )
-  const filtered = useMemo(
-    () =>
-      facts.filter(
-        item =>
-          layers.includes(item.layer) &&
-          (!city || item.city === city) &&
-          item.date >= start &&
-          item.date <= end &&
-          (!nature || item.nature === nature) &&
-          (!indicator || item.indicators.includes(indicator)),
-      ),
-    [facts, layers, city, start, end, nature, indicator],
+  const matches = useMemo(
+    () => (item: MapFact) =>
+      layers.includes(item.layer) &&
+      (!city || item.city === city) &&
+      item.date >= start &&
+      item.date <= end &&
+      (!nature || item.nature === nature) &&
+      (!indicator || item.indicators.includes(indicator)),
+    [layers, city, start, end, nature, indicator],
   )
+  const filtered = useMemo(() => facts.filter(matches), [facts, matches])
+  // A posição de cada MVI é calculada sobre a base inteira, para não mudar quando o filtro muda.
+  const placedMvi = useMemo(() => placeMviFacts(facts, facts), [facts])
+  const mviPoints = useMemo(() => placedMvi.filter(matches), [placedMvi, matches])
+  const placement = useMemo(() => new Map<MapFact, PlacedFact>(placedMvi.map(item => [item as MapFact, item])), [placedMvi])
   const totals = useMemo(() => mapTotals(filtered), [filtered])
-  const exactFacts = useMemo(() => filtered.filter(hasExactCoordinates), [filtered])
-  const municipalTotals = useMemo(() => mapTotals(filtered.filter(item => !hasExactCoordinates(item))), [filtered])
+  const exactFacts = useMemo(() => filtered.filter(item => !isMviLayer(item.layer) && hasExactCoordinates(item)), [filtered])
+  const municipalTotals = useMemo(
+    () => mapTotals(filtered.filter(item => !isMviLayer(item.layer) && !hasExactCoordinates(item))),
+    [filtered],
+  )
   const cadRows = useMemo(() => filtered.filter(item => item.layer === 'cad'), [filtered])
-  const locationRows = useMemo(() => [...filtered].sort((a, b) => b.date.localeCompare(a.date) || a.city.localeCompare(b.city)), [filtered])
+  const locationRows = useMemo(
+    () =>
+      filtered
+        .map(item => placement.get(item) || item)
+        .sort((a, b) => b.date.localeCompare(a.date) || a.city.localeCompare(b.city)),
+    [filtered, placement],
+  )
   const selectedHistory = useMemo(
     () => facts.filter(item => layers.includes(item.layer) && (!city || item.city === city) && (!nature || item.nature === nature)),
     [facts, layers, city, nature],
@@ -188,11 +204,12 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
     overlay.current?.remove()
     const group = L.layerGroup()
     if (heat && filtered.length && L.heatLayer) {
-      const maximum = Math.max(1, ...municipalTotals.map(item => item.total), ...exactFacts.map(item => item.count))
+      const maximum = Math.max(1, ...municipalTotals.map(item => item.total), ...exactFacts.map(item => item.count), ...mviPoints.map(item => item.count))
       L.heatLayer(
         [
           ...municipalTotals.map(item => [...municipalityPoints[item.city], item.total / maximum]),
           ...exactFacts.map(item => [item.latitude!, item.longitude!, item.count / maximum]),
+          ...mviPoints.map(item => [...item.point, item.count / maximum]),
         ],
         {
           radius: 48,
@@ -278,9 +295,48 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
         )
         .addTo(group)
     }
+    for (const item of mviPoints) {
+      const popup = document.createElement('div')
+      const layer = mapLayers.find(layer => layer.id === item.layer)!
+      const title = document.createElement('strong')
+      title.textContent = `${layer.label} · ${item.city}`
+      popup.append(title)
+      const exact = item.precision === 'exact'
+      for (const value of [
+        dateText(item.date),
+        item.nature,
+        item.indicators.join(', ') || 'Sem indicador específico',
+        [item.address || item.street, item.neighborhood].filter(Boolean).join(' · ') || 'Endereço não informado',
+        exact ? `${item.point[0].toFixed(5)}, ${item.point[1].toFixed(5)}` : '',
+        `${item.count} registro(s) · ${precisionLabels[item.precision]}`,
+        exact ? '' : 'Posição aproximada, calculada no sistema; não é o local exato do fato.',
+      ].filter(Boolean)) {
+        const line = document.createElement('div')
+        line.textContent = value
+        popup.append(line)
+      }
+      L.circleMarker(item.point, {
+        radius: Math.min(14, 7 + Math.sqrt(item.count) * 2),
+        color: exact ? '#3b2f1e' : '#ffffff',
+        weight: exact ? 2 : 2.5,
+        dashArray: exact ? undefined : '3 3',
+        fillColor: layer.color,
+        fillOpacity: exact ? 0.95 : 0.7,
+        className: `crime-map-marker crime-map-mvi-marker${exact ? '' : ' approximate'}`,
+      })
+        .bindPopup(popup)
+        .bindTooltip(`${layer.label} · ${dateText(item.date)}${exact ? '' : ' · aproximado'}`, { direction: 'top' })
+        .on('click', () =>
+          current.flyTo(item.point, Math.max(current.getZoom(), exact ? 18 : 16), {
+            animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+            duration: 0.6,
+          }),
+        )
+        .addTo(group)
+    }
     group.addTo(current)
     overlay.current = group
-  }, [municipalTotals, exactFacts, filtered, heat, mapReady])
+  }, [municipalTotals, exactFacts, mviPoints, filtered, heat, mapReady])
 
   const toggle = (id: MapLayerId) => {
     setLayers(value => (value.includes(id) ? value.filter(item => item !== id) : [...value, id]))
@@ -324,9 +380,13 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
   ]
     .filter(Boolean)
     .join(' · ')
-  const focusFact = (item: (typeof exactFacts)[number]) => {
-    if (!map.current || !lib.current) return
-    map.current.flyTo([item.latitude, item.longitude], 18, {
+  const pointOf = (item: MapFact): [number, number] | null =>
+    'point' in item ? (item as PlacedFact).point : hasExactCoordinates(item) ? [item.latitude!, item.longitude!] : null
+  const focusFact = (item: MapFact) => {
+    const target = pointOf(item)
+    if (!map.current || !lib.current || !target) return
+    const [latitude, longitude] = target
+    map.current.flyTo(target, 'point' in item && (item as PlacedFact).precision !== 'exact' ? 17 : 18, {
       animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       duration: 0.6,
     })
@@ -334,7 +394,7 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
       () =>
         map.current?.eachLayer((layer: any) => {
           const point = layer.getLatLng?.()
-          if (point && Math.abs(point.lat - item.latitude!) < 0.000001 && Math.abs(point.lng - item.longitude!) < 0.000001)
+          if (point && Math.abs(point.lat - latitude) < 0.000001 && Math.abs(point.lng - longitude) < 0.000001)
             layer.openPopup?.()
         }),
       700,
@@ -438,7 +498,8 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
           {query.isPending && visible && <div className="crime-map-loading">Carregando indicadores…</div>}
           {mapError && <div className="crime-map-loading">Não foi possível abrir o mapa base. Confira a conexão.</div>}
           <div className="crime-map-mapnote">
-            ● Cor da camada: coordenada importada ou confirmada manualmente · círculo municipal: local pendente de revisão.
+            ● Borda escura: coordenada importada ou confirmada · ◌ borda tracejada: MVI aproximado pela rua, bairro ou município ·
+            círculo municipal: demais ocorrências sem local.
           </div>
         </div>
         <aside className="crime-map-insights">
@@ -458,7 +519,7 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
             <article>
               <span>MVI CAD</span>
               <strong>{cad.toLocaleString('pt-BR')}</strong>
-              <small>{exactFacts.filter(item => item.layer === 'cad').reduce((sum, item) => sum + item.count, 0)} com coordenadas</small>
+              <small>{mviPoints.filter(item => item.layer === 'cad' && item.precision === 'exact').reduce((sum, item) => sum + item.count, 0)} com coordenadas</small>
             </article>
           </div>
           <div className="crime-map-signal">
@@ -502,8 +563,9 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
             <strong>{locationRows.length ? `${total} registro(s) no recorte` : 'Nenhum registro no recorte'}</strong>
           </div>
           <small>
-            {exactFacts.length} ponto(s) com coordenadas · {municipalTotals.reduce((sum, item) => sum + item.total, 0)} sem localização
-            individual
+            {exactFacts.length + mviPoints.filter(item => item.precision === 'exact').length} ponto(s) com coordenadas ·{' '}
+            {mviPoints.filter(item => item.precision !== 'exact').length} MVI em posição aproximada ·{' '}
+            {municipalTotals.reduce((sum, item) => sum + item.total, 0)} sem localização individual
           </small>
         </div>
         {locationRows.length > 0 && (
@@ -511,9 +573,15 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
             {locationRows.slice(0, 80).map((item, index) => (
               <article key={`${item.layer}-${item.date}-${item.city}-${index}`}>
                 <span className={hasExactCoordinates(item) ? 'exact' : ''}>
-                  {hasExactCoordinates(item) ? '● Coordenada confirmada' : '○ Posição municipal'}
+                  {hasExactCoordinates(item)
+                    ? '● Coordenada confirmada'
+                    : 'precision' in item
+                      ? `◌ ${precisionLabels[(item as PlacedFact).precision]}`
+                      : '○ Posição municipal'}
                 </span>
-                <strong>{item.address || item.street || 'Endereço não informado'}</strong>
+                <strong>
+                  {[item.address || item.street, item.neighborhood].filter(Boolean).join(' · ') || 'Endereço não informado'}
+                </strong>
                 <small>
                   {mapLayers.find(layer => layer.id === item.layer)?.label} · {item.city} · {dateText(item.date)} · {item.nature} ·{' '}
                   {item.indicators.join(', ') || 'Sem indicador específico'} · {item.count} registro(s)
@@ -521,9 +589,11 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
                 <code>
                   {hasExactCoordinates(item)
                     ? `${item.latitude!.toFixed(5)}, ${item.longitude!.toFixed(5)}`
-                    : 'Sem coordenadas válidas na base'}
+                    : 'precision' in item
+                      ? 'Ponto aproximado no mapa'
+                      : 'Sem coordenadas válidas na base'}
                 </code>
-                {hasExactCoordinates(item) && (
+                {pointOf(item) && (
                   <button type="button" onClick={() => focusFact(item)}>
                     Ampliar no mapa
                   </button>
@@ -543,8 +613,9 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
       )}
       <p className="crime-map-footnote">
         MVI CAD e MVI NEAC são fontes independentes e podem descrever o mesmo fato. O ponto individual usa coordenada importada ou informada
-        pelo administrador após revisão do endereço. Sem coordenada válida, o registro permanece no centro municipal. Nenhum endereço é
-        enviado a serviço de geocodificação. A tendência é exploratória e não prevê casos individuais. Mapa base: © OpenStreetMap
+        pelo administrador após revisão do endereço. Cada MVI sem coordenada recebe um ponto próprio, aproximado pela média das coordenadas
+        já conhecidas na mesma rua ou no mesmo bairro e, na falta delas, pelo centro do município; pontos do mesmo lugar ficam lado a
+        lado. As demais ocorrências sem coordenada permanecem no centro municipal. Nenhum endereço é enviado a serviço de geocodificação. A tendência é exploratória e não prevê casos individuais. Mapa base: © OpenStreetMap
         contributors; imagem de satélite: © Esri. As camadas base recebem apenas a área visível do mapa.
       </p>
     </section>
