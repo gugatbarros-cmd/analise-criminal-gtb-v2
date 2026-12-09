@@ -170,7 +170,11 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
   // A posição de cada MVI é calculada sobre a base inteira, para não mudar quando o filtro muda.
   const placedMvi = useMemo(() => placeMviFacts(facts, facts), [facts])
   const mviPoints = useMemo(() => placedMvi.filter(matches), [placedMvi, matches])
-  const placement = useMemo(() => new Map<MapFact, PlacedFact>(placedMvi.map(item => [item as MapFact, item])), [placedMvi])
+  // placeMviFacts devolve cópias na mesma ordem dos MVI da base; a relação de locais procura pelo registro original.
+  const placement = useMemo(() => {
+    const originals = facts.filter(item => isMviLayer(item.layer))
+    return new Map<MapFact, PlacedFact>(originals.map((item, index) => [item, placedMvi[index]]))
+  }, [facts, placedMvi])
   const totals = useMemo(() => mapTotals(filtered), [filtered])
   const exactFacts = useMemo(() => filtered.filter(item => !isMviLayer(item.layer) && hasExactCoordinates(item)), [filtered])
   const municipalTotals = useMemo(

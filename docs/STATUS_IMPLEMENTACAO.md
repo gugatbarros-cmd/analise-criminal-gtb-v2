@@ -1,6 +1,11 @@
 # Andamento da implantação — 09/12/2026
 
-> **Resumo atual (0.1.144).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.145).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+
+## Relação de locais do mapa com a precisão de cada MVI — 0.1.145
+
+**Correção.** Na relação de locais abaixo do mapa, os MVI posicionados por aproximação apareciam como “Posição municipal” e “Sem coordenadas válidas na base”, embora já tivessem ponto no mapa. Agora cada um mostra “Aproximado pela rua”, “pelo bairro” ou “pelo centro do município” e tem o botão “Ampliar no mapa”. A faixa do CAD no dashboard e o mapa foram conferidos no navegador com dados sintéticos. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 
 ## Pontos de MVI no mapa e faixa do CAD no dashboard — 0.1.144
