@@ -173,3 +173,31 @@ def test_cad_live_and_seized_endpoints(tmp_path, monkeypatch):
     assert {item["source"] for item in data["records"]} == {"drogas", "cad"}
     assert next(item for item in data["records"] if item["source"] == "cad")["occurrence_key"] == "77"
     assert client.get("/cad/seized", params={"start_date": "2026-12-31", "end_date": "2026-01-01"}).status_code == 422
+
+
+def test_live_entry_reads_operational_details_and_tracks_status_changes():
+    row = {"Nº Ocorrência": "O-SYN-201", "Data / Hora da Ocorrência": "09/12/2026 10:15", "Cidade": "Igaci",
+           "Natureza no Despacho": "Roubo", "Bairro": "Centro", "Logradouro": "Rua Sintética", "Nº": "10",
+           "Ponto de Referência": "Praça Teste", "Unidade": "1ª Cia", "Situação": "Em atendimento",
+           "Status do Despacho": "Despachada", "Guarnição": "VTR 01", "Drogras": "1", "Armas": "0",
+           "Texto para Divulgação": "Roubo sintético em via pública.", "Latitude (Pelo Quimera)": "-9,5369",
+           "Longitude (Pelo Quimera)": "-36,6338", "Nome do Solicitante": "Pessoa Sintética",
+           "Telefone do Solicitante": "82999990000", "Envolvidos": "Outra Pessoa"}
+    feed = LiveFeed()
+    feed.configure(True, 10, False)
+    feed.update([row], "2026-12-09", datetime(2026, 12, 9, 10, 20))
+    closed = {**row, "Situação": "Encerrada", "Solução": "Conduzido à delegacia",
+              "Data/Hora de Fechamento": "09/12/2026 11:05"}
+    feed.update([closed], "2026-12-09", datetime(2026, 12, 9, 11, 10))
+    entry = feed.snapshot(datetime(2026, 12, 9, 11, 10), True)["entries"][0]
+    assert entry["address"] == "Rua Sintética, 10" and entry["reference"] == "Praça Teste"
+    assert entry["unit"] == "1ª Cia" and entry["dispatch_status"] == "Despachada"
+    assert entry["materials"] == {"Drogas": "1"}
+    assert entry["summary"] == "Roubo sintético em via pública."
+    assert (entry["latitude"], entry["longitude"]) == (-9.5369, -36.6338)
+    assert entry["closed_at"] == "2026-12-09 11:05"
+    assert [(item["field"], item["before"], item["after"]) for item in entry["history"]] == [
+        ("Situação", "Em atendimento", "Encerrada"), ("Solução", "", "Conduzido à delegacia"),
+        ("Fechamento", "", "2026-12-09 11:05")]
+    text = json.dumps(entry, ensure_ascii=False)
+    assert "Pessoa Sintética" not in text and "82999990000" not in text and "Outra Pessoa" not in text

@@ -1,6 +1,17 @@
 # Andamento da implantação — 09/12/2026
 
-> **Resumo atual (0.1.145).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.146).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+
+## Tela CAD ao vivo com detalhes das ocorrências — 0.1.146
+
+**Pedido.** Clicar na faixa “CAD ao vivo” do dashboard e abrir uma tela com detalhes mais completos das ocorrências.
+
+**Tela CAD ao vivo.** Nova tela no menu (Gestão operacional) e no selo da faixa do dashboard; clicar numa ocorrência da faixa abre a tela já com ela selecionada. Mostra a situação da leitura, a última e a próxima leitura, os totais de hoje (novas, em aberto e encerradas), o gráfico por hora, a distribuição por município, situação e natureza (clicar filtra), busca e filtros de só novas e só em aberto. Cada ocorrência abre um quadro com guarnição, status e tipo do despacho, unidade, natureza geral, tipificação no atendimento, solução, fechamento, tempo percorrido, endereço com número, complemento, ponto de referência, estabelecimento, ambiente, coordenadas, materiais informados (armas, drogas, veículos, objetos, animais), o texto para divulgação e a linha do tempo das mudanças de situação, despacho, solução, guarnição e fechamento percebidas entre as leituras. A conexão com o CAD (CPF, senha, token e intervalo) fica no fim da mesma tela.
+
+**Privacidade.** A leitura continua sem solicitante, telefone, envolvidos, atendente, coordenador e matrículas; dos textos livres, só entra o texto para divulgação. Tudo fica na memória do aplicativo local e não entra na sincronização online. No site online, a tela informa que funciona só no aplicativo local.
+
+**Validação.** Testes do frontend (155) e do backend aprovados, com caso sintético dos novos campos, do histórico e da exclusão de dados pessoais; tela conferida no navegador com dados sintéticos. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 
 ## Relação de locais do mapa com a precisão de cada MVI — 0.1.145

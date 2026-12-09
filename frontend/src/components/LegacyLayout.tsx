@@ -31,6 +31,7 @@ const menuGroups: MenuGroup[] = [
     { label: 'Estimativa de drogas', target: 'drogas' },
     { label: 'Produtividade das guarnições', target: 'guarnicoes' },
     { label: 'Materiais apreendidos 10º BPM', target: 'materiais-apreendidos' },
+    { label: 'CAD ao vivo', target: 'cad-ao-vivo', icon: 'chart' },
     { label: 'Planejamento operacional', target: 'municipios', icon: 'compass' },
     { label: 'Municípios do 10º BPM', target: 'municipios' },
   ] },

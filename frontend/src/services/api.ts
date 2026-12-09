@@ -179,7 +179,11 @@ export async function cancelCadImport(): Promise<CadStatus> {
   return json(await apiFetch(`${baseUrl}/cad/cancel`, { method: 'POST' }))
 }
 
-export type CadLiveEntry = { occurrence: string; date: string; time: string; nature: string; municipality: string; neighborhood: string; status: string; team: string; first_seen: string; new: boolean }
+export type CadLiveChange = { at: string; field: string; before: string; after: string }
+export type CadLiveEntry = { occurrence: string; date: string; time: string; nature: string; municipality: string; neighborhood: string; status: string; team: string; first_seen: string; new: boolean
+  address?: string; complement?: string; reference?: string; establishment?: string; environment?: string; unit?: string; general_nature?: string
+  attendance_nature?: string; dispatch_status?: string; dispatch_role?: string; solution?: string; closed_at?: string; elapsed?: string
+  materials?: Record<string, string>; summary?: string; latitude?: number | null; longitude?: number | null; updated_at?: string; history?: CadLiveChange[] }
 export type CadLive = { enabled: boolean; interval_minutes: number; business_hours_only: boolean; business_hours: [number, number]; session_active: boolean; running: boolean; in_hours: boolean
   day: string; last_poll: string | null; next_poll: string | null; message: string; error: string; last_new: number; total: number; new_count: number; entries: CadLiveEntry[] }
 export async function getCadLive(): Promise<CadLive> {

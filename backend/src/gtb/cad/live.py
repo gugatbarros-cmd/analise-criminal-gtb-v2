@@ -19,6 +19,10 @@ MAX_INTERVAL_MINUTES = 60
 DEFAULT_INTERVAL_MINUTES = 10
 BUSINESS_HOURS = (7, 19)
 MAX_ENTRIES = 3000
+HISTORY_LIMIT = 20
+# Campos acompanhados entre leituras: a mudança entra no histórico da ocorrência.
+TRACKED = {"status": "Situação", "dispatch_status": "Status do despacho", "solution": "Solução", "team": "Guarnição",
+           "closed_at": "Fechamento"}
 MENU_LIMIT = 600
 
 CAD_PATH = re.compile(r"(?:https?://[^/\s'\"]+)?(/app/cad/[a-z0-9_]+)/?", re.IGNORECASE)
@@ -75,13 +79,49 @@ def split_date_time(value: str) -> tuple[str, str]:
     return when, clock
 
 
+def _coordinate(row: dict[str, str], *aliases: str, low: float, high: float) -> float | None:
+    text = _column(row, *aliases).replace(",", ".")
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if low <= value <= high else None
+
+
 def live_entry(row: dict[str, str]) -> dict | None:
-    """Campos operacionais de uma ocorrência; nomes, documentos e telefones não são lidos."""
+    """Campos operacionais de uma ocorrência.
+
+    Não lê solicitante, telefone, envolvidos, atendente, coordenador nem matrículas; dos textos livres,
+    só o "Texto para divulgação", que o CAD já prepara para publicação.
+    """
     occurrence = pick(row, "occurrence")
     if not occurrence:
         return None
     when, clock = split_date_time(pick(row, "date"))
+    street = _column(row, "logradouro", "endereco")
+    number = _column(row, "no", "n", "numero")
+    closed_day, closed_clock = split_date_time(_column(row, "data hora de fechamento", "data de fechamento"))
     return {
+        "address": ", ".join(part for part in (street, number) if part)[:200],
+        "complement": _column(row, "complemento")[:200],
+        "reference": _column(row, "ponto de referencia")[:200],
+        "establishment": _column(row, "estabelecimento")[:120],
+        "environment": _column(row, "ambiente")[:80],
+        "unit": _column(row, "unidade")[:120],
+        "general_nature": _column(row, "natureza geral", "tipificacao geral", "tipicidade geral")[:160],
+        "attendance_nature": _column(row, "tipificacao no atendimento")[:160],
+        "dispatch_status": _column(row, "status do despacho")[:80],
+        "dispatch_role": _column(row, "despacho titular ou apoio")[:40],
+        "solution": _column(row, "solucao da ocorrencia", "solucao")[:160],
+        "closed_at": f"{closed_day} {closed_clock}".strip() if closed_day else "",
+        "elapsed": _column(row, "tempo percorrido")[:40],
+        "materials": {label: value[:40] for label, value in (
+            ("Armas", _column(row, "armas")), ("Drogas", _column(row, "drogas", "drogras")),
+            ("Veículos", _column(row, "veiculos")), ("Objetos", _column(row, "objetos")),
+            ("Animais", _column(row, "animais"))) if value and key(value) not in {"0", "nao", "n"}},
+        "summary": _column(row, "texto para divulgacao")[:1500],
+        "latitude": _coordinate(row, "latitude pelo quimera", "latitude abertura de ocor", "latitude", low=-10.7, high=-8.7),
+        "longitude": _coordinate(row, "longitude pelo quimera", "longitude abertura de ocor", "longitude", low=-38, high=-35),
         "occurrence": occurrence,
         "date": when,
         "time": clock or _hour_only(_column(row, "hora", "hora da ocorrencia", "hora do fato")),
@@ -164,11 +204,19 @@ class LiveFeed:
                 identity = key(entry["occurrence"])
                 current = self.entries.get(identity)
                 if current:
+                    for field, label in TRACKED.items():
+                        before, after = current.get(field) or "", entry.get(field) or ""
+                        if after and before != after:
+                            current["history"] = [*current["history"], {"at": stamp, "field": label, "before": before,
+                                                                         "after": after}][-HISTORY_LIMIT:]
+                            current["updated_at"] = stamp
                     current.update(entry)
                     continue
                 if len(self.entries) >= MAX_ENTRIES:
                     break
                 entry["first_seen"] = stamp
+                entry["updated_at"] = stamp
+                entry["history"] = []
                 entry["new"] = not baseline
                 new += not baseline
                 self.entries[identity] = entry
@@ -219,7 +267,7 @@ class LiveFeed:
                 "next_poll": next_poll, "message": self.message, "error": self.error,
                 "last_new": self.last_new, "total": len(entries),
                 "new_count": sum(1 for entry in entries if entry["new"]),
-                "entries": [dict(entry) for entry in entries],
+                "entries": [{**entry, "history": list(entry["history"])} for entry in entries],
             }
 
 

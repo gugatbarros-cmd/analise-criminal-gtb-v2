@@ -94,7 +94,8 @@ function MenuMap({ sessionActive, busy }: { sessionActive: boolean; busy: boolea
   </div>
 }
 
-export function CadLive() {
+/** Painel de conexão do tempo real; `controlsOnly` omite a lista e o mapa do menu (usado na tela CAD ao vivo). */
+export function CadLive({ controlsOnly = false }: { controlsOnly?: boolean } = {}) {
   const client = useQueryClient()
   const status = useQuery({ queryKey: ['cad-status'], queryFn: getCadStatus, refetchInterval: 1500 })
   const live = useQuery({ queryKey: ['cad-live'], queryFn: getCadLive, refetchInterval: data => data.state.data?.running ? 3000 : 15000 })
@@ -145,7 +146,8 @@ export function CadLive() {
     {live.data?.error && <p className="error" role="alert">Última leitura: {live.data.error}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {live.isError && <p className="error" role="alert">{live.error.message}</p>}
-    {live.data && <LiveFeed live={live.data} />}
-    <MenuMap sessionActive={sessionActive} busy={busy} />
+    {!controlsOnly && <p className="muted"><a href="#cad-ao-vivo">Abrir a tela CAD ao vivo</a>, com resumo, filtros e detalhes de cada ocorrência.</p>}
+    {!controlsOnly && live.data && <LiveFeed live={live.data} />}
+    {!controlsOnly && <MenuMap sessionActive={sessionActive} busy={busy} />}
   </section>
 }

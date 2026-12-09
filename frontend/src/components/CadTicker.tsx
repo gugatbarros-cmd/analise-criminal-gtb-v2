@@ -3,6 +3,9 @@ import { getCadLive, type CadLive, type CadLiveEntry } from '../services/api'
 import { liveSummary } from './CadLive'
 import '../cad-ticker.css'
 
+/** Ocorrência escolhida na faixa, aberta em seguida na tela CAD ao vivo. */
+export const SELECTED_KEY = 'gtb-cad-live-selected'
+
 const clock = (value: string | null) =>
   value ? new Date(value).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—'
 
@@ -47,7 +50,7 @@ export function CadTicker() {
   const message = live.data ? liveSummary(live.data) : live.isError ? 'O serviço local do GTB não respondeu.' : 'Consultando…'
   return (
     <section className={`cad-ticker ${state.tone}`} aria-label="Ocorrências do CAD em tempo real">
-      <a className="cad-ticker-badge" href="#importacoes" title="Abrir CAD em tempo real em Importações">
+      <a className="cad-ticker-badge" href="#cad-ao-vivo" title="Abrir a tela CAD ao vivo">
         <span aria-hidden="true" />
         {state.label}
       </a>
@@ -62,7 +65,13 @@ export function CadTicker() {
               <ul key={copy} aria-hidden={copy === 1 || undefined}>
                 {entries.map(entry => (
                   <li key={`${copy}-${entry.occurrence}`} className={entry.new ? 'new' : ''}>
-                    {tickerText(entry)}
+                    <a
+                      href="#cad-ao-vivo"
+                      tabIndex={copy === 1 ? -1 : undefined}
+                      onClick={() => sessionStorage.setItem(SELECTED_KEY, entry.occurrence)}
+                    >
+                      {tickerText(entry)}
+                    </a>
                   </li>
                 ))}
               </ul>

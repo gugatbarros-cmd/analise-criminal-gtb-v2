@@ -25,3 +25,5 @@
   .cad-ticker.on .cad-ticker-badge span { animation: none; }
 }
 @media print { .cad-ticker { display: none; } }
+.cad-ticker-move li a { color: inherit; text-decoration: none; }
+.cad-ticker-move li a:hover, .cad-ticker-move li a:focus-visible { text-decoration: underline; }

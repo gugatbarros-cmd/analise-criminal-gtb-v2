@@ -42,6 +42,7 @@ import './intelligence.css'
 import { CadImport } from './components/CadImport'
 import { CadLive } from './components/CadLive'
 import { CadTicker } from './components/CadTicker'
+import { CadLiveDetails } from './components/CadLiveDetails'
 import { ImlCheck } from './components/ImlCheck'
 import { FileImport, ImportOverview } from './components/FileImport'
 import './import.css'
@@ -694,6 +695,18 @@ function App() {
               />
             </Suspense>
             {!isCloud && !demo && auth.data?.role === 'admin' && <LocationReview />}
+          </div>
+        </Page>
+        <Page show={page === 'cad-ao-vivo'}>
+          <div id="cad-ao-vivo" className="panel">
+            {canImport ? (
+              <CadLiveDetails />
+            ) : (
+              <p className="muted">
+                O CAD ao vivo funciona só no aplicativo local do GTB, com a sessão do CAD aberta no computador. Os dados não vão para o site
+                online.
+              </p>
+            )}
           </div>
         </Page>
         <Page show={page === 'materiais-apreendidos'}>

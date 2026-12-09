@@ -8,7 +8,7 @@ export function pageForTarget(target: string): string {
 }
 
 /** Telas sem os filtros de ano e município do painel. */
-export const pagesWithoutFilters = new Set(['importacoes', 'perfil', 'online-sync', 'usuarios', 'armazenamento', 'materiais-apreendidos', 'painel-tv', 'checagem-iml'])
+export const pagesWithoutFilters = new Set(['importacoes', 'perfil', 'online-sync', 'usuarios', 'armazenamento', 'materiais-apreendidos', 'painel-tv', 'checagem-iml', 'cad-ao-vivo'])
 
 /** Itens do menu que abrem a central de inteligência já na aba correspondente. */
 export const intelligenceTargets: Record<string, 'alertas' | 'boletim' | 'tendencia'> = {
