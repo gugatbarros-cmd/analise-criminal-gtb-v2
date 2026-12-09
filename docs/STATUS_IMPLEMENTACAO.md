@@ -1,6 +1,15 @@
 # Andamento da implantação — 09/12/2026
 
-> **Resumo atual (0.1.146).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.147).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+
+## Som e notificação de ocorrência nova do CAD — 0.1.147
+
+**Pedido.** Avisar com som e notificação quando chegar ocorrência nova no CAD ao vivo.
+
+**Avisos.** No aplicativo local, em qualquer tela, cada ocorrência nova percebida pela leitura do CAD toca dois bipes curtos, gerados no próprio navegador, e abre uma notificação do Windows com hora, natureza, município e bairro (até três ocorrências e o total). Clicar na notificação abre a tela CAD ao vivo já na ocorrência. A primeira leitura após abrir o GTB ou ligar o tempo real não avisa o que já estava lá, e cada ocorrência avisa uma vez só. Na tela CAD ao vivo, os botões Som, Notificação e Testar aviso ligam e desligam cada aviso (a escolha fica guardada neste computador); a primeira vez pede a permissão de notificação ao navegador e, se ela estiver bloqueada, a tela explica como liberar. O som depende de um clique na página depois de abrir o GTB, exigência do navegador. Nada disso aparece no site online.
+
+**Validação.** Testes do frontend (157) aprovados, com casos sintéticos de primeira leitura, aviso único e texto da notificação. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 
 ## Tela CAD ao vivo com detalhes das ocorrências — 0.1.146

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { acknowledgeCadLive, getCadLive, type CadLiveEntry } from '../services/api'
 import { CadLive } from './CadLive'
+import { CadAlertControls } from './CadLiveAlerts'
 import { SELECTED_KEY, tickerState } from './CadTicker'
 import '../cad-live-details.css'
 
@@ -213,6 +214,7 @@ export function CadLiveDetails() {
           {live.data?.error && <small className="error">{live.data.error}</small>}
         </div>
       </header>
+      <CadAlertControls />
       <div className="cad-details-kpis">
         <article>
           <span>HOJE</span>

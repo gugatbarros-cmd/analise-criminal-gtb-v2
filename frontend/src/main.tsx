@@ -43,6 +43,7 @@ import { CadImport } from './components/CadImport'
 import { CadLive } from './components/CadLive'
 import { CadTicker } from './components/CadTicker'
 import { CadLiveDetails } from './components/CadLiveDetails'
+import { CadLiveAlerts } from './components/CadLiveAlerts'
 import { ImlCheck } from './components/ImlCheck'
 import { FileImport, ImportOverview } from './components/FileImport'
 import './import.css'
@@ -351,6 +352,7 @@ function App() {
       }}
     >
       <main className="shell">
+        {canImport && <CadLiveAlerts />}
         <Page show={page === 'dashboard'}>
           {canImport && <CadTicker />}
           <CriminalOverview
