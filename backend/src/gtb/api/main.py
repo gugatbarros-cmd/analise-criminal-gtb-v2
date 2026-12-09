@@ -30,7 +30,7 @@ from gtb.ops.auto_update import AutoUpdater, latest_release_version
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.142"
+APP_VERSION = "0.1.143"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -136,6 +136,26 @@ class CadImlRequest(BaseModel):
 
 class CadTokenRequest(BaseModel):
     token: str
+
+
+class CadAccessRequest(BaseModel):
+    cpf: str = ""
+    password: str = ""
+
+
+class CadPeriodRequest(CadAccessRequest):
+    start_date: str
+    end_date: str
+
+
+class CadLiveRequest(CadAccessRequest):
+    enabled: bool
+    interval_minutes: int = 10
+    business_hours_only: bool = True
+
+
+class CadScreenRequest(BaseModel):
+    path: str = ""
 
 
 class MviCadReviewRequest(BaseModel):
@@ -741,6 +761,80 @@ def cad_disconnect(request: Request) -> dict:
 def cad_cancel(request: Request) -> dict:
     try:
         return cad_import.cancel(request.state.user["username"])
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.get("/cad/live")
+def cad_live(request: Request) -> dict:
+    """Ocorrências de hoje lidas periodicamente na sessão CAD aberta. Só na memória local."""
+    return cad_import.live_status(request.state.user["username"])
+
+
+@app.post("/cad/live", dependencies=WRITERS_ONLY)
+def cad_live_configure(body: CadLiveRequest, request: Request) -> dict:
+    if demo_mode():
+        raise HTTPException(403, "Demonstração somente para consulta")
+    try:
+        return cad_import.configure_live(body.enabled, body.interval_minutes, body.business_hours_only,
+                                         body.cpf, body.password, request.state.user["username"])
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.post("/cad/live/ack", dependencies=WRITERS_ONLY)
+def cad_live_ack(request: Request) -> dict:
+    cad_import.live.acknowledge()
+    return cad_import.live_status(request.state.user["username"])
+
+
+@app.get("/cad/menu", dependencies=WRITERS_ONLY)
+def cad_menu() -> dict:
+    return cad_import.menu()
+
+
+@app.post("/cad/menu", dependencies=WRITERS_ONLY)
+def cad_menu_start(body: CadAccessRequest, request: Request) -> dict:
+    if demo_mode():
+        raise HTTPException(403, "Demonstração somente para consulta")
+    try:
+        return cad_import.start_menu(body.cpf, body.password, request.state.user["username"])
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.post("/cad/menu/seized-screen", dependencies=WRITERS_ONLY)
+def cad_menu_seized_screen(body: CadScreenRequest) -> dict:
+    try:
+        return cad_import.set_seized_screen(body.path)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.get("/cad/seized")
+def cad_seized(start_date: str, end_date: str) -> dict:
+    """Bens apreendidos registrados no CAD para cruzar com a planilha de depósitos."""
+    try:
+        from gtb.cad.automation import check_period
+        check_period(start_date, end_date)
+        records = store.cad_seized_records(start_date, end_date)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    from gtb.cad.live import occurrence_key
+    grid = cad_import.seized_grid()
+    grid_items = [item | {"occurrence_key": occurrence_key(item["occurrence"])} for item in grid.get("items", [])
+                  if not item.get("date") or start_date <= item["date"] <= end_date]
+    return {"records": records + grid_items, "screen": grid.get("screen"), "fetched_at": grid.get("fetched_at"),
+            "grid_period": [grid.get("start_date"), grid.get("end_date")]}
+
+
+@app.post("/cad/seized", dependencies=WRITERS_ONLY)
+def cad_seized_start(body: CadPeriodRequest, request: Request) -> dict:
+    if demo_mode():
+        raise HTTPException(403, "Demonstração somente para consulta")
+    try:
+        return cad_import.start_seized(body.cpf, body.password, body.start_date, body.end_date,
+                                       request.state.user["username"])
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 

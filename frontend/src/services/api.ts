@@ -35,7 +35,7 @@ export type BatchAudit = {
 }
 export type ImportResult = Pick<Batch, 'id' | 'row_count' | 'inserted' | 'updated' | 'unchanged' | 'quarantined' | 'differences' | 'status'> & { repeated: boolean }
 export type ImportValidation = { filename: string; source: Source; sha256: string; row_count: number; accepted: number; eligible: number; ineligible: number; quarantined: number; reasons: { reason: string; count: number }[] }
-export type CadStatus = { phase: string; message: string; progress: number; session_active: boolean; result: null | { kind?: 'iml'; row_count: number; inserted: number; updated: number; quarantined: number; repeated: boolean; checked?: number; deaths?: number; errors?: number; total?: number } }
+export type CadStatus = { phase: string; message: string; progress: number; session_active: boolean; result: null | { kind?: 'iml' | 'menu' | 'seized'; row_count: number; inserted: number; updated: number; quarantined: number; repeated: boolean; checked?: number; deaths?: number; errors?: number; total?: number } }
 export type RecordItem = { natural_key: string; event_date: string; municipality: string; occurrence: string; victim: string; nature: string; category: string; eligible: boolean; reason: string; version: number; solution: string; instrument: string; action_evidence: string; indicators: string[]; arm_quantity?: number; arm_situation?: string; arm_caliber?: string; arm_seized?: boolean; arm_restricted?: boolean; drug_quantity?: number; drug_unit?: string; drug_weight_grams?: number; drug_location?: string; drug_procedure?: string; team_score?: number; team_role?: string; team_group?: 'roster' | 'extra' | 'unlisted'; team_officers?: { name: string; registration: string; role: string }[] }
 export type RecordPage = { total: number; page: number; size: number; items: RecordItem[] }
 export type ConsolidatedRecord = Pick<RecordItem, 'natural_key' | 'event_date' | 'municipality' | 'occurrence' | 'victim' | 'nature' | 'category' | 'eligible' | 'reason' | 'version'> & { source: Source }
@@ -177,6 +177,41 @@ export async function disconnectCad(): Promise<CadStatus> {
 
 export async function cancelCadImport(): Promise<CadStatus> {
   return json(await apiFetch(`${baseUrl}/cad/cancel`, { method: 'POST' }))
+}
+
+export type CadLiveEntry = { occurrence: string; date: string; time: string; nature: string; municipality: string; neighborhood: string; status: string; team: string; first_seen: string; new: boolean }
+export type CadLive = { enabled: boolean; interval_minutes: number; business_hours_only: boolean; business_hours: [number, number]; session_active: boolean; running: boolean; in_hours: boolean
+  day: string; last_poll: string | null; next_poll: string | null; message: string; error: string; last_new: number; total: number; new_count: number; entries: CadLiveEntry[] }
+export async function getCadLive(): Promise<CadLive> {
+  return json(await apiFetch(`${baseUrl}/cad/live`))
+}
+export async function configureCadLive(settings: { enabled: boolean; interval_minutes: number; business_hours_only: boolean; cpf?: string; password?: string }): Promise<CadLive> {
+  return json(await apiFetch(`${baseUrl}/cad/live`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) }))
+}
+export async function acknowledgeCadLive(): Promise<CadLive> {
+  return json(await apiFetch(`${baseUrl}/cad/live/ack`, { method: 'POST' }))
+}
+
+export type CadScreen = { path: string; label: string; seized: boolean; kind: 'grade' | 'formulario' | 'outra' }
+export type CadMenu = { mapped_at: string | null; screens: CadScreen[]; seized_screen: CadScreen | null }
+export async function getCadMenu(): Promise<CadMenu> {
+  return json(await apiFetch(`${baseUrl}/cad/menu`))
+}
+export async function startCadMenu(cpf: string, password: string): Promise<CadStatus> {
+  return json(await apiFetch(`${baseUrl}/cad/menu`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cpf, password }) }))
+}
+export async function chooseSeizedScreen(path: string): Promise<CadMenu> {
+  return json(await apiFetch(`${baseUrl}/cad/menu/seized-screen`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }))
+}
+
+export type CadSeizedRecord = { source: 'drogas' | 'armas' | 'cad'; occurrence: string; occurrence_key: string; date: string; municipality: string; category: string; description: string; quantity: string; situation: string }
+export type CadSeized = { records: CadSeizedRecord[]; screen: CadScreen | null; fetched_at: string | null; grid_period: [string | null, string | null] }
+export async function getCadSeized(startDate: string, endDate: string): Promise<CadSeized> {
+  return json(await apiFetch(`${baseUrl}/cad/seized?start_date=${startDate}&end_date=${endDate}`))
+}
+export async function startCadSeized(cpf: string, password: string, startDate: string, endDate: string): Promise<CadStatus> {
+  return json(await apiFetch(`${baseUrl}/cad/seized`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cpf, password, start_date: startDate, end_date: endDate }) }))
 }
 
 export async function getSummary(year?: number, municipality?: string): Promise<Summary> {

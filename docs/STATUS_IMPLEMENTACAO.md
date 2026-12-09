@@ -1,7 +1,21 @@
-# Andamento da implantação — 07/12/2026
+# Andamento da implantação — 08/12/2026
 
-> **Resumo atual (0.1.142).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.143).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## CAD em tempo real, mapa do menu e materiais apreendidos sincronizados — 0.1.143
+
+**Pedido.** Entrar no CAD pelo GTB, acompanhar as ocorrências em tempo real e buscar os materiais apreendidos, sincronizando com a aba Materiais apreendidos. Autorização do usuário registrada no AGENTS.md em 08/12/2026.
+
+**Ocorrências em tempo real.** Novo painel na aba Importações. Com a sessão do CAD aberta (CPF, senha e token, que não são salvos), o GTB relê as ocorrências de hoje do 10º BPM a cada 5, 10, 15, 30 ou 60 minutos (padrão: 10 minutos, só das 7h às 19h) e destaca as novas, com filtro por município, busca e contador no título da janela. A lista fica só na memória: não grava lote, não cria cópia de segurança a cada leitura, apaga o XLS temporário e não vai para o site online. Se a sessão expira, o painel pausa e pede novo login. Uma leitura que falha não derruba a sessão nem altera o andamento da importação.
+
+**Mapa do menu.** O botão “Mapear menu do CAD” lê só os nomes e endereços das telas do menu (nenhum registro), destaca as ligadas a apreensões e permite escolher a grade de materiais apreendidos.
+
+**Materiais apreendidos.** A aba ganhou a seção “Sincronização com o CAD” (aplicativo local). “Buscar no CAD” importa drogas e armas do período nas bases do GTB e, se escolhida no mapa, baixa a grade de materiais apreendidos, guardando só as colunas do bem e da ocorrência. O cruzamento com a planilha pelo número da ocorrência mostra o que está só no CAD, só na planilha e nas duas. A planilha continua somente leitura.
+
+**Pendente.** Validar numa sessão oficial do CAD a leitura periódica, o mapeamento do menu e a grade de materiais apreendidos escolhida, que segue o padrão das grades de drogas e armas e informa o passo que divergir.
+
+**Validação.** Testes sintéticos do painel ao vivo (novas só após a primeira leitura, troca de dia, horário e intervalo), do mapa do menu, da leitura da grade sem colunas pessoais, da consulta de drogas e armas apreendidas, dos endpoints e do cruzamento CAD × planilha; suítes completas do backend (289 testes) e do frontend (150 testes) aprovadas.
 ## Checagem IML: nomes com erro de digitação e publicação — 0.1.142
 
 **Problema.** Na checagem do ano de 2026 (cópia temporária da base local, sessão oficial do CAD autorizada pelo usuário), vítimas do MVI CAD com nome digitado errado (letra trocada ou faltando, sobrenome diferente ou palavras em outra ordem) não eram encontradas no IML nem no NEAC. Uma tentativa só aparecia no NEAC com o nome em outra ordem, como homicídio no mesmo dia.

@@ -138,7 +138,7 @@ export function CadImport({ onComplete }: { onComplete: () => void }) {
       <progress value={status.data.progress} max={100} aria-label="Andamento da importação do CAD" />
       <small>O percentual avança quando cada etapa é confirmada. A gravação no banco termina em 100%.</small>
     </div>}
-    {status.data?.result && status.data.result.kind !== 'iml' && <p className="success" role="status">{status.data.result.repeated ? 'Arquivo já importado.' :
+    {status.data?.result && !status.data.result.kind && <p className="success" role="status">{status.data.result.repeated ? 'Arquivo já importado.' :
       `Lote concluído: ${status.data.result.inserted} novos, ${status.data.result.updated} atualizados, ${status.data.result.quarantined} em quarentena.`}</p>}
     {status.isError && <p className="error" role="alert">{status.error.message}</p>}
     {localError && <p className="error" role="alert">{localError}</p>}

@@ -15,7 +15,9 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 from gtb.cad.iml_check import WINDOW_DAYS, ImlPageDriver, assess
+from gtb.cad.live import MENU_SCRIPT, LiveFeed, menu_entries, safe_screen, seized_items
 from gtb.db.store import MAX_UPLOAD_BYTES, Store
+from gtb.ingestion.adapters.tabular import read_rows
 
 CAD_ORIGIN = "https://analisacad.seguranca.al.gov.br"
 LOGIN_URL = CAD_ORIGIN + "/app/cad/cad_gestao_login/"
@@ -29,7 +31,10 @@ MVI_URL = CAD_ORIGIN + "/app/cad/cad_grid_tb_ocor_despc_envl_envolvidos_pesquisa
 CAD_SOURCES = ("ocorrencias", "drogas", "armas", "mvi_cad")
 SOURCE_URLS = {"ocorrencias": OCCURRENCES_URL, "drogas": DRUGS_URL, "armas": ARMS_URL,
                "mvi_cad": MVI_URL}
-GRID_SOURCES = {"drogas", "armas", "mvi_cad"}
+GRID_SOURCES = {"drogas", "armas", "mvi_cad", "apreendidos"}
+# Layout da janela de colunas de cada grade; a grade de apreendidos segue o padrão de armas.
+GRADES = {"drogas": "drogas", "armas": "armas", "mvi_cad": "mvi_cad", "apreendidos": "armas"}
+JOBS = {"import", "iml", "menu", "seized", "live"}
 TOKEN_WORDS = re.compile(r"token|c[oó]digo|verification|otp|2fa", re.IGNORECASE)
 ACTIONS = Path(__file__).with_name("page_actions.js").read_text(encoding="utf-8").strip()
 XLS_DOWNLOAD_TIMEOUT_SECONDS = 15 * 60
@@ -65,9 +70,17 @@ class CadImportManager:
         self.result: dict | None = None
         self.session_active = False
         self.session_owner = ""
+        self.live = LiveFeed()
+        self.quiet = False
+        self.menu_file = data_dir / "cad-menu.json"
+        self.seized_file = data_dir / "cad-seized.json"
 
     def _set(self, phase: str, message: str, result: dict | None = None,
              progress: int | None = None) -> None:
+        if self.quiet:
+            # Leituras do tempo real não mexem no andamento exibido na importação.
+            self.live.note(message)
+            return
         with self.lock:
             self.phase, self.message, self.result = phase, message, result
             if progress is not None:
@@ -97,6 +110,63 @@ class CadImportManager:
         if not self.store.iml_candidates(start_date, end_date):
             raise ValueError("Nenhuma vítima de MVI ou tentativa no MVI CAD deste período. Importe o MVI CAD antes.")
         return self._submit(("iml", (start_date, end_date, bool(only_pending), owner)), cpf, password, owner)
+
+    def configure_live(self, enabled: bool, interval_minutes: int, business_hours_only: bool,
+                       cpf: str = "", password: str = "", owner: str = "") -> dict:
+        """Liga ou desliga a leitura periódica das ocorrências do dia na sessão aberta."""
+        with self.lock:
+            if self.session_owner and owner and owner != self.session_owner:
+                raise ValueError("A sessão CAD pertence a outro perfil local.")
+            alive = self.worker is not None and self.worker.is_alive() and self.session_active
+        self.live.configure(enabled, interval_minutes, business_hours_only)
+        if enabled and not alive:
+            try:
+                self._submit(("live", ()), cpf, password, owner)
+            except ValueError:
+                self.live.configure(False, interval_minutes, business_hours_only)
+                raise
+        return self.live_status(owner)
+
+    def live_status(self, owner: str = "") -> dict:
+        with self.lock:
+            other = bool(owner and self.session_owner and owner != self.session_owner)
+            active = self.session_active and not other
+        snapshot = self.live.snapshot(datetime.now(), active)
+        if other:
+            snapshot.update(entries=[], total=0, new_count=0, message="A sessão CAD pertence a outro perfil local.")
+        return snapshot
+
+    def start_menu(self, cpf: str, password: str, owner: str = "") -> dict:
+        """Lista as telas do menu do CAD (nomes e endereços) para escolher novas consultas."""
+        return self._submit(("menu", ()), cpf, password, owner)
+
+    def menu(self) -> dict:
+        try:
+            return json.loads(self.menu_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"mapped_at": None, "screens": [], "seized_screen": None}
+
+    def set_seized_screen(self, path: str) -> dict:
+        data = self.menu()
+        path = safe_screen(path) if path else ""
+        screen = next((item for item in data.get("screens", []) if item["path"] == path), None)
+        if path and screen is None:
+            raise ValueError("Escolha uma tela do CAD listada no mapa do menu.")
+        data["seized_screen"] = screen
+        self.menu_file.parent.mkdir(parents=True, exist_ok=True)
+        self.menu_file.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        return data
+
+    def start_seized(self, cpf: str, password: str, start_date: str, end_date: str, owner: str = "") -> dict:
+        """Importa drogas e armas do período e, se escolhida, a tela de materiais apreendidos."""
+        check_period(start_date, end_date)
+        return self._submit(("seized", (start_date, end_date)), cpf, password, owner)
+
+    def seized_grid(self) -> dict:
+        try:
+            return json.loads(self.seized_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"fetched_at": None, "items": [], "screen": None, "start_date": None, "end_date": None}
 
     def _submit(self, job: tuple[str, tuple], cpf: str, password: str, owner: str) -> dict:
         with self.lock:
@@ -167,7 +237,18 @@ class CadImportManager:
 
     def _run_job(self, page, job: tuple[str, tuple]) -> bool:
         command, value = job
-        return self._run_iml(page, *value) if command == "iml" else self._run_import(page, *value)
+        if command == "iml":
+            return self._run_iml(page, *value)
+        if command == "menu":
+            return self._run_menu(page)
+        if command == "seized":
+            return self._run_seized(page, *value)
+        if command == "live":
+            keep = self._run_live(page)
+            if keep:
+                self._set("ready", "Sessão do CAD ativa. Ocorrências em tempo real ligadas.", progress=100)
+            return keep
+        return self._run_import(page, *value)
 
     def _run(self, cpf: str, password: str, job: tuple[str, tuple]) -> None:
         try:
@@ -193,13 +274,16 @@ class CadImportManager:
                         try:
                             command, value = self.commands.get(timeout=1)
                         except queue.Empty:
+                            if self.live.due(datetime.now()):
+                                keep_session = self._run_live(page)
                             continue
-                        if command in {"import", "iml"}:
+                        if command in JOBS:
                             keep_session = self._run_job(page, (command, value))
                         elif command == "disconnect":
                             break
                 finally:
                     context.close()
+                    self.live.session_closed()
                     with self.lock:
                         self.session_active = False
                         self.session_owner = ""
@@ -220,6 +304,9 @@ class CadImportManager:
             if not self.stop.is_set():
                 self._set("error", "A consulta CAD parou antes de confirmar a importação. "
                           "Confira o acesso ao CAD e tente novamente.")
+        finally:
+            self.quiet = False
+            self.live.session_closed()
 
     def _run_import(self, page, start_date: str, end_date: str,
                     sources: list[str] | None = None) -> bool:
@@ -262,6 +349,124 @@ class CadImportManager:
                 return True
         except Exception:  # noqa: BLE001
             self._set("error", "A consulta CAD falhou. A sessão continua aberta; tente novamente ou encerre-a.")
+            return True
+
+    @staticmethod
+    def _session_lost(page) -> bool:
+        return (page.is_closed() or not page.url.startswith(CAD_ORIGIN + "/")
+                or urlparse(page.url).path == urlparse(LOGIN_URL).path)
+
+    def _run_live(self, page) -> bool:
+        """Lê as ocorrências de hoje sem gravar lote: o painel ao vivo fica só na memória."""
+        now = datetime.now()
+        today = now.date().isoformat()
+        self.live.begin(now)
+        self.quiet = True
+        try:
+            filename, content = self._download_xls(page, today, today, "ocorrencias", keep=False)
+            rows = read_rows(filename, content) if content else []
+            self.live.update(rows, today, datetime.now())
+            return True
+        except CadCancelled:
+            self.live.fail("Leitura interrompida.")
+            return True
+        except (PlaywrightError, ValueError, OSError, TimeoutError) as error:
+            if self._session_lost(page):
+                with self.lock:
+                    self.session_active = False
+                self.live.fail("A sessão do CAD expirou. Entre novamente para retomar o tempo real.")
+                return False
+            self.live.fail(str(error)[:300])
+            return True
+        except Exception:  # noqa: BLE001 — uma leitura falha não derruba a sessão.
+            self.live.fail("A leitura falhou. Uma nova tentativa ocorre no próximo intervalo.")
+            return True
+        finally:
+            self.quiet = False
+            self.cancel_requested.clear()
+
+    def _run_menu(self, page) -> bool:
+        try:
+            self._set("filtering", "Lendo o menu do CAD.", progress=30)
+            page.goto(MENU_URL, wait_until="load", timeout=45000)
+            page.wait_for_timeout(1500)
+            raw: list[dict] = []
+            for frame in page.frames:
+                self._check_stop()
+                if not frame.url.startswith(CAD_ORIGIN + "/"):
+                    continue
+                try:
+                    raw.extend(frame.evaluate(MENU_SCRIPT) or [])
+                except PlaywrightError:
+                    continue
+            screens = menu_entries(raw)
+            if not screens:
+                raise ValueError("O menu do CAD não mostrou telas reconhecíveis. Abra o menu e tente de novo.")
+            previous = self.menu().get("seized_screen")
+            chosen = next((item for item in screens if previous and item["path"] == previous["path"]), None)
+            data = {"mapped_at": datetime.now().isoformat(timespec="seconds"), "screens": screens,
+                    "seized_screen": chosen}
+            self.menu_file.parent.mkdir(parents=True, exist_ok=True)
+            self.menu_file.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            seized = sum(1 for item in screens if item["seized"])
+            self._set("complete", f"Menu do CAD mapeado: {len(screens)} tela(s), {seized} ligada(s) a apreensões.",
+                      {"kind": "menu", "total": len(screens), "seized": seized}, progress=100)
+            return True
+        except CadCancelled:
+            self._set("cancelled", "Mapeamento cancelado. A sessão do CAD permanece disponível.")
+            return True
+        except (PlaywrightError, ValueError, OSError, TimeoutError) as error:
+            if self._session_lost(page):
+                with self.lock:
+                    self.session_active = False
+                self._set("error", "A sessão do CAD expirou. Entre novamente para mapear o menu.")
+                return False
+            self._set("error", str(error)[:500])
+            return True
+
+    def _run_seized(self, page, start_date: str, end_date: str) -> bool:
+        """Drogas e armas vão para as bases; a tela de apreendidos escolhida fica num arquivo local."""
+        notes: list[str] = []
+        totals = {"kind": "seized", "row_count": 0, "inserted": 0, "updated": 0, "quarantined": 0,
+                  "repeated": True, "grid_items": None}
+        try:
+            for source in ("drogas", "armas"):
+                result = self._download_and_import(page, start_date, end_date, source)
+                for name in ("row_count", "inserted", "updated", "quarantined"):
+                    totals[name] += result[name]
+                totals["repeated"] = totals["repeated"] and result["repeated"]
+            screen = self.menu().get("seized_screen")
+            if screen:
+                try:
+                    filename, content = self._download_xls(page, start_date, end_date, "apreendidos",
+                                                           url=CAD_ORIGIN + safe_screen(screen["path"]))
+                    items = seized_items(read_rows(filename, content)) if content else []
+                    self.seized_file.write_text(json.dumps({
+                        "fetched_at": datetime.now().isoformat(timespec="seconds"), "screen": screen,
+                        "start_date": start_date, "end_date": end_date, "items": items,
+                    }, ensure_ascii=False), encoding="utf-8")
+                    totals["grid_items"] = len(items)
+                    notes.append(f"{len(items)} bem(ns) lido(s) em “{screen['label']}”.")
+                except (PlaywrightError, ValueError, OSError, TimeoutError) as error:
+                    if self._session_lost(page):
+                        raise
+                    notes.append(f"A tela “{screen['label']}” não seguiu o padrão das grades de drogas e armas: "
+                                 f"{str(error)[:200]}")
+            else:
+                notes.append("Nenhuma tela de materiais escolhida no mapa do menu; só drogas e armas foram lidas.")
+            self._set("complete", "Materiais apreendidos do CAD atualizados. " + " ".join(notes), totals,
+                      progress=100)
+            return True
+        except CadCancelled:
+            self._set("cancelled", "Busca de materiais cancelada. A sessão do CAD permanece disponível.")
+            return True
+        except (PlaywrightError, ValueError, OSError, TimeoutError) as error:
+            if self._session_lost(page):
+                with self.lock:
+                    self.session_active = False
+                self._set("error", "A sessão do CAD expirou. Entre novamente para buscar os materiais.")
+                return False
+            self._set("error", str(error)[:500])
             return True
 
     def _check_iml(self, page, start_date: str, end_date: str, only_pending: bool = True,
@@ -492,7 +697,7 @@ class CadImportManager:
         initial_count = None
         for _ in range(200):
             inventory = self._action(page, "columnInventory", "Selecionando as colunas do relatório.",
-                                     {"grade": source if source in GRID_SOURCES else "occurrences"})
+                                     {"grade": GRADES.get(source, "occurrences")})
             if not inventory.get("count"):
                 self._set("filtering", "Todas as colunas foram selecionadas.", progress=70)
                 return
@@ -521,7 +726,7 @@ class CadImportManager:
             active_page.mouse.up()
             active_page.wait_for_timeout(350)
             after = self._action(page, "columnInventory", "Conferindo as colunas selecionadas.",
-                                 {"grade": source if source in GRID_SOURCES else "occurrences"})
+                                 {"grade": GRADES.get(source, "occurrences")})
             if after.get("count", 0) >= inventory["count"]:
                 raise ValueError("O CAD não confirmou a seleção de uma coluna.")
             selected = initial_count - after.get("count", 0)
@@ -615,7 +820,25 @@ class CadImportManager:
                              source: str = "ocorrencias") -> dict:
         if source not in CAD_SOURCES:
             raise ValueError("Base do CAD inválida.")
-        url = SOURCE_URLS[source]
+        filename, content = self._download_xls(page, start_date, end_date, source)
+        if not content:
+            raise ValueError("O XLS está vazio ou acima do limite de 64 MB.")
+        self._set("importing", "Validando e importando " + source + " no sistema 2.0.", progress=88)
+        result = self.store.import_file(source, filename, content, "partial", require_accepted=True)
+        if self.on_import:
+            self.on_import()
+        return {
+            "row_count": result["row_count"], "inserted": result["inserted"],
+            "updated": result["updated"], "quarantined": result["quarantined"],
+            "repeated": result["repeated"],
+        }
+
+    def _download_xls(self, page, start_date: str, end_date: str, source: str = "ocorrencias",
+                      url: str | None = None, keep: bool = True) -> tuple[str, bytes]:
+        """Filtra a grade do CAD e baixa o XLS; keep=False sobrescreve um único arquivo temporário."""
+        url = url or SOURCE_URLS[source]
+        if not url.startswith(CAD_ORIGIN + "/app/cad/"):
+            raise ValueError("A tela pedida não pertence ao CAD.")
         page.goto(url, wait_until="load", timeout=45000)
         self._cad_control_page = page
         self._cad_control_frame = page
@@ -635,7 +858,7 @@ class CadImportManager:
             # separam as vítimas na importação, como na importação manual.
             self._mvi_unit(page)
             self._action(page, search_action, "Pesquisando pessoas do 10º BPM no CAD.", progress=32)
-        elif source in {"drogas", "armas"}:
+        elif source in {"drogas", "armas", "apreendidos"}:
             self._action(page, "dispatchUnit", "Selecionando Unidade de Despacho 10º BPM.", progress=25)
             if source == "drogas":
                 self._action(page, "titular", "Marcando Titular na ocorrência.", progress=28)
@@ -650,7 +873,7 @@ class CadImportManager:
         self._wait_control(page, "Aplicar")
         self._select_all_columns(page, source)
         self._action(page, "columns", "Aplicando todas as colunas.",
-                     {"grade": source if source in GRID_SOURCES else "occurrences"}, progress=72)
+                     {"grade": GRADES.get(source, "occurrences")}, progress=72)
         # Algumas grades (como a de envolvidos) mostram XLS direto na barra, sem o menu Exportação.
         export_control = self._wait_control(page, ("Exportação", "XLS"), 120000)
         if export_control == "Exportação":
@@ -663,18 +886,12 @@ class CadImportManager:
         if Path(filename).suffix.lower() != ".xls":
             raise ValueError("O CAD enviou um arquivo diferente de XLS.")
         self.download_dir.mkdir(parents=True, exist_ok=True)
-        saved = self.download_dir / f"{datetime.now():%Y%m%d-%H%M%S}-{filename}"
+        saved = self.download_dir / (f"{datetime.now():%Y%m%d-%H%M%S}-{filename}" if keep else f"{source}-ultima-leitura.xls")
         download.save_as(saved)
         self._check_stop()
         content = saved.read_bytes()
-        if not content or len(content) > MAX_UPLOAD_BYTES:
-            raise ValueError("O XLS está vazio ou acima do limite de 64 MB.")
-        self._set("importing", "Validando e importando " + source + " no sistema 2.0.", progress=88)
-        result = self.store.import_file(source, filename, content, "partial", require_accepted=True)
-        if self.on_import:
-            self.on_import()
-        return {
-            "row_count": result["row_count"], "inserted": result["inserted"],
-            "updated": result["updated"], "quarantined": result["quarantined"],
-            "repeated": result["repeated"],
-        }
+        if not keep:
+            saved.unlink(missing_ok=True)
+        if len(content) > MAX_UPLOAD_BYTES:
+            raise ValueError("O XLS está acima do limite de 64 MB.")
+        return filename, content

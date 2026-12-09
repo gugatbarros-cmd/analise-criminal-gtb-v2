@@ -23,10 +23,11 @@ from gtb.db.store_planning import StorePlanningMixin
 from gtb.db.store_records import StoreRecordsMixin
 from gtb.db.store_reviews import StoreReviewMixin
 from gtb.db.store_schema import StoreSchemaMixin
+from gtb.db.store_seized import StoreSeizedMixin
 
 
 class Store(StoreSchemaMixin, StoreReviewMixin, StoreImportMixin, StoreAnalysisMixin,
-            StoreRecordsMixin, StorePlanningMixin, StoreAiMixin, StoreImlMixin):
+            StoreRecordsMixin, StorePlanningMixin, StoreAiMixin, StoreImlMixin, StoreSeizedMixin):
     def __init__(self, path: Path):
         self.path = path
         self.lock = threading.RLock()

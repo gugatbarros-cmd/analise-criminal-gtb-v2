@@ -40,6 +40,7 @@ import { DashboardAlerts } from './components/DashboardAlerts'
 import type { IntelligenceTab } from './components/IntelligenceCenter'
 import './intelligence.css'
 import { CadImport } from './components/CadImport'
+import { CadLive } from './components/CadLive'
 import { ImlCheck } from './components/ImlCheck'
 import { FileImport, ImportOverview } from './components/FileImport'
 import './import.css'
@@ -707,6 +708,7 @@ function App() {
                 username={auth.data?.username}
                 version={health.data?.version || APP_VERSION}
                 canEdit={canImport}
+                cadSync={canImport}
               />
             </Suspense>
           </div>
@@ -951,6 +953,7 @@ function App() {
               }}
             />
           )}
+          {canImport && <CadLive />}
           {isCloud && (
             <section className="panel" aria-labelledby="cad-online-title">
               <div className="section-head">

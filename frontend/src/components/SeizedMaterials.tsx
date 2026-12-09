@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnalysisChart } from './AnalysisChart'
 import { useSeizedMaterials } from './useSeizedMaterials'
 import { SeizedFollowups } from './SeizedFollowups'
+import { SeizedCadSync } from './SeizedCadSync'
 import { logActivity } from '../services/api'
 import { printReport } from '../services/report-document'
 import {
@@ -28,7 +29,7 @@ function DepotCard({ title, total, seized, returned, featured, onSelect, active 
   </button>
 }
 
-export function SeizedMaterials({ demo, username, version, canEdit = false }: { demo: boolean; username?: string; version: string; canEdit?: boolean }) {
+export function SeizedMaterials({ demo, username, version, canEdit = false, cadSync = false }: { demo: boolean; username?: string; version: string; canEdit?: boolean; cadSync?: boolean }) {
   const query = useSeizedMaterials(demo)
   const items = useMemo(() => query.data || [], [query.data])
   const [filters, setFilters] = useState<SeizedFilters>(emptyFilters)
@@ -155,6 +156,8 @@ export function SeizedMaterials({ demo, username, version, canEdit = false }: { 
       </div>
 
       <SeizedFollowups items={items} demo={demo} canEdit={canEdit} />
+
+      {cadSync && !demo && <SeizedCadSync items={items} />}
 
       <h3 className="seized-list-title">Relação de materiais <small>{n(filtered.length)} registro(s)</small></h3>
       {!filtered.length ? <p className="empty">Nenhum material neste recorte.</p> : <>
