@@ -179,10 +179,7 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
   )
   const cadRows = useMemo(() => filtered.filter(item => item.layer === 'cad'), [filtered])
   const locationRows = useMemo(
-    () =>
-      filtered
-        .map(item => placement.get(item) || item)
-        .sort((a, b) => b.date.localeCompare(a.date) || a.city.localeCompare(b.city)),
+    () => filtered.map(item => placement.get(item) || item).sort((a, b) => b.date.localeCompare(a.date) || a.city.localeCompare(b.city)),
     [filtered, placement],
   )
   const selectedHistory = useMemo(
@@ -204,7 +201,12 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
     overlay.current?.remove()
     const group = L.layerGroup()
     if (heat && filtered.length && L.heatLayer) {
-      const maximum = Math.max(1, ...municipalTotals.map(item => item.total), ...exactFacts.map(item => item.count), ...mviPoints.map(item => item.count))
+      const maximum = Math.max(
+        1,
+        ...municipalTotals.map(item => item.total),
+        ...exactFacts.map(item => item.count),
+        ...mviPoints.map(item => item.count),
+      )
       L.heatLayer(
         [
           ...municipalTotals.map(item => [...municipalityPoints[item.city], item.total / maximum]),
@@ -394,8 +396,7 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
       () =>
         map.current?.eachLayer((layer: any) => {
           const point = layer.getLatLng?.()
-          if (point && Math.abs(point.lat - latitude) < 0.000001 && Math.abs(point.lng - longitude) < 0.000001)
-            layer.openPopup?.()
+          if (point && Math.abs(point.lat - latitude) < 0.000001 && Math.abs(point.lng - longitude) < 0.000001) layer.openPopup?.()
         }),
       700,
     )
@@ -498,8 +499,8 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
           {query.isPending && visible && <div className="crime-map-loading">Carregando indicadores…</div>}
           {mapError && <div className="crime-map-loading">Não foi possível abrir o mapa base. Confira a conexão.</div>}
           <div className="crime-map-mapnote">
-            ● Borda escura: coordenada importada ou confirmada · ◌ borda tracejada: MVI aproximado pela rua, bairro ou município ·
-            círculo municipal: demais ocorrências sem local.
+            ● Borda escura: coordenada importada ou confirmada · ◌ borda tracejada: MVI aproximado pela rua, bairro ou município · círculo
+            municipal: demais ocorrências sem local.
           </div>
         </div>
         <aside className="crime-map-insights">
@@ -519,7 +520,10 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
             <article>
               <span>MVI CAD</span>
               <strong>{cad.toLocaleString('pt-BR')}</strong>
-              <small>{mviPoints.filter(item => item.layer === 'cad' && item.precision === 'exact').reduce((sum, item) => sum + item.count, 0)} com coordenadas</small>
+              <small>
+                {mviPoints.filter(item => item.layer === 'cad' && item.precision === 'exact').reduce((sum, item) => sum + item.count, 0)}{' '}
+                com coordenadas
+              </small>
             </article>
           </div>
           <div className="crime-map-signal">
@@ -579,9 +583,7 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
                       ? `◌ ${precisionLabels[(item as PlacedFact).precision]}`
                       : '○ Posição municipal'}
                 </span>
-                <strong>
-                  {[item.address || item.street, item.neighborhood].filter(Boolean).join(' · ') || 'Endereço não informado'}
-                </strong>
+                <strong>{[item.address || item.street, item.neighborhood].filter(Boolean).join(' · ') || 'Endereço não informado'}</strong>
                 <small>
                   {mapLayers.find(layer => layer.id === item.layer)?.label} · {item.city} · {dateText(item.date)} · {item.nature} ·{' '}
                   {item.indicators.join(', ') || 'Sem indicador específico'} · {item.count} registro(s)
@@ -614,9 +616,10 @@ export function CrimeMap({ year, municipality, cutoff }: { year: number; municip
       <p className="crime-map-footnote">
         MVI CAD e MVI NEAC são fontes independentes e podem descrever o mesmo fato. O ponto individual usa coordenada importada ou informada
         pelo administrador após revisão do endereço. Cada MVI sem coordenada recebe um ponto próprio, aproximado pela média das coordenadas
-        já conhecidas na mesma rua ou no mesmo bairro e, na falta delas, pelo centro do município; pontos do mesmo lugar ficam lado a
-        lado. As demais ocorrências sem coordenada permanecem no centro municipal. Nenhum endereço é enviado a serviço de geocodificação. A tendência é exploratória e não prevê casos individuais. Mapa base: © OpenStreetMap
-        contributors; imagem de satélite: © Esri. As camadas base recebem apenas a área visível do mapa.
+        já conhecidas na mesma rua ou no mesmo bairro e, na falta delas, pelo centro do município; pontos do mesmo lugar ficam lado a lado.
+        As demais ocorrências sem coordenada permanecem no centro municipal. Nenhum endereço é enviado a serviço de geocodificação. A
+        tendência é exploratória e não prevê casos individuais. Mapa base: © OpenStreetMap contributors; imagem de satélite: © Esri. As
+        camadas base recebem apenas a área visível do mapa.
       </p>
     </section>
   )
