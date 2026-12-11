@@ -1,7 +1,17 @@
 # Andamento da implantação — 11/12/2026
 
-> **Resumo atual (0.1.150).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.151).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Acesso ao módulo eSAJ pela rede local — 0.1.151
+
+**Pedido.** Liberar o módulo eSAJ também para outros computadores da rede local.
+
+**Como funciona.** Na Central de Acesso, o administrador marca “Permitir acesso pela rede local” e fecha e abre o GTB. A partir daí o GTB escuta na rede e mostra o endereço (por exemplo, http://192.168.0.20:8000) para os outros computadores. Se o Windows perguntar, é preciso permitir o GTB em redes privadas. Desligar segue o mesmo caminho.
+
+**Limites.** Pela rede só entram contas com perfil “Somente eSAJ (externo)”; administrador, analista e consulta continuam só no computador do GTB, e a API recusa qualquer outra conta ou rota vinda da rede. A conta da rede só consulta: vê a lista, a situação, as movimentações, filtra, seleciona e exporta em CSV. O login no eSAJ (com o token), a importação da lista e a leitura dos processos continuam no computador do GTB, porque a janela do eSAJ abre nele. A conexão na rede não é criptografada; o uso é indicado só na rede confiável da unidade. Ligar e desligar fica no registro de atividades.
+
+**Validação.** Testes do backend do eSAJ e de segurança (30, com acesso simulado de outro computador) e do frontend (162) aprovados, ruff e prettier sem pendências. O teste a partir de outro computador da rede ainda está pendente. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## Módulo eSAJ: processos com pedido de incineração — 0.1.150
 

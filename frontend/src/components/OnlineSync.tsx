@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getSessionToken } from '../services/auth'
+import { localApiBase } from '../services/local-api'
 
 type State = { configured: boolean; busy: boolean; status: string; message: string; email?: string; lastSyncedAt?: string; url: string }
-const base = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+const base = localApiBase()
 async function online(action: string, body?: unknown): Promise<State> {
   const response = await fetch(`${base}/online/${action}`, {
     method: action === 'status' ? 'GET' : 'POST',

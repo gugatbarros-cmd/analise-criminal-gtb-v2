@@ -65,6 +65,8 @@ import './legacy-charts.css'
 import './indicator-navigation.css'
 import './version-update.css'
 import './criminal-overview.css'
+import { isRemoteAccess, localApiBase } from './services/local-api'
+import { LanAccess } from './components/LanAccess'
 
 const labels: Record<Source, string> = {
   mvi_cad: 'MVI CAD',
@@ -75,7 +77,7 @@ const labels: Record<Source, string> = {
   guarnicoes: 'Guarnições',
 }
 const sources: Source[] = ['mvi_cad', 'mvi_neac', 'ocorrencias', 'armas', 'drogas', 'guarnicoes']
-const apiUrl = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+const apiUrl = localApiBase()
 const queryClient = new QueryClient()
 const MonthlyChart = lazy(() => import('./components/MonthlyChart').then(module => ({ default: module.MonthlyChart })))
 const SummaryReport = lazy(() => import('./components/SummaryReport').then(module => ({ default: module.SummaryReport })))
@@ -364,7 +366,7 @@ function App() {
         <main className="shell">
           <div className="panel">
             <Suspense fallback={<p role="status">Carregando módulo eSAJ…</p>}>
-              <EsajProcesses canOperate />
+              <EsajProcesses canOperate={!isRemoteAccess()} />
             </Suspense>
           </div>
         </main>
@@ -1137,6 +1139,7 @@ function App() {
               ) : (
                 <>
                   <UserManagement token={token} />
+                  <LanAccess />
                   <ActivityLog />
                 </>
               ))}

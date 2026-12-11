@@ -1,10 +1,11 @@
 import packageInfo from '../../package.json'
 import { isCloud } from './cloud'
 import { getSessionToken } from './auth'
+import { localApiBase } from './local-api'
 
 export const APP_VERSION = packageInfo.version
 export const ONLINE_VERSION_URL = 'https://gugatbarros-cmd.github.io/analise-criminal-gtb-v2/app-version.json'
-const localApi = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+const localApi = localApiBase()
 
 export type LocalUpdateStatus = { phase: string; message: string; progress?: number | null }
 

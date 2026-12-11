@@ -104,6 +104,7 @@ export function EsajProcesses({ canOperate }: { canOperate: boolean }) {
   return <section className="esaj" aria-label="Processos do eSAJ">
     <div className="section-head"><div><p className="eyebrow">Módulo eSAJ · dados somente neste computador</p>
       <h2>Processos com pedido de incineração ou destruição</h2></div></div>
+    {!canOperate && <p className="notice">Modo consulta: o login no eSAJ, a importação da lista e a leitura dos processos são feitos no computador onde o GTB está instalado.</p>}
 
     <div className="esaj-grid">
       <SessionCard status={status.data} canOperate={canOperate} />

@@ -22,6 +22,7 @@ ACTIVITY_ACTIONS = {
     "cad_iml_check": "Checagem de óbitos no IML pelo CAD",
     "esaj_consulta": "Consulta de processos no eSAJ",
     "esaj_lista": "Lista de processos do eSAJ importada",
+    "lan_access": "Acesso pela rede local alterado",
     "report_printed": "Relatório impresso ou salvo em PDF",
     "csv_exported": "CSV exportado",
     "xlsx_exported": "Planilha XLSX exportada",

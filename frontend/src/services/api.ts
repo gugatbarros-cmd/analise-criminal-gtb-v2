@@ -2,6 +2,7 @@ import type { LegacySummaryFields } from './legacy-summary'
 import { demoFetch } from './static-demo'
 import { cloudFetch, isCloud } from './cloud'
 import { getSessionToken } from './auth'
+import { localApiBase } from './local-api'
 
 export async function getInsightsDataset(): Promise<import('./insights-model').InsightsDataset> {
   return json(await apiFetch(`${baseUrl}/insights/dataset`))
@@ -117,7 +118,7 @@ export async function rewriteAnswer(question: string, answer: string): Promise<{
   return json(await apiFetch(`${baseUrl}/assistant/rewrite`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ question, answer }) }))
 }
-const baseUrl = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+const baseUrl = localApiBase()
 export async function getReportDataset(): Promise<import('./report-model').ReportDataset> {
   return json(await apiFetch(`${baseUrl}/reports/dataset`))
 }
@@ -472,4 +473,12 @@ export async function getEsajProcesses(filter: EsajFilter, situacao: string, ter
 }
 export async function getEsajProcess(numero: string): Promise<EsajProcess & { movimentos: EsajMovement[] }> {
   return json(await apiFetch(`${baseUrl}/esaj/processes/${encodeURIComponent(numero)}`))
+}
+export type LanStatus = { enabled: boolean; active: boolean; restart_needed: boolean; addresses: string[] }
+export async function getLanStatus(): Promise<LanStatus> {
+  return json(await apiFetch(`${baseUrl}/system/lan`))
+}
+export async function setLanAccess(enabled: boolean): Promise<LanStatus> {
+  return json(await apiFetch(`${baseUrl}/system/lan`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }) }))
 }

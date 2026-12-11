@@ -137,7 +137,14 @@ def main() -> int:
     log(f"Iniciando versão local em {address}; dados em {data}")
     if os.environ.get("GTB_NO_BROWSER") != "1":
         threading.Thread(target=open_when_ready, args=(address,), daemon=True).start()
-    uvicorn.run(app, host="127.0.0.1", port=8000, log_level="warning", log_config=None)
+    from gtb.ops.lan import lan_enabled
+
+    # Rede local ligada pelo administrador: escuta em todas as interfaces; a API limita o que
+    # outro computador pode fazer (só contas Somente eSAJ, só consulta).
+    host = "0.0.0.0" if lan_enabled(data) else "127.0.0.1"
+    if host != "127.0.0.1":
+        log("Acesso pela rede local ligado")
+    uvicorn.run(app, host=host, port=8000, log_level="warning", log_config=None)
     return 0
 
 

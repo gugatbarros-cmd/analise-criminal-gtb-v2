@@ -127,7 +127,12 @@ $python = Join-Path $root '.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $python)) { throw 'Ambiente Python .venv ausente.' }
 $env:PYTHONPATH = Join-Path $root 'backend\src'
 
-& $python -m pytest backend/tests -q -p no:cacheprovider --basetemp "data/pytest-release-$version"
+$testTemp = Join-Path $root "data\pytest-release-$version"
+& $python -m pytest backend/tests -q -p no:cacheprovider --basetemp $testTemp
+$testExit = $LASTEXITCODE
+# Pastas temporárias dos testes (dados sintéticos, cerca de 1 GB por versão): não acumular no disco.
+Remove-Item -LiteralPath $testTemp -Recurse -Force -ErrorAction SilentlyContinue
+$global:LASTEXITCODE = $testExit
 Confirm-Exit 'Testes do backend'
 & $python -m ruff check backend
 Confirm-Exit 'Ruff'

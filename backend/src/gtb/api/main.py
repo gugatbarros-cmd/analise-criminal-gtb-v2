@@ -29,10 +29,19 @@ from gtb.esaj.automation import EsajManager
 from gtb.esaj.cases import MAX_LIST_BYTES, EsajStore, read_list
 from gtb.ingestion.adapters.normalize import SOURCES
 from gtb.ops.auto_update import AutoUpdater, latest_release_version
+from gtb.ops.lan import (
+    PORT,
+    is_remote,
+    lan_addresses,
+    lan_enabled,
+    lan_hosts,
+    remote_path_allowed,
+    save_lan_enabled,
+)
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.150"
+APP_VERSION = "0.1.151"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -63,6 +72,10 @@ def installed_updater_path() -> Path | None:
 # usa a mesma porta 8000 da API, inclusive para login e importação.
 LOCAL_ORIGINS = {"http://127.0.0.1:5173", "http://localhost:5173",
                  "http://127.0.0.1:8000", "http://localhost:8000"}
+# Rede local: lida na abertura do GTB; o launcher usa a mesma configuração para escutar na rede.
+LAN_ACTIVE = lan_enabled(DATA_DIR)
+LAN_HOSTS = lan_hosts() if LAN_ACTIVE else []
+LOCAL_ORIGINS |= {f"http://{host}:{PORT}" for host in LAN_HOSTS}
 
 
 def demo_mode() -> bool:
@@ -97,7 +110,7 @@ def require_esaj_operator(request: Request) -> None:
 ADMIN_ONLY = [Depends(require_admin)]
 ESAJ_OPERATORS = [Depends(require_esaj_operator)]
 # Conta exclusiva do eSAJ: só vê o próprio módulo e a manutenção da própria sessão.
-ESAJ_ROLE_PATHS = {"/auth/me", "/auth/password", "/auth/logout"}
+ESAJ_ROLE_PATHS = {"/auth/me", "/auth/password", "/auth/logout", "/audit/activity"}
 WRITERS_ONLY = [Depends(require_writer)]
 
 
@@ -235,7 +248,7 @@ class SimilarSearchRequest(BaseModel):
 
 
 app = FastAPI(title="Análise Criminal GTB 2.0", version=APP_VERSION)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver", *LAN_HOSTS])
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(LOCAL_ORIGINS),
@@ -254,9 +267,15 @@ async def authorize(request: Request, call_next):
     if request.method == "OPTIONS":
         return await call_next(request)
     path = request.url.path
-    if path == "/health" or (request.method == "GET" and
-                             (path in {"/", "/index.html", "/logo-10bpm-3d-ui.png"}
-                              or path.startswith("/assets/"))):
+    remote = is_remote(request.client.host if request.client else None)
+    request.state.remote = remote
+    static = path == "/health" or (request.method == "GET" and
+                                   (path in {"/", "/index.html", "/logo-10bpm-3d-ui.png"}
+                                    or path.startswith("/assets/")))
+    if remote and not static and not remote_path_allowed(request.method, path):
+        return JSONResponse({"detail": "Pela rede local só é possível consultar o módulo eSAJ."},
+                            status_code=403)
+    if static:
         response = await call_next(request)
     elif demo_mode():
         if request.method != "GET" or path.startswith(("/auth/", "/audit/", "/ai/", "/assistant/", "/mvi/cad/reviews", "/cad/iml", "/esaj/",
@@ -276,6 +295,9 @@ async def authorize(request: Request, call_next):
             return JSONResponse({"detail": "Sessão inválida ou expirada"}, status_code=401)
         if user.get("must_change_password") and path not in {"/auth/me", "/auth/password", "/auth/logout"}:
             return JSONResponse({"detail": "Troque a senha temporária antes de continuar"}, status_code=403)
+        if remote and user["role"] != "esaj":
+            return JSONResponse({"detail": "Pela rede local só entram contas Somente eSAJ."},
+                                status_code=403)
         if user["role"] == "esaj" and path not in ESAJ_ROLE_PATHS and not path.startswith("/esaj/"):
             return JSONResponse({"detail": "Esta conta acessa somente o módulo eSAJ"}, status_code=403)
         request.state.user = user
@@ -613,13 +635,42 @@ def save_seized_followup(item_id: str, body: FollowupRequest, request: Request) 
 
 
 @app.post("/auth/login")
-def login(body: LoginRequest) -> dict:
+def login(body: LoginRequest, request: Request) -> dict:
     result = auth_manager.authenticate(body.username, body.password)
     if not result and auth_manager.is_locked(body.username):
         raise HTTPException(429, "Muitas tentativas sem sucesso. Aguarde alguns minutos e tente novamente.")
     if not result:
         raise HTTPException(401, "Usuário ou senha inválidos")
+    if getattr(request.state, "remote", False) and result["role"] != "esaj":
+        auth_manager.revoke(result["token"])
+        raise HTTPException(403, "Pela rede local só entram contas Somente eSAJ. Use este perfil "
+                                 "no computador onde o GTB está instalado.")
     return result
+
+
+class LanRequest(BaseModel):
+    enabled: bool
+
+
+def lan_status() -> dict:
+    saved = lan_enabled(DATA_DIR)
+    return {"enabled": saved, "active": LAN_ACTIVE, "restart_needed": saved != LAN_ACTIVE,
+            "addresses": [f"http://{address}:{PORT}" for address in lan_addresses()]}
+
+
+@app.get("/system/lan", dependencies=ADMIN_ONLY)
+def system_lan() -> dict:
+    return lan_status()
+
+
+@app.post("/system/lan", dependencies=ADMIN_ONLY)
+def system_lan_configure(body: LanRequest, request: Request) -> dict:
+    if demo_mode():
+        raise HTTPException(403, "Indisponível na demonstração")
+    save_lan_enabled(DATA_DIR, body.enabled)
+    auth_manager.log_activity(request_username(request), "lan_access",
+                              "ligado" if body.enabled else "desligado")
+    return lan_status()
 
 
 @app.post("/auth/setup")

@@ -189,3 +189,66 @@ def test_viewer_reads_but_cannot_operate_esaj(monkeypatch, tmp_path):
     assert client.get("/esaj/processes").status_code == 200
     assert client.post("/esaj/session").status_code == 403
     assert client.post("/esaj/list", content=A.encode(), headers={"X-Filename": "l.csv"}).status_code == 403
+
+
+def remote_client(monkeypatch, tmp_path, role: str) -> TestClient:
+    esaj_client(monkeypatch, tmp_path, role)
+    return TestClient(main.app, client=("192.168.0.50", 50000),
+                      headers={"Authorization": "Bearer sintetico"})
+
+
+def test_remote_esaj_account_only_reads_the_module(monkeypatch, tmp_path):
+    client = remote_client(monkeypatch, tmp_path, "esaj")
+    main.esaj_store.import_list("lista.csv", [A], "operador")
+    assert client.get("/esaj/processes").status_code == 200
+    assert client.get(f"/esaj/processes/{A}").status_code == 200
+    assert client.get("/esaj/status").status_code == 200
+    assert client.get("/auth/me").status_code == 200
+    assert client.post("/esaj/session").status_code == 403
+    assert client.post("/esaj/consult", json={"only_pending": True}).status_code == 403
+    assert client.post("/esaj/list", content=A.encode(), headers={"X-Filename": "l.csv"}).status_code == 403
+    assert client.post("/auth/setup", json={"username": "x", "password": "y"}).status_code == 403
+    assert client.get("/health").status_code == 200
+
+
+def test_remote_access_refuses_other_profiles(monkeypatch, tmp_path):
+    client = remote_client(monkeypatch, tmp_path, "admin")
+    assert client.get("/esaj/processes").status_code == 403
+    assert client.get("/summary").status_code == 403
+
+    class Login:
+        def __init__(self):
+            self.revoked: list[str] = []
+
+        def authenticate(self, _username, _password):
+            return {"token": "t", "username": "chefe", "role": "admin"}
+
+        def revoke(self, token):
+            self.revoked.append(token)
+
+    login = Login()
+    monkeypatch.setattr(main, "auth_manager", login)
+    response = client.post("/auth/login", json={"username": "chefe", "password": "Senha!123"})
+    assert response.status_code == 403 and login.revoked == ["t"]
+
+
+def test_lan_settings_and_remote_detection(tmp_path):
+    from gtb.ops.lan import is_remote, lan_enabled, remote_path_allowed, save_lan_enabled
+
+    assert lan_enabled(tmp_path) is False
+    save_lan_enabled(tmp_path, True)
+    assert lan_enabled(tmp_path) is True
+    assert not is_remote("127.0.0.1") and not is_remote("::1") and not is_remote("testclient")
+    assert is_remote("192.168.0.50")
+    assert remote_path_allowed("GET", "/esaj/processes") and not remote_path_allowed("POST", "/esaj/list")
+    assert not remote_path_allowed("GET", "/summary")
+
+
+def test_admin_switches_lan_access(monkeypatch, tmp_path):
+    client, accounts = esaj_client(monkeypatch, tmp_path, "admin")
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(main, "LAN_ACTIVE", False)
+    status = client.post("/system/lan", json={"enabled": True}).json()
+    assert status["enabled"] is True and status["restart_needed"] is True
+    assert accounts.logged[-1][1] == "lan_access"
+    assert client.get("/system/lan").json()["enabled"] is True
