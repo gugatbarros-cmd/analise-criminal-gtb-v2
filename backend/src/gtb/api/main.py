@@ -14,7 +14,7 @@ from urllib.parse import unquote
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from gtb.ai.assistant import draft as ai_draft
@@ -26,7 +26,7 @@ from gtb.ai.similar import EmbeddingJob, suggested_embedding_model
 from gtb.cad.automation import CadImportManager
 from gtb.db.store import MAX_UPLOAD_BYTES, Store
 from gtb.esaj.automation import EsajManager
-from gtb.esaj.cases import MAX_LIST_BYTES, EsajStore, read_list
+from gtb.esaj.cases import LISTS, MAX_LIST_BYTES, EsajStore, read_table
 from gtb.ingestion.adapters.normalize import SOURCES
 from gtb.ops.auto_update import AutoUpdater, latest_release_version
 from gtb.ops.lan import (
@@ -41,7 +41,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.151"
+APP_VERSION = "0.1.152"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -49,7 +49,8 @@ auth_manager = AuthManager(DATA_DIR / "auth.sqlite3")
 cloud_sync = CloudSync(store, DATA_DIR, APP_VERSION)
 cad_import = CadImportManager(store, DATA_DIR, lambda: (cloud_sync.start(), cloud_sync.wake.set()))
 # Processos do eSAJ: somente locais, fora da sincronização online.
-esaj_store = EsajStore(DATA_DIR)
+esaj_stores = {name: EsajStore(DATA_DIR, file) for name, file in LISTS.items()}
+esaj_store = esaj_stores["principal"]
 esaj = EsajManager(esaj_store, DATA_DIR, lambda username, count: auth_manager.log_activity(
     username, "esaj_consulta", f"{count} processos enviados para consulta"))
 update_lock = threading.Lock()
@@ -767,6 +768,26 @@ def list_activity(page: int = Query(1, ge=1, le=100_000),
 
 class EsajConsultRequest(BaseModel):
     only_pending: bool = True
+    list: str = "principal"
+
+
+class EsajLoginRequest(BaseModel):
+    cpf: str
+    password: str
+
+
+class EsajTokenRequest(BaseModel):
+    token: str
+
+
+def esaj_list(name: str) -> EsajStore:
+    store = esaj_stores.get(name)
+    if store is None:
+        raise HTTPException(422, "Lista desconhecida.")
+    return store
+
+
+ListName = Annotated[str, Query(alias="list", max_length=20)]
 
 
 @app.get("/esaj/status")
@@ -775,17 +796,17 @@ def esaj_status() -> dict:
 
 
 @app.post("/esaj/session", dependencies=ESAJ_OPERATORS)
-def esaj_open(request: Request) -> dict:
+def esaj_open(body: EsajLoginRequest, request: Request) -> dict:
     try:
-        return esaj.start(request_username(request))
+        return esaj.start(request_username(request), body.cpf, body.password)
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
 
 
-@app.post("/esaj/session/confirm", dependencies=ESAJ_OPERATORS)
-def esaj_confirm(request: Request) -> dict:
+@app.post("/esaj/session/token", dependencies=ESAJ_OPERATORS)
+def esaj_token(body: EsajTokenRequest, request: Request) -> dict:
     try:
-        return esaj.confirm_login(request_username(request))
+        return esaj.submit_token(request_username(request), body.token)
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
 
@@ -799,26 +820,30 @@ def esaj_close(request: Request) -> dict:
 
 
 @app.post("/esaj/list", dependencies=ESAJ_OPERATORS)
-async def esaj_import_list(request: Request) -> dict:
-    if esaj.status()["phase"] in {"reading", "cancelling"}:
+async def esaj_import_list(request: Request, name: ListName = "principal") -> dict:
+    store = esaj_list(name)
+    status = esaj.status()
+    if status["phase"] in {"reading", "cancelling"} and status["list"] == name:
         raise HTTPException(409, "Aguarde a consulta em andamento terminar antes de trocar a lista.")
     content = await request.body()
     if len(content) > MAX_LIST_BYTES:
         raise HTTPException(413, "O arquivo passa de 8 MB.")
     filename = unquote(request.headers.get("x-filename", "lista.xlsx"))
     try:
-        numbers = read_list(filename, content)
+        table = read_table(filename, content)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     username = request_username(request)
-    auth_manager.log_activity(username, "esaj_lista", f"{filename[:120]}: {len(numbers)} processos")
-    return esaj_store.import_list(filename, numbers, username)
+    label = "TCO" if name == "tco" else "principal"
+    auth_manager.log_activity(username, "esaj_lista",
+                              f"{label} · {filename[:120]}: {len(table['numbers'])} processos")
+    return store.import_list(filename, table["numbers"], username, table)
 
 
 @app.post("/esaj/consult", dependencies=ESAJ_OPERATORS)
 def esaj_consult(body: EsajConsultRequest, request: Request) -> dict:
     try:
-        return esaj.consult(request_username(request), body.only_pending)
+        return esaj.consult(request_username(request), body.only_pending, esaj_list(body.list), body.list)
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
 
@@ -832,21 +857,36 @@ def esaj_cancel(request: Request) -> dict:
 
 
 @app.get("/esaj/processes")
-def esaj_processes(filter: str = Query("todos", max_length=20),
+def esaj_processes(name: ListName = "principal", filter: str = Query("todos", max_length=20),
                    situacao: str = Query("", max_length=80),
                    term: str = Query("", max_length=120)) -> dict:
     try:
-        return esaj_store.query(filter, situacao, term)
+        return esaj_list(name).query(filter, situacao, term)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
 
+@app.get("/esaj/export")
+def esaj_export(name: ListName = "principal") -> dict:
+    return esaj_list(name).export()
+
+
 @app.get("/esaj/processes/{number}")
-def esaj_process(number: str) -> dict:
-    item = esaj_store.detail(number)
+def esaj_process(number: str, name: ListName = "principal") -> dict:
+    item = esaj_list(name).detail(number)
     if not item:
         raise HTTPException(404, "Processo fora da lista importada.")
     return item
+
+
+@app.get("/esaj/processes/{number}/documents/{document_id}")
+def esaj_document(number: str, document_id: str, name: ListName = "principal") -> FileResponse:
+    path = esaj_list(name).document_path(number, document_id)
+    if not path:
+        raise HTTPException(404, "Folha não encontrada para este processo.")
+    digits = "".join(char for char in number if char.isdigit())
+    return FileResponse(path, media_type="application/pdf",
+                        filename=f"folha-{digits}-{document_id}.pdf", content_disposition_type="inline")
 
 
 @app.get("/sources")

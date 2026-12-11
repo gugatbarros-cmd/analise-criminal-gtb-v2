@@ -18,6 +18,9 @@ from openpyxl import load_workbook
 
 MAX_LIST_BYTES = 8 * 1024 * 1024
 MAX_PROCESSES = 2000
+MAX_ROWS = 5000
+MAX_COLUMNS = 60
+LISTS = {"principal": "processos", "tco": "tco"}
 # Número único do CNJ: NNNNNNN-DD.AAAA.J.TR.OOOO (aceita o número sem pontuação).
 CNJ = re.compile(r"(?<!\d)(\d{7})-?(\d{2})\.?(\d{4})\.?(\d)\.?(\d{2})\.?(\d{4})(?!\d)")
 TJAL = ("8", "02")
@@ -63,8 +66,17 @@ def extract_numbers(text: str) -> list[str]:
     return list(seen)
 
 
-def read_list(filename: str, content: bytes) -> list[str]:
-    """Lê números de processo de qualquer célula de uma planilha XLSX ou CSV."""
+def _cell(value) -> str:
+    if value is None:
+        return ""
+    if hasattr(value, "strftime"):
+        return value.strftime("%d/%m/%Y")
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
+def _sheets(filename: str, content: bytes) -> list[list[list[str]]]:
     if not content:
         raise ValueError("O arquivo está vazio.")
     if len(content) > MAX_LIST_BYTES:
@@ -75,23 +87,53 @@ def read_list(filename: str, content: bytes) -> list[str]:
             text = content.decode("utf-8-sig")
         except UnicodeDecodeError:
             text = content.decode("cp1252")
-        cells = [cell for row in csv.reader(io.StringIO(text), delimiter=_delimiter(text)) for cell in row]
-    elif suffix == ".xlsx":
+        return [[[cell.strip() for cell in row]
+                 for row in csv.reader(io.StringIO(text), delimiter=_delimiter(text))]]
+    if suffix == ".xlsx":
         try:
             workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
         except Exception as error:  # openpyxl usa várias exceções para arquivos inválidos
             raise ValueError("Não foi possível abrir a planilha XLSX.") from error
-        cells = [str(value) for sheet in workbook for row in sheet.iter_rows(values_only=True)
-                 for value in row if value is not None]
+        sheets = [[[_cell(value) for value in row] for row in sheet.iter_rows(values_only=True)]
+                  for sheet in workbook]
         workbook.close()
-    else:
-        raise ValueError("Envie a lista em planilha XLSX ou CSV.")
-    numbers = extract_numbers("\n".join(cells))
+        return sheets
+    raise ValueError("Envie a lista em planilha XLSX ou CSV.")
+
+
+def read_table(filename: str, content: bytes) -> dict:
+    """Números CNJ da planilha e a estrutura original (colunas e linhas) para a exportação."""
+    columns: list[str] = []
+    rows: list[dict] = []
+    for sheet in _sheets(filename, content):
+        body = [row for row in sheet if any(row)]
+        if not body:
+            continue
+        header_is_data = bool(extract_numbers(" ".join(body[0])))
+        header = ([f"Coluna {index + 1}" for index in range(len(body[0]))] if header_is_data
+                  else [name or f"Coluna {index + 1}" for index, name in enumerate(body[0])])
+        for name in header[:MAX_COLUMNS]:
+            if name not in columns:
+                columns.append(name)
+        for row in body if header_is_data else body[1:]:
+            found = extract_numbers(" ".join(row))
+            values = {header[index]: value[:500] for index, value in enumerate(row[:MAX_COLUMNS])
+                      if index < len(header)}
+            rows.append({"valores": values, "numero": found[0] if found else ""})
+    numbers = list(dict.fromkeys(number for row in rows for number in extract_numbers(
+        " ".join(row["valores"].values()))))
     if not numbers:
         raise ValueError("Nenhum número de processo válido (formato CNJ) foi encontrado no arquivo.")
     if len(numbers) > MAX_PROCESSES:
         raise ValueError(f"A lista tem {len(numbers)} processos; o limite por importação é {MAX_PROCESSES}.")
-    return numbers
+    if len(rows) > MAX_ROWS:
+        raise ValueError(f"A planilha tem {len(rows)} linhas; o limite é {MAX_ROWS}.")
+    return {"numbers": numbers, "columns": columns, "rows": rows}
+
+
+def read_list(filename: str, content: bytes) -> list[str]:
+    """Lê números de processo de qualquer célula de uma planilha XLSX ou CSV."""
+    return read_table(filename, content)["numbers"]
 
 
 def _delimiter(text: str) -> str:
@@ -114,7 +156,7 @@ def classify(movements: list[dict]) -> dict:
         kinds.update(found)
         objects.update(name for name, pattern in OBJECTS.items() if pattern.search(text))
         hits.append({"data": movement.get("data", ""), "descricao": movement.get("descricao", ""),
-                     "tipos": found})
+                     "tipos": found, "link": movement.get("link", "")})
     return {"pedido_destruicao": bool(hits), "tipos": sorted(kinds), "materiais": sorted(objects),
             "movimentos_destruicao": hits}
 
@@ -131,9 +173,10 @@ def now() -> str:
 class EsajStore:
     """Arquivo JSON local com a lista importada e o resultado de cada consulta."""
 
-    def __init__(self, data_dir: Path):
+    def __init__(self, data_dir: Path, name: str = "processos"):
         self.dir = data_dir / "esaj"
-        self.file = self.dir / "processos.json"
+        self.file = self.dir / f"{name}.json"
+        self.documents = self.dir / "documentos"
         self.lock = threading.RLock()
 
     def _load(self) -> dict:
@@ -143,7 +186,8 @@ class EsajStore:
                 return data
         except (OSError, ValueError, AttributeError):
             pass
-        return {"file_name": None, "imported_at": None, "imported_by": None, "items": []}
+        return {"file_name": None, "imported_at": None, "imported_by": None, "items": [],
+                "colunas": [], "linhas": []}
 
     def _save(self, data: dict) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -151,13 +195,15 @@ class EsajStore:
         temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         temporary.replace(self.file)
 
-    def import_list(self, filename: str, numbers: list[str], username: str) -> dict:
+    def import_list(self, filename: str, numbers: list[str], username: str,
+                    table: dict | None = None) -> dict:
         """Substitui a lista; processos já consultados mantêm o último resultado."""
         with self.lock:
             previous = {item["numero"]: item for item in self._load()["items"]}
             items = [previous.get(number) or self._blank(number) for number in numbers]
             data = {"file_name": Path(filename).name[:200], "imported_at": now(),
-                    "imported_by": username, "items": items}
+                    "imported_by": username, "items": items,
+                    "colunas": (table or {}).get("columns", []), "linhas": (table or {}).get("rows", [])}
             self._save(data)
             return self.summary(data)
 
@@ -166,8 +212,8 @@ class EsajStore:
         return {"numero": number, "estado": "pendente" if in_tjal(number) else "fora_tjal",
                 "situacao": "", "classe": "", "assunto": "", "foro": "", "vara": "",
                 "ultima_movimentacao": None, "movimentos": [], "pedido_destruicao": False,
-                "tipos": [], "materiais": [], "movimentos_destruicao": [], "consultado_em": None,
-                "erro": ""}
+                "tipos": [], "materiais": [], "movimentos_destruicao": [], "documentos": [],
+                "consultado_em": None, "erro": ""}
 
     def numbers(self, only_pending: bool) -> list[str]:
         with self.lock:
@@ -219,6 +265,24 @@ class EsajStore:
         with self.lock:
             return next((item for item in self._load()["items"] if item["numero"] == number), None)
 
+    def export(self) -> dict:
+        """Lista completa com a estrutura da planilha importada, para Excel e PDF."""
+        with self.lock:
+            data = self._load()
+        items = {item["numero"]: {key: value for key, value in item.items() if key != "movimentos"}
+                 for item in data["items"]}
+        columns = data.get("colunas") or ["Processo"]
+        rows = data.get("linhas") or [{"valores": {"Processo": number}, "numero": number}
+                                      for number in items]
+        return {**self.summary(data), "colunas": columns, "linhas": rows, "processos": items}
+
+    def document_path(self, number: str, document_id: str) -> Path | None:
+        item = self.detail(number)
+        if not item or not any(doc.get("id") == document_id for doc in item.get("documentos", [])):
+            return None
+        path = self.documents / "".join(char for char in number if char.isdigit()) / f"{document_id}.pdf"
+        return path if path.is_file() and path.resolve().is_relative_to(self.documents.resolve()) else None
+
 
 def _matches(item: dict, filter_name: str, situacao: str) -> bool:
     if situacao and item["situacao"] != situacao:
@@ -238,7 +302,8 @@ def result_from_page(page_data: dict) -> dict:
     """Converte a leitura da página do processo no registro local."""
     if page_data.get("loginNecessario"):
         return {"estado": "erro", "erro": "O eSAJ pediu login novamente."}
-    movements = [{"data": str(move.get("data", ""))[:40], "descricao": str(move.get("descricao", ""))[:2000]}
+    movements = [{"data": str(move.get("data", ""))[:40], "descricao": str(move.get("descricao", ""))[:2000],
+                  "link": str(move.get("link") or "")[:1000]}
                  for move in page_data.get("movimentos") or [] if move.get("descricao")]
     if not movements and not page_data.get("situacao") and not page_data.get("classe"):
         if page_data.get("segredo"):
@@ -252,4 +317,4 @@ def result_from_page(page_data: dict) -> dict:
             "assunto": str(page_data.get("assunto", ""))[:200],
             "foro": str(page_data.get("foro", ""))[:200], "vara": str(page_data.get("vara", ""))[:200],
             "ultima_movimentacao": movements[0] if movements else None,
-            "movimentos": movements[:1000], **classify(movements)}
+            "movimentos": movements[:1000], "documentos": [], **classify(movements)}

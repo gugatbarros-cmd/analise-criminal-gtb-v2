@@ -35,3 +35,33 @@
 .esaj-moves .esaj-hit { background: #fdecea; border-radius: 4px; }
 .esaj-shell-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 20px; background: var(--legacy-header, #0a2a4f); color: #fff; }
 .esaj-shell-header button { background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, .6); }
+.esaj-session { margin: 14px 0; }
+.esaj-login { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; margin-top: 8px; }
+.esaj-login label { display: grid; gap: 4px; font-size: .82rem; font-weight: 700; }
+.esaj-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 4px; border-bottom: 2px solid var(--legacy-border, #d8e2ec); }
+.esaj-tabs button { background: transparent; color: var(--legacy-text, #17324d); border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 8px 14px; font-weight: 700; }
+.esaj-tabs button.active { color: var(--legacy-blue, #0a3d75); border-bottom-color: var(--legacy-gold, #dda928); }
+.esaj-docs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.esaj-docs button { padding: 2px 8px; font-size: .74rem; }
+.esaj-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
+.esaj-board article { border: 1px solid var(--legacy-border, #d8e2ec); border-radius: 10px; padding: 10px 12px; background: #f7faff; }
+.esaj-board article span { display: block; font-size: .76rem; color: var(--legacy-muted, #657b90); }
+.esaj-board article strong { display: block; font-size: 1.5rem; color: var(--legacy-blue, #0a3d75); }
+.esaj-board .esaj-board-warn { background: #fffaf0; }
+.esaj-report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin: 10px 0 18px; }
+.esaj-bars h4 { margin: 0 0 6px; }
+.esaj-bars > div { display: grid; grid-template-columns: minmax(90px, 40%) 1fr 40px; gap: 8px; align-items: center; font-size: .8rem; margin: 4px 0; }
+.esaj-bars span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.esaj-bars i { display: block; height: 10px; background: #eef1f4; border-radius: 5px; overflow: hidden; }
+.esaj-bars b { display: block; height: 100%; background: var(--legacy-blue, #0a3d75); }
+.esaj-bars strong { text-align: right; }
+.esaj-check { display: flex !important; align-items: center; gap: 6px; font-weight: 500 !important; }
+.esaj-login label, .esaj-filters label { flex: 1 1 200px; max-width: 320px; }
+.esaj-filters label:has(input:not([type="checkbox"])) { max-width: 420px; }
+.esaj-login button, .esaj-filters button { width: auto; flex: 0 0 auto; }
+.esaj-check { flex: 0 0 auto !important; }
+.esaj form.esaj-login, .esaj .esaj-filters { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-end; }
+.esaj .esaj-check { display: flex; flex-direction: row; align-items: center; gap: 6px; max-width: none; padding-bottom: 10px; }
+.esaj .esaj-check input { width: auto; margin: 0; }
+.esaj .esaj-check { justify-content: flex-start; flex: 0 0 auto; }
+.esaj .esaj-check input { flex: 0 0 auto; min-width: 0; height: auto; }

@@ -16,6 +16,7 @@ from gtb.esaj.cases import (
     cnj_valid,
     extract_numbers,
     read_list,
+    read_table,
     result_from_page,
 )
 
@@ -161,6 +162,7 @@ def esaj_client(monkeypatch, tmp_path, role: str) -> tuple[TestClient, Accounts]
     monkeypatch.setattr(main, "auth_manager", accounts)
     store = EsajStore(tmp_path)
     monkeypatch.setattr(main, "esaj_store", store)
+    monkeypatch.setattr(main, "esaj_stores", {"principal": store, "tco": EsajStore(tmp_path, "tco")})
     monkeypatch.setattr(main, "esaj", EsajManager(store, tmp_path))
     return TestClient(main.app, headers={"Authorization": "Bearer sintetico"}), accounts
 
@@ -187,7 +189,7 @@ def test_esaj_only_account_sees_only_its_module(monkeypatch, tmp_path):
 def test_viewer_reads_but_cannot_operate_esaj(monkeypatch, tmp_path):
     client, _ = esaj_client(monkeypatch, tmp_path, "viewer")
     assert client.get("/esaj/processes").status_code == 200
-    assert client.post("/esaj/session").status_code == 403
+    assert client.post("/esaj/session", json={"cpf": "00000000000", "password": "x"}).status_code == 403
     assert client.post("/esaj/list", content=A.encode(), headers={"X-Filename": "l.csv"}).status_code == 403
 
 
@@ -204,7 +206,7 @@ def test_remote_esaj_account_only_reads_the_module(monkeypatch, tmp_path):
     assert client.get(f"/esaj/processes/{A}").status_code == 200
     assert client.get("/esaj/status").status_code == 200
     assert client.get("/auth/me").status_code == 200
-    assert client.post("/esaj/session").status_code == 403
+    assert client.post("/esaj/session", json={"cpf": "00000000000", "password": "x"}).status_code == 403
     assert client.post("/esaj/consult", json={"only_pending": True}).status_code == 403
     assert client.post("/esaj/list", content=A.encode(), headers={"X-Filename": "l.csv"}).status_code == 403
     assert client.post("/auth/setup", json={"username": "x", "password": "y"}).status_code == 403
@@ -252,3 +254,106 @@ def test_admin_switches_lan_access(monkeypatch, tmp_path):
     assert status["enabled"] is True and status["restart_needed"] is True
     assert accounts.logged[-1][1] == "lan_access"
     assert client.get("/system/lan").json()["enabled"] is True
+
+
+def test_table_keeps_original_structure_for_export(tmp_path):
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Ordem", "Processo", "Material"])
+    sheet.append([1, A, "Maconha"])
+    sheet.append([2, "sem número", "Arma"])
+    sheet.append([3, B, None])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    table = read_table("lista.xlsx", buffer.getvalue())
+    assert table["numbers"] == [A, B]
+    assert table["columns"] == ["Ordem", "Processo", "Material"]
+    assert table["rows"][0] == {"valores": {"Ordem": "1", "Processo": A, "Material": "Maconha"}, "numero": A}
+    assert table["rows"][1]["numero"] == ""
+    store = EsajStore(tmp_path, "tco")
+    store.import_list("lista.xlsx", table["numbers"], "operador", table)
+    exported = store.export()
+    assert exported["colunas"] == ["Ordem", "Processo", "Material"] and len(exported["linhas"]) == 3
+    assert exported["processos"][A]["estado"] == "pendente" and "movimentos" not in exported["processos"][A]
+    assert (tmp_path / "esaj" / "tco.json").exists() and not (tmp_path / "esaj" / "processos.json").exists()
+    headerless = read_table("l.csv", f"{A};x\n{B};y\n".encode())
+    assert headerless["columns"] == ["Coluna 1", "Coluna 2"] and len(headerless["rows"]) == 2
+
+
+def test_document_path_only_serves_registered_files(tmp_path):
+    store = EsajStore(tmp_path)
+    store.import_list("l.csv", [A], "operador")
+    folder = tmp_path / "esaj" / "documentos" / "".join(c for c in A if c.isdigit())
+    folder.mkdir(parents=True)
+    (folder / "1.pdf").write_bytes(b"%PDF-1.4 sintetico")
+    assert store.document_path(A, "1") is None  # ainda não registrado no processo
+    store.save_result(A, {**result_from_page({"situacao": "Em andamento", "movimentos": [
+        {"data": "1", "descricao": "Incineração", "link": "https://www2.tjal.jus.br/doc"}]}),
+        "documentos": [{"id": "1", "data": "1", "descricao": "Incineração", "origem": "pdf", "tamanho": 18}]})
+    assert store.document_path(A, "1") == folder / "1.pdf"
+    assert store.document_path(A, "../1") is None
+    assert store.detail(A)["movimentos_destruicao"][0]["link"] == "https://www2.tjal.jus.br/doc"
+
+
+def test_api_lists_documents_and_login_validation(monkeypatch, tmp_path):
+    client, _ = esaj_client(monkeypatch, tmp_path, "analyst")
+    response = client.post("/esaj/list?list=tco", content=f"Processo\n{A}\n".encode(),
+                           headers={"X-Filename": "tco.csv"})
+    assert response.status_code == 200
+    assert client.get("/esaj/processes?list=tco").json()["total"] == 1
+    assert client.get("/esaj/processes").json()["total"] == 0
+    assert client.get("/esaj/export?list=tco").json()["colunas"] == ["Processo"]
+    assert client.get("/esaj/processes?list=outra").status_code == 422
+    store = main.esaj_stores["tco"]
+    folder = tmp_path / "esaj" / "documentos" / "".join(c for c in A if c.isdigit())
+    folder.mkdir(parents=True)
+    (folder / "1.pdf").write_bytes(b"%PDF-1.4 sintetico")
+    store.save_result(A, {"documentos": [{"id": "1"}]})
+    pdf = client.get(f"/esaj/processes/{A}/documents/1?list=tco")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    assert client.get(f"/esaj/processes/{A}/documents/2?list=tco").status_code == 404
+    bad = client.post("/esaj/session", json={"cpf": "123", "password": "x"})
+    assert bad.status_code == 409 and "CPF" in bad.json()["detail"]
+    assert client.post("/esaj/session/token", json={"token": "123456"}).status_code == 409
+
+
+def test_login_with_cpf_password_and_token_on_synthetic_esaj(tmp_path):
+    """Tela sintética interceptada no navegador: nenhum acesso real ao TJAL."""
+    login_form = """<form action="https://www2.tjal.jus.br/sajcas/login" method="post">
+      <input id="usernameForm" name="username"><input id="passwordForm" type="password" name="password">
+      <input id="pbEntrar" type="submit" value="Entrar"></form>"""
+    token_form = """<p>Informe o código de verificação enviado</p>
+      <form action="https://www2.tjal.jus.br/token" method="post"><input id="tokenInformado" name="token">
+      <button type="submit">Enviar</button></form>"""
+    posted: list[str] = []
+
+    def fake_esaj(route):
+        request = route.request
+        if request.method == "POST":
+            posted.append(request.post_data or "")
+        if request.url.endswith("/sajcas/login"):
+            body = token_form
+        elif request.url.endswith("/token"):
+            body = '<a href="https://www2.tjal.jus.br/esaj/logout">Sair</a>'
+        else:
+            body = login_form
+        route.fulfill(status=200, content_type="text/html; charset=utf-8", body=body)
+
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch(channel="chrome", headless=True)
+        except PlaywrightError:
+            try:
+                browser = playwright.chromium.launch(channel="msedge", headless=True)
+            except PlaywrightError:
+                pytest.skip("Chrome ou Edge necessário para testar o login")
+        try:
+            page = browser.new_page()
+            page.route("https://www2.tjal.jus.br/**", fake_esaj)
+            manager = EsajManager(EsajStore(tmp_path), tmp_path)
+            manager.commands.put(("token", "654321"))
+            manager._login(page, "00000000191", "Senha!sintetica")
+        finally:
+            browser.close()
+    assert "username=00000000191" in posted[0] and "password=Senha%21sintetica" in posted[0]
+    assert posted[1] == "token=654321"

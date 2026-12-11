@@ -435,20 +435,26 @@ export async function draftText(kind: 'alert' | 'bulletin', facts: string): Prom
   return json(await apiFetch(`${baseUrl}/assistant/draft`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, facts }) }))
 }
 
-export type EsajPhase = 'idle' | 'opening' | 'login' | 'ready' | 'reading' | 'cancelling' | 'error'
-export type EsajStatus = { phase: EsajPhase; message: string; done: number; total: number; current: string; owner: string; session_active: boolean }
-export type EsajMovement = { data: string; descricao: string; tipos?: string[] }
+export type EsajPhase = 'idle' | 'opening' | 'verifying' | 'token' | 'ready' | 'reading' | 'cancelling' | 'error'
+export type EsajListName = 'principal' | 'tco'
+export type EsajStatus = { phase: EsajPhase; message: string; done: number; total: number; current: string; owner: string; list: EsajListName | ''; session_active: boolean }
+export type EsajMovement = { data: string; descricao: string; tipos?: string[]; link?: string }
+export type EsajDocument = { id: string; data: string; descricao: string; origem: 'pdf' | 'captura'; tamanho: number }
 export type EsajState = 'pendente' | 'consultado' | 'nao_encontrado' | 'restrito' | 'fora_tjal' | 'erro'
 export type EsajFilter = 'todos' | 'com_pedido' | 'incineracao' | 'destruicao' | 'sem_pedido' | 'pendentes'
 export type EsajProcess = {
   numero: string; estado: EsajState; situacao: string; classe: string; assunto: string; foro: string; vara: string
   ultima_movimentacao: EsajMovement | null; pedido_destruicao: boolean; tipos: string[]; materiais: string[]
-  movimentos_destruicao: EsajMovement[]; consultado_em: string | null; erro: string
+  movimentos_destruicao: EsajMovement[]; documentos?: EsajDocument[]; consultado_em: string | null; erro: string
   total_movimentos: number; movimentos_termo: EsajMovement[]
 }
-export type EsajList = {
+type EsajSummary = {
   file_name: string | null; imported_at: string | null; imported_by: string | null; total: number; consultados: number
-  pendentes: number; com_pedido: number; situacoes: string[]; items: EsajProcess[]
+  pendentes: number; com_pedido: number; situacoes: string[]
+}
+export type EsajList = EsajSummary & { items: EsajProcess[] }
+export type EsajExport = EsajSummary & {
+  colunas: string[]; linhas: { valores: Record<string, string>; numero: string }[]; processos: Record<string, EsajProcess>
 }
 export async function getEsajStatus(): Promise<EsajStatus> {
   return json(await apiFetch(`${baseUrl}/esaj/status`))
@@ -457,22 +463,39 @@ async function esajPost<T>(path: string, body?: unknown): Promise<T> {
   return json(await apiFetch(`${baseUrl}/esaj/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body ?? {}) }))
 }
-export const openEsaj = () => esajPost<EsajStatus>('session')
-export const confirmEsajLogin = () => esajPost<EsajStatus>('session/confirm')
+export const openEsaj = (cpf: string, password: string) => esajPost<EsajStatus>('session', { cpf, password })
+export const submitEsajToken = (token: string) => esajPost<EsajStatus>('session/token', { token })
 export const closeEsaj = () => esajPost<EsajStatus>('session/close')
-export const consultEsaj = (onlyPending: boolean) => esajPost<EsajStatus>('consult', { only_pending: onlyPending })
+export const consultEsaj = (list: EsajListName, onlyPending: boolean) => esajPost<EsajStatus>('consult', { list, only_pending: onlyPending })
 export const cancelEsaj = () => esajPost<EsajStatus>('consult/cancel')
-export async function importEsajList(file: File): Promise<EsajList> {
-  return json(await apiFetch(`${baseUrl}/esaj/list`, {
+export async function importEsajList(list: EsajListName, file: File): Promise<EsajList> {
+  return json(await apiFetch(`${baseUrl}/esaj/list?list=${list}`, {
     method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name) }, body: file,
   }))
 }
-export async function getEsajProcesses(filter: EsajFilter, situacao: string, term: string): Promise<EsajList> {
-  const query = new URLSearchParams({ filter, situacao, term })
+export async function getEsajProcesses(list: EsajListName, filter: EsajFilter, situacao: string, term: string): Promise<EsajList> {
+  const query = new URLSearchParams({ list, filter, situacao, term })
   return json(await apiFetch(`${baseUrl}/esaj/processes?${query}`))
 }
-export async function getEsajProcess(numero: string): Promise<EsajProcess & { movimentos: EsajMovement[] }> {
-  return json(await apiFetch(`${baseUrl}/esaj/processes/${encodeURIComponent(numero)}`))
+export async function getEsajProcess(list: EsajListName, numero: string): Promise<EsajProcess & { movimentos: EsajMovement[] }> {
+  return json(await apiFetch(`${baseUrl}/esaj/processes/${encodeURIComponent(numero)}?list=${list}`))
+}
+export async function getEsajExport(list: EsajListName): Promise<EsajExport> {
+  return json(await apiFetch(`${baseUrl}/esaj/export?list=${list}`))
+}
+/** Abre a folha guardada (PDF) numa nova aba; a sessão vai no cabeçalho, não no endereço. */
+export async function openEsajDocument(list: EsajListName, numero: string, id: string): Promise<void> {
+  const target = window.open('', '_blank')
+  const response = await apiFetch(`${baseUrl}/esaj/processes/${encodeURIComponent(numero)}/documents/${encodeURIComponent(id)}?list=${list}`)
+  if (!response.ok) {
+    target?.close()
+    const body = await response.json().catch(() => ({})) as { detail?: string }
+    throw new Error(body.detail || 'Não foi possível abrir a folha.')
+  }
+  const url = URL.createObjectURL(await response.blob())
+  if (target) target.location.href = url
+  else window.location.assign(url)
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 export type LanStatus = { enabled: boolean; active: boolean; restart_needed: boolean; addresses: string[] }
 export async function getLanStatus(): Promise<LanStatus> {

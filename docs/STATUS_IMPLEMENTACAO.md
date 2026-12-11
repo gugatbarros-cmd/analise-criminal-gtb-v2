@@ -1,7 +1,23 @@
 # Andamento da implantação — 11/12/2026
 
-> **Resumo atual (0.1.151).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.152).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## eSAJ: login na tela do GTB, folhas, painel TCO, relatórios e exportação — 0.1.152
+
+**Pedido.** Fazer o login do eSAJ na própria tela do sistema; guardar em cada processo a folha da incineração ou destruição; criar relatórios sobre a situação depois da análise; criar uma aba para exportar em Excel e PDF com a mesma estrutura da importação, com cabeçalho e documento melhorados; e criar um painel com a situação dos processos de TCO da unidade.
+
+**Login.** O cartão “Acesso ao eSAJ” pede CPF e senha; quando o eSAJ pede o token, o campo aparece no mesmo cartão. O navegador trabalha em segundo plano. A senha e o token ficam só na memória durante a entrada e não são gravados; o GTB guarda apenas o último CPF neste navegador. Senha ou token recusados aparecem na tela; se a sessão expirar durante a leitura, a consulta para e “Consultar pendentes” continua de onde parou.
+
+**Folha do pedido.** Para cada movimentação de incineração ou destruição com documento vinculado, o GTB baixa o PDF do eSAJ (ou, se o eSAJ só mostrar o documento numa página, guarda a página em PDF, marcada como “captura”) em `data/esaj/documentos`. O processo mostra o botão “Folha” com a data; sem documento vinculado, aparece “Sem folha vinculada no eSAJ”.
+
+**Painel TCO.** Aba própria com lista importada à parte (XLSX ou CSV), consulta no eSAJ, quadro com o total por situação (em andamento, arquivado, extinto, suspenso etc.), pendências e não encontrados, além dos mesmos filtros, busca e detalhe da lista principal.
+
+**Relatórios.** Aba com os números da lista escolhida (principal ou TCO): processos, consultados, pedidos de incineração e de destruição, drogas e armas citadas, folhas salvas; distribuição por situação no eSAJ, andamento da consulta, vara e ano do processo; e a relação dos processos com pedido, com acesso à folha.
+
+**Exportação.** Aba “Exportar Excel e PDF”. A lista sai com as mesmas colunas e a mesma ordem da planilha importada, mais situação, classe, vara, pedido, data e movimentação do pedido, folha salva e última movimentação. O Excel tem as abas Lista com situação, Com pedido, Resumo e Memória, com cabeçalho institucional. O PDF tem o cabeçalho da PM/AL e do 10º BPM, emissão, arquivo, importação e responsável, quadro-resumo, situação dos processos, relação dos pedidos e a lista na estrutura importada, em A4 paisagem. É possível exportar só os processos com pedido.
+
+**Validação.** Testes do backend do eSAJ (17, incluindo login com CPF, senha e token numa tela sintética do eSAJ interceptada no navegador, sem acesso ao TJAL) e do frontend (166) aprovados; telas e relatório conferidos no navegador com dados sintéticos. O teste com o eSAJ real e o token continua pendente. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## Acesso ao módulo eSAJ pela rede local — 0.1.151
 

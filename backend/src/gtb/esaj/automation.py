@@ -1,12 +1,14 @@
-"""Sessão do eSAJ (TJAL) aberta em janela visível; o próprio usuário digita login, senha e token.
+"""Sessão do eSAJ (TJAL) operada em segundo plano a partir da tela do GTB.
 
-O GTB não recebe nem guarda as credenciais do eSAJ: apenas detecta que a sessão foi aberta e,
-a pedido, lê a página pública de cada processo da lista importada.
+O usuário informa CPF e senha no GTB e, quando o eSAJ pedir, o token. As credenciais ficam só na
+memória durante o login e não são gravadas. A leitura de cada processo guarda a situação, as
+movimentações e a folha (documento) vinculada à movimentação de incineração ou destruição.
 """
 
 from __future__ import annotations
 
 import queue
+import re
 import threading
 import time
 from pathlib import Path
@@ -19,14 +21,28 @@ from gtb.esaj.cases import EsajStore, result_from_page
 
 ESAJ_ORIGIN = "https://www2.tjal.jus.br"
 LOGIN_URL = ESAJ_ORIGIN + "/esaj?servico=190090"
-LOGIN_TIMEOUT_SECONDS = 15 * 60
+LOGIN_TIMEOUT_SECONDS = 60
+TOKEN_TIMEOUT_SECONDS = 10 * 60
 PAUSE_BETWEEN_PROCESSES = 1.5
-BUSY = {"opening", "reading", "cancelling"}
+MAX_DOCUMENTS_PER_PROCESS = 5
+MAX_DOCUMENT_BYTES = 30 * 1024 * 1024
 
+# Situação da tela de entrada: formulário de senha, pedido de token, sessão aberta ou erro.
 LOGIN_STATE_SCRIPT = """() => {
-  const onLogin = /sajcas\\/login/i.test(location.href) || !!document.querySelector('input[type="password"]');
-  const logout = !!document.querySelector('a[href*="logout" i], a[href*="sair" i]');
-  return { onLogin, logout };
+  const shown = el => !!el && !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const text = el => (el ? (el.innerText || el.textContent || '') : '').replace(/\\s+/g, ' ').trim();
+  const password = [...document.querySelectorAll('input[type="password"]')].some(shown);
+  const fields = [...document.querySelectorAll('input')].filter(input => shown(input)
+    && ['text', 'number', 'tel', ''].includes((input.getAttribute('type') || '').toLowerCase()));
+  const body = text(document.body);
+  const errorBox = [...document.querySelectorAll('.mensagemErro, #mensagemRetorno, .alert-danger, .erro, #spwTabelaMensagem, .aviso')]
+    .map(text).find(Boolean) || '';
+  return {
+    password,
+    token: !password && fields.length > 0 && /token|c[oó]digo|verifica[cç][aã]o|autentica[cç][aã]o|duas etapas/i.test(body),
+    logout: !!document.querySelector('a[href*="logout" i], a[href*="sair" i]'),
+    error: errorBox.slice(0, 200),
+  };
 }"""
 
 # Leitura da página do processo (consulta de 1º e 2º grau do eSAJ), com seletores alternativos.
@@ -39,9 +55,14 @@ EXTRACT_SCRIPT = """() => {
     }
     return '';
   };
+  const documentLink = row => {
+    const link = row.querySelector('a[href*="abrirDocumentoVinculadoMovimentacao"], a.linkMovVincProc, a[href*="getPDF"], a[href*="pastadigital"]');
+    return link ? link.href : '';
+  };
   const rows = selector => [...document.querySelectorAll(selector + ' tr')].map(row => ({
     data: text(row.querySelector('.dataMovimentacao, .dataMovimentacaoProcesso, td:first-child')),
     descricao: text(row.querySelector('.descricaoMovimentacao, .descricaoMovimentacaoProcesso, td:last-child')),
+    link: documentLink(row),
   })).filter(move => move.descricao);
   const all = rows('#tabelaTodasMovimentacoes');
   const body = text(document.body);
@@ -60,6 +81,22 @@ EXTRACT_SCRIPT = """() => {
     loginNecessario: /sajcas\\/login/i.test(location.href),
   };
 }"""
+
+# Endereço do PDF dentro do visualizador de documentos do eSAJ, quando houver.
+PDF_SOURCE_SCRIPT = """() => [...document.querySelectorAll('iframe[src], embed[src], object[data], a[href]')]
+  .map(el => el.src || el.data || el.href || '')
+  .filter(url => /getPDF|\\.pdf(\\?|$)|abrirDocumento/i.test(url))"""
+
+USERNAME_SELECTORS = ("#usernameForm", "input[name='username']", "input[name='login']",
+                      "input[name*='cpf' i]", "input[type='text']")
+PASSWORD_SELECTORS = ("#passwordForm", "input[name='password']", "input[type='password']")
+LOGIN_BUTTONS = ("#pbEntrar", "button[type='submit']", "input[type='submit']")
+TOKEN_SELECTORS = ("#tokenInformado", "input[name*='token' i]", "input[id*='token' i]",
+                   "input[name*='codigo' i]", "input[id*='codigo' i]", "input[type='number']",
+                   "input[type='text']")
+TOKEN_BUTTONS = ("#btnEnviarToken", "#pbEnviar", "button[type='submit']", "input[type='submit']",
+                 "button:has-text('Enviar')", "button:has-text('Validar')",
+                 "button:has-text('Confirmar')", "button:has-text('Entrar')")
 
 
 def search_urls(number: str) -> list[str]:
@@ -87,14 +124,24 @@ def page_has_data(data: dict) -> bool:
     return bool(data.get("movimentos") or data.get("situacao") or data.get("classe"))
 
 
+def esaj_url(url: str) -> bool:
+    return isinstance(url, str) and url.startswith(ESAJ_ORIGIN + "/")
+
+
+def check_login(cpf: str, password: str) -> None:
+    if not re.fullmatch(r"\d{11}", cpf or "") or not password or len(password) > 200:
+        raise ValueError("Informe os 11 dígitos do CPF e a senha do eSAJ.")
+
+
 class EsajCancelled(Exception):
-    """Leitura interrompida pelo usuário."""
+    """Sessão encerrada pelo usuário."""
 
 
 class EsajManager:
     def __init__(self, store: EsajStore, data_dir: Path, on_consult=None):
         self.store = store
         self.profile_dir = data_dir / "esaj" / "browser-profile"
+        self.documents_dir = data_dir / "esaj" / "documentos"
         self.on_consult = on_consult
         self.lock = threading.RLock()
         self.commands: queue.Queue = queue.Queue()
@@ -107,11 +154,13 @@ class EsajManager:
         self.done = 0
         self.total = 0
         self.current = ""
+        self.list_name = ""
 
     def status(self) -> dict:
         with self.lock:
             return {"phase": self.phase, "message": self.message, "done": self.done,
                     "total": self.total, "current": self.current, "owner": self.owner,
+                    "list": self.list_name,
                     "session_active": bool(self.worker and self.worker.is_alive())}
 
     def _set(self, phase: str, message: str, **values) -> None:
@@ -124,39 +173,46 @@ class EsajManager:
         if self.worker and self.worker.is_alive() and self.owner and self.owner != owner:
             raise ValueError("A sessão do eSAJ pertence a outro perfil local.")
 
-    def start(self, owner: str) -> dict:
+    def start(self, owner: str, cpf: str, password: str) -> dict:
         with self.lock:
             self._check_owner(owner)
             if self.worker and self.worker.is_alive():
                 return self.status()
+            check_login(cpf, password)
             self.commands = queue.Queue()
             self.stop.clear()
             self.cancel_requested.clear()
             self.owner = owner
-            self._set("opening", "Abrindo a janela de login do eSAJ…", done=0, total=0, current="")
-            self.worker = threading.Thread(target=self._run, daemon=True)
+            self._set("opening", "Entrando no eSAJ…", done=0, total=0, current="", list_name="")
+            self.worker = threading.Thread(target=self._run, args=(cpf, password), daemon=True)
             self.worker.start()
         return self.status()
 
-    def confirm_login(self, owner: str) -> dict:
+    def submit_token(self, owner: str, token: str) -> dict:
         self._check_owner(owner)
-        if self.status()["phase"] != "login":
-            raise ValueError("Não há login do eSAJ aguardando confirmação.")
-        self.commands.put(("confirm", None))
+        if not re.fullmatch(r"[\w-]{4,32}", token or ""):
+            raise ValueError("Confira o token informado.")
+        if self.status()["phase"] != "token":
+            raise ValueError("O eSAJ ainda não pediu o token.")
+        self.commands.put(("token", token))
+        self._set("verifying", "Token enviado. Aguardando confirmação do eSAJ…")
         return self.status()
 
-    def consult(self, owner: str, only_pending: bool) -> dict:
+    def consult(self, owner: str, only_pending: bool, store: EsajStore | None = None,
+                list_name: str = "principal") -> dict:
+        store = store or self.store
         with self.lock:
             self._check_owner(owner)
             if not (self.worker and self.worker.is_alive()) or self.phase != "ready":
                 raise ValueError("Entre no eSAJ e aguarde a sessão ficar pronta antes de consultar.")
-            numbers = self.store.numbers(only_pending)
+            numbers = store.numbers(only_pending)
             if not numbers:
                 raise ValueError("Não há processos do TJAL para consultar nesta lista."
                                  if not only_pending else "Todos os processos da lista já foram consultados.")
             self.cancel_requested.clear()
-            self._set("reading", "Consultando processos no eSAJ…", done=0, total=len(numbers), current="")
-            self.commands.put(("consult", numbers))
+            self._set("reading", "Consultando processos no eSAJ…", done=0, total=len(numbers),
+                      current="", list_name=list_name)
+            self.commands.put(("consult", (store, numbers)))
         if self.on_consult:
             self.on_consult(owner, len(numbers))
         return self.status()
@@ -177,11 +233,11 @@ class EsajManager:
             self._set("idle", "Sessão do eSAJ fechada.")
         return self.status()
 
-    def _run(self) -> None:
+    def _run(self, cpf: str, password: str) -> None:
         try:
             with sync_playwright() as playwright:
                 self.profile_dir.mkdir(parents=True, exist_ok=True)
-                options = {"headless": False, "no_viewport": True}
+                options = {"headless": True, "accept_downloads": True}
                 try:
                     context = playwright.chromium.launch_persistent_context(
                         str(self.profile_dir), channel="chrome", **options)
@@ -190,8 +246,8 @@ class EsajManager:
                         str(self.profile_dir), channel="msedge", **options)
                 try:
                     page = context.pages[0] if context.pages else context.new_page()
-                    page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=60000)
-                    self._await_login(page)
+                    self._login(page, cpf, password)
+                    password = ""
                     self._set("ready", "Sessão do eSAJ ativa. Importe a lista e consulte os processos.")
                     while not self.stop.is_set() and not page.is_closed():
                         try:
@@ -201,7 +257,7 @@ class EsajManager:
                         if command == "disconnect":
                             break
                         if command == "consult":
-                            self._consult(page, value)
+                            self._consult(page, *value)
                 finally:
                     try:
                         context.close()
@@ -211,53 +267,112 @@ class EsajManager:
             pass
         except PlaywrightError:
             if not self.stop.is_set():
-                self._set("error", "A janela do eSAJ foi fechada ou o navegador falhou. Entre novamente.")
+                self._set("error", "O navegador não concluiu a etapa: " + self.status()["message"])
         except (ValueError, OSError, TimeoutError) as error:
             if not self.stop.is_set():
                 self._set("error", str(error))
         finally:
             with self.lock:
                 self.owner = ""
-                if self.stop.is_set() or self.phase not in {"error"}:
+                if self.stop.is_set() or self.phase != "error":
                     self.phase, self.message = "idle", "Sessão do eSAJ fechada."
 
-    def _await_login(self, page) -> None:
-        self._set("login", "Na janela do eSAJ que abriu, informe login, senha e token. "
-                           "O GTB continua sozinho ao detectar a entrada.")
-        deadline = time.monotonic() + LOGIN_TIMEOUT_SECONDS
-        while time.monotonic() < deadline:
-            if self.stop.is_set() or page.is_closed():
-                raise EsajCancelled()
-            try:
-                command, _ = self.commands.get(timeout=1)
-                if command == "disconnect":
-                    raise EsajCancelled()
-                if command == "confirm":
-                    return
-            except queue.Empty:
-                pass
-            if any(self._logged_in(open_page) for open_page in page.context.pages):
-                return
-        raise TimeoutError("O login no eSAJ não foi concluído em 15 minutos.")
+    @staticmethod
+    def _state(page) -> dict:
+        try:
+            return page.evaluate(LOGIN_STATE_SCRIPT)
+        except PlaywrightError:
+            return {}  # página trocando de endereço
 
     @staticmethod
-    def _logged_in(page) -> bool:
-        try:
-            state = page.evaluate(LOGIN_STATE_SCRIPT)
-        except PlaywrightError:
-            return False  # página trocando de endereço durante o login
-        return bool(state.get("logout")) and not state.get("onLogin")
+    def _first_visible(page, selectors: tuple[str, ...]):
+        for selector in selectors:
+            locator = page.locator(selector)
+            for index in range(min(locator.count(), 5)):
+                candidate = locator.nth(index)
+                if candidate.is_visible():
+                    return candidate
+        return None
 
-    def _consult(self, page, numbers: list[str]) -> None:
-        index = 0
-        while index < len(numbers):
+    def _submit(self, page, buttons: tuple[str, ...], field) -> None:
+        button = self._first_visible(page, buttons)
+        if button:
+            button.click()
+        else:
+            field.press("Enter")
+
+    def _login(self, page, cpf: str, password: str) -> None:
+        page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=60000)
+        self._settle(page)
+        state = self._state(page)
+        if state.get("logout") and not state.get("password"):
+            return  # sessão ainda válida no perfil local do navegador
+        username = self._first_visible(page, USERNAME_SELECTORS)
+        secret = self._first_visible(page, PASSWORD_SELECTORS)
+        if not username or not secret:
+            raise ValueError("A tela de login do eSAJ não foi reconhecida. Tente novamente em instantes.")
+        username.fill(cpf)
+        secret.fill(password)
+        self._set("verifying", "Conferindo CPF e senha no eSAJ…")
+        self._submit(page, LOGIN_BUTTONS, secret)
+        self._await_access(page)
+
+    def _await_access(self, page) -> None:
+        deadline = time.monotonic() + LOGIN_TIMEOUT_SECONDS
+        while time.monotonic() < deadline:
+            if self.stop.is_set():
+                raise EsajCancelled()
+            time.sleep(1)
+            state = self._state(page)
+            if state.get("logout") and not state.get("password") and not state.get("token"):
+                return
+            if state.get("token"):
+                self._token_step(page)
+                return
+            if state.get("password") and state.get("error"):
+                raise ValueError(f"O eSAJ recusou o login: {state['error']}")
+        raise TimeoutError("O eSAJ não confirmou o login. Confira CPF e senha e tente de novo.")
+
+    def _token_step(self, page) -> None:
+        message = "O eSAJ pediu o token. Informe o código recebido no campo abaixo."
+        while True:
+            self._set("token", message)
+            deadline = time.monotonic() + TOKEN_TIMEOUT_SECONDS
+            token = ""
+            while not token:
+                if self.stop.is_set() or time.monotonic() > deadline:
+                    raise EsajCancelled() if self.stop.is_set() else TimeoutError(
+                        "O token não foi informado em 10 minutos. Entre novamente.")
+                try:
+                    command, value = self.commands.get(timeout=1)
+                except queue.Empty:
+                    continue
+                if command == "disconnect":
+                    raise EsajCancelled()
+                if command == "token":
+                    token = value
+            field = self._first_visible(page, TOKEN_SELECTORS)
+            if not field:
+                raise ValueError("O campo do token não foi encontrado na tela do eSAJ.")
+            field.fill(token)
+            self._submit(page, TOKEN_BUTTONS, field)
+            for _ in range(LOGIN_TIMEOUT_SECONDS):
+                time.sleep(1)
+                state = self._state(page)
+                if state.get("logout") and not state.get("token") and not state.get("password"):
+                    return
+                if state.get("token") and state.get("error"):
+                    break
+            message = "O eSAJ não aceitou o token. Confira o código e envie de novo."
+
+    def _consult(self, page, store: EsajStore, numbers: list[str]) -> None:
+        for index, number in enumerate(numbers):
             if self.stop.is_set():
                 return
             if self.cancel_requested.is_set():
                 self._set("ready", f"Consulta interrompida: {index} de {len(numbers)} processos lidos.",
                           current="")
                 return
-            number = numbers[index]
             self._set("reading", f"Consultando {number} ({index + 1} de {len(numbers)})…",
                       current=number, done=index)
             try:
@@ -267,13 +382,13 @@ class EsajManager:
                     raise
                 data = None
             if data and data.get("loginNecessario"):
-                self._await_login(page)  # sessão expirou: espera novo login e repete o processo
-                self._set("reading", "Sessão retomada. Continuando a consulta…")
-                continue
+                raise ValueError("A sessão do eSAJ expirou. Entre novamente e use “Consultar pendentes” "
+                                 "para continuar de onde parou.")
             result = (result_from_page(data) if data else
                       {"estado": "erro", "erro": "O eSAJ não respondeu a tempo para este processo."})
-            self.store.save_result(number, result)
-            index += 1
+            if result.get("pedido_destruicao"):
+                result["documentos"] = self._save_documents(page, number, result["movimentos_destruicao"])
+            store.save_result(number, result)
             time.sleep(PAUSE_BETWEEN_PROCESSES)
         self._set("ready", f"Consulta concluída: {len(numbers)} processos lidos.", done=len(numbers),
                   current="")
@@ -284,17 +399,66 @@ class EsajManager:
             data = self._load(page, url)
             if data.get("lista") and not page_has_data(data):
                 href = choose_link(data["lista"], number)
-                if href.startswith(ESAJ_ORIGIN + "/"):
+                if esaj_url(href):
                     data = self._load(page, href)
             if page_has_data(data) or data.get("loginNecessario") or data.get("segredo"):
                 return data
         return data
 
-    @staticmethod
-    def _load(page, url: str) -> dict:
-        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+    def _settle(self, page) -> None:
         try:
             page.wait_for_load_state("networkidle", timeout=15000)
         except PlaywrightError:
             pass
+
+    def _load(self, page, url: str) -> dict:
+        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        self._settle(page)
         return page.evaluate(EXTRACT_SCRIPT)
+
+    def _save_documents(self, page, number: str, hits: list[dict]) -> list[dict]:
+        """Baixa a folha vinculada a cada movimentação de incineração ou destruição."""
+        folder = self.documents_dir / "".join(char for char in number if char.isdigit())
+        saved = []
+        for index, hit in enumerate(hits[:MAX_DOCUMENTS_PER_PROCESS], start=1):
+            link = hit.get("link", "")
+            if not esaj_url(link):
+                continue
+            target = folder / f"{index}.pdf"
+            try:
+                origin = self._fetch_document(page, link, target)
+            except (PlaywrightError, OSError):
+                origin = ""
+            if origin:
+                saved.append({"id": str(index), "data": hit.get("data", ""),
+                              "descricao": hit.get("descricao", "")[:300], "origem": origin,
+                              "tamanho": target.stat().st_size})
+        return saved
+
+    def _fetch_document(self, page, link: str, target: Path) -> str:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if self._save_pdf(page, link, target):
+            return "pdf"
+        viewer = page.context.new_page()
+        try:
+            viewer.goto(link, wait_until="domcontentloaded", timeout=60000)
+            self._settle(viewer)
+            for source in viewer.evaluate(PDF_SOURCE_SCRIPT)[:5]:
+                if esaj_url(source) and self._save_pdf(page, source, target):
+                    return "pdf"
+            # Sem PDF direto: guarda a página do documento como PDF (captura).
+            viewer.pdf(path=str(target), format="A4", print_background=True)
+            return "captura"
+        finally:
+            viewer.close()
+
+    @staticmethod
+    def _save_pdf(page, url: str, target: Path) -> bool:
+        response = page.context.request.get(url, timeout=60000)
+        if not response.ok:
+            return False
+        body = response.body()
+        if not body.startswith(b"%PDF") or len(body) > MAX_DOCUMENT_BYTES:
+            return False
+        target.write_bytes(body)
+        return True

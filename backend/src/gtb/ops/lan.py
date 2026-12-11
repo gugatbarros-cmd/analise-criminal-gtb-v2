@@ -14,7 +14,7 @@ from pathlib import Path
 PORT = 8000
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 # Rotas que uma conta eSAJ pode usar a partir de outro computador.
-REMOTE_GET_PREFIXES = ("/esaj/status", "/esaj/processes")
+REMOTE_GET_PREFIXES = ("/esaj/status", "/esaj/processes", "/esaj/export")
 REMOTE_POST_PATHS = {"/auth/login", "/auth/logout", "/auth/password", "/audit/activity"}
 REMOTE_GET_PATHS = {"/auth/me"}
 

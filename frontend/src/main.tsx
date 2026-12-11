@@ -366,7 +366,7 @@ function App() {
         <main className="shell">
           <div className="panel">
             <Suspense fallback={<p role="status">Carregando módulo eSAJ…</p>}>
-              <EsajProcesses canOperate={!isRemoteAccess()} />
+              <EsajProcesses canOperate={!isRemoteAccess()} username={auth.data?.username} />
             </Suspense>
           </div>
         </main>
@@ -740,7 +740,7 @@ function App() {
           <div id="esaj" className="panel">
             {!demo && !isCloud ? (
               <Suspense fallback={<p role="status">Carregando módulo eSAJ…</p>}>
-                <EsajProcesses canOperate={auth.data?.role !== 'viewer'} />
+                <EsajProcesses canOperate={auth.data?.role !== 'viewer'} username={auth.data?.username} />
               </Suspense>
             ) : (
               <p className="muted">
