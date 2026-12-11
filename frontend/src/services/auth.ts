@@ -1,5 +1,5 @@
 import { cloudLogin, cloudLogout, cloudUser, isCloud } from './cloud'
-export type LocalUser = { username: string; role: 'admin' | 'analyst' | 'viewer'; expires_at: string; status?: 'active' | 'revoked'; must_change_password?: boolean }
+export type LocalUser = { username: string; role: 'admin' | 'analyst' | 'viewer' | 'esaj'; expires_at: string; status?: 'active' | 'revoked'; must_change_password?: boolean }
 export type LocalSession = LocalUser & { token: string }
 
 const baseUrl = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'

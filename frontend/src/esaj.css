@@ -1,0 +1,37 @@
+/* Módulo eSAJ: processos com pedido de incineração ou destruição. */
+.esaj { border-top: 4px solid var(--legacy-blue, #0a3d75); }
+.esaj h3 { margin: 2px 0 6px; }
+.esaj-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin: 14px 0; }
+.esaj-card { padding: 14px 16px; border: 1px solid var(--legacy-border, #d8e2ec); border-radius: 12px; background: var(--legacy-surface, #fff); }
+.esaj-card .section-head { display: flex; justify-content: space-between; align-items: start; }
+.esaj .import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.esaj button.secondary { background: #fff; color: var(--legacy-blue, #0a3d75); border: 1px solid var(--legacy-blue, #0a3d75); }
+.esaj-steps { margin: 6px 0; padding-left: 20px; font-size: .84rem; }
+.esaj-dot { width: 12px; height: 12px; border-radius: 50%; background: #b8c4d0; flex: none; }
+.esaj-dot-ready, .esaj-dot-reading { background: #2f9e6b; }
+.esaj-dot-login, .esaj-dot-opening, .esaj-dot-cancelling { background: var(--legacy-gold, #dda928); }
+.esaj-dot-error { background: #c0392b; }
+.esaj-file { display: grid; gap: 4px; font-size: .82rem; font-weight: 700; margin-top: 8px; }
+.esaj-progress { height: 8px; border-radius: 6px; background: #eef1f4; overflow: hidden; margin: 8px 0; }
+.esaj-progress span { display: block; height: 100%; background: var(--legacy-blue, #0a3d75); transition: width .4s; }
+.esaj-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; margin: 16px 0 8px; }
+.esaj-filters label { display: grid; gap: 4px; font-size: .82rem; font-weight: 700; }
+.esaj-filters input { min-width: 260px; }
+.esaj-selection { font-size: .84rem; }
+.esaj-table { width: 100%; border-collapse: collapse; font-size: .84rem; }
+.esaj-table th { text-align: left; padding: 8px; background: #eef4fb; border-bottom: 2px solid var(--legacy-border, #d8e2ec); }
+.esaj-table td { vertical-align: top; padding: 8px; border-bottom: 1px solid var(--legacy-border, #d8e2ec); }
+.esaj-table td > small, .esaj-table td > time { display: block; }
+.esaj-table small { color: var(--legacy-muted, #657b90); font-size: .76rem; margin-top: 2px; max-width: 420px; }
+.esaj-table tr.esaj-row-hit td:first-child { box-shadow: inset 4px 0 0 #c0392b; }
+.esaj-badge { display: inline-block; padding: 3px 8px; border-radius: 8px; font-weight: 700; font-size: .76rem; background: #fdecea; color: #a8281c; }
+.esaj-state { display: inline-block; padding: 2px 8px; border-radius: 8px; font-size: .76rem; background: #eef1f4; color: #3d5266; }
+.esaj-state-erro, .esaj-state-restrito { background: #fff6dd; color: #8a6100; }
+.esaj-term { color: var(--legacy-blue, #0a3d75) !important; font-weight: 700; }
+.esaj-detail { padding: 6px 4px; }
+.esaj-moves { margin: 6px 0 0; padding-left: 18px; max-height: 340px; overflow: auto; }
+.esaj-moves li { margin-bottom: 4px; }
+.esaj-moves time { font-weight: 700; margin-right: 6px; }
+.esaj-moves .esaj-hit { background: #fdecea; border-radius: 4px; }
+.esaj-shell-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 20px; background: var(--legacy-header, #0a2a4f); color: #fff; }
+.esaj-shell-header button { background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, .6); }

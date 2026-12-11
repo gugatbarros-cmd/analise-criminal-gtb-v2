@@ -25,18 +25,24 @@ from gtb.ai.ollama import OllamaClient, OllamaError, OllamaUnavailable, suggeste
 from gtb.ai.similar import EmbeddingJob, suggested_embedding_model
 from gtb.cad.automation import CadImportManager
 from gtb.db.store import MAX_UPLOAD_BYTES, Store
+from gtb.esaj.automation import EsajManager
+from gtb.esaj.cases import MAX_LIST_BYTES, EsajStore, read_list
 from gtb.ingestion.adapters.normalize import SOURCES
 from gtb.ops.auto_update import AutoUpdater, latest_release_version
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.149"
+APP_VERSION = "0.1.150"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
 auth_manager = AuthManager(DATA_DIR / "auth.sqlite3")
 cloud_sync = CloudSync(store, DATA_DIR, APP_VERSION)
 cad_import = CadImportManager(store, DATA_DIR, lambda: (cloud_sync.start(), cloud_sync.wake.set()))
+# Processos do eSAJ: somente locais, fora da sincronização online.
+esaj_store = EsajStore(DATA_DIR)
+esaj = EsajManager(esaj_store, DATA_DIR, lambda username, count: auth_manager.log_activity(
+    username, "esaj_consulta", f"{count} processos enviados para consulta"))
 update_lock = threading.Lock()
 update_process: subprocess.Popen | None = None
 prefetch_process: subprocess.Popen | None = None
@@ -80,7 +86,18 @@ def require_writer(request: Request) -> None:
         raise HTTPException(403, "Perfil somente para consulta")
 
 
+def require_esaj_operator(request: Request) -> None:
+    if demo_mode():
+        raise HTTPException(403, "Módulo eSAJ indisponível na demonstração")
+    user = getattr(request.state, "user", None)
+    if not user or user["role"] not in {"admin", "analyst", "esaj"}:
+        raise HTTPException(403, "Perfil sem permissão para consultar o eSAJ")
+
+
 ADMIN_ONLY = [Depends(require_admin)]
+ESAJ_OPERATORS = [Depends(require_esaj_operator)]
+# Conta exclusiva do eSAJ: só vê o próprio módulo e a manutenção da própria sessão.
+ESAJ_ROLE_PATHS = {"/auth/me", "/auth/password", "/auth/logout"}
 WRITERS_ONLY = [Depends(require_writer)]
 
 
@@ -242,7 +259,7 @@ async def authorize(request: Request, call_next):
                               or path.startswith("/assets/"))):
         response = await call_next(request)
     elif demo_mode():
-        if request.method != "GET" or path.startswith(("/auth/", "/audit/", "/ai/", "/assistant/", "/mvi/cad/reviews", "/cad/iml",
+        if request.method != "GET" or path.startswith(("/auth/", "/audit/", "/ai/", "/assistant/", "/mvi/cad/reviews", "/cad/iml", "/esaj/",
                                                          "/map/location-reviews")):
             return JSONResponse({"detail": "Demonstração somente para consulta"}, status_code=403)
         response = await call_next(request)
@@ -259,9 +276,11 @@ async def authorize(request: Request, call_next):
             return JSONResponse({"detail": "Sessão inválida ou expirada"}, status_code=401)
         if user.get("must_change_password") and path not in {"/auth/me", "/auth/password", "/auth/logout"}:
             return JSONResponse({"detail": "Troque a senha temporária antes de continuar"}, status_code=403)
+        if user["role"] == "esaj" and path not in ESAJ_ROLE_PATHS and not path.startswith("/esaj/"):
+            return JSONResponse({"detail": "Esta conta acessa somente o módulo eSAJ"}, status_code=403)
         request.state.user = user
         request.state.token = token
-        data_operation = request.method == "POST" and path.startswith(("/imports/", "/cad/"))
+        data_operation = request.method == "POST" and path.startswith(("/imports/", "/cad/", "/esaj/"))
         if data_operation:
             auto_updater.touch()
             with update_lock:
@@ -626,10 +645,11 @@ def me(request: Request) -> dict:
 
 @app.post("/auth/logout")
 def logout(request: Request) -> dict:
-    try:
-        cad_import.disconnect(request.state.user["username"])
-    except ValueError:
-        pass
+    for session in (cad_import, esaj):
+        try:
+            session.disconnect(request.state.user["username"])
+        except ValueError:
+            pass
     auth_manager.revoke(request.state.token)
     return {"status": "ok"}
 
@@ -692,6 +712,90 @@ def list_activity(page: int = Query(1, ge=1, le=100_000),
                   size: int = Query(50, ge=1, le=200)) -> dict:
     items, total = auth_manager.activity(size, (page - 1) * size)
     return {"items": items, "total": total, "page": page, "size": size}
+
+
+class EsajConsultRequest(BaseModel):
+    only_pending: bool = True
+
+
+@app.get("/esaj/status")
+def esaj_status() -> dict:
+    return esaj.status()
+
+
+@app.post("/esaj/session", dependencies=ESAJ_OPERATORS)
+def esaj_open(request: Request) -> dict:
+    try:
+        return esaj.start(request_username(request))
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@app.post("/esaj/session/confirm", dependencies=ESAJ_OPERATORS)
+def esaj_confirm(request: Request) -> dict:
+    try:
+        return esaj.confirm_login(request_username(request))
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@app.post("/esaj/session/close", dependencies=ESAJ_OPERATORS)
+def esaj_close(request: Request) -> dict:
+    try:
+        return esaj.disconnect(request_username(request))
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@app.post("/esaj/list", dependencies=ESAJ_OPERATORS)
+async def esaj_import_list(request: Request) -> dict:
+    if esaj.status()["phase"] in {"reading", "cancelling"}:
+        raise HTTPException(409, "Aguarde a consulta em andamento terminar antes de trocar a lista.")
+    content = await request.body()
+    if len(content) > MAX_LIST_BYTES:
+        raise HTTPException(413, "O arquivo passa de 8 MB.")
+    filename = unquote(request.headers.get("x-filename", "lista.xlsx"))
+    try:
+        numbers = read_list(filename, content)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    username = request_username(request)
+    auth_manager.log_activity(username, "esaj_lista", f"{filename[:120]}: {len(numbers)} processos")
+    return esaj_store.import_list(filename, numbers, username)
+
+
+@app.post("/esaj/consult", dependencies=ESAJ_OPERATORS)
+def esaj_consult(body: EsajConsultRequest, request: Request) -> dict:
+    try:
+        return esaj.consult(request_username(request), body.only_pending)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@app.post("/esaj/consult/cancel", dependencies=ESAJ_OPERATORS)
+def esaj_cancel(request: Request) -> dict:
+    try:
+        return esaj.cancel(request_username(request))
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@app.get("/esaj/processes")
+def esaj_processes(filter: str = Query("todos", max_length=20),
+                   situacao: str = Query("", max_length=80),
+                   term: str = Query("", max_length=120)) -> dict:
+    try:
+        return esaj_store.query(filter, situacao, term)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.get("/esaj/processes/{number}")
+def esaj_process(number: str) -> dict:
+    item = esaj_store.detail(number)
+    if not item:
+        raise HTTPException(404, "Processo fora da lista importada.")
+    return item
 
 
 @app.get("/sources")

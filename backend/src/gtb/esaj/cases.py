@@ -1,0 +1,255 @@
+"""Lista local de processos do eSAJ (TJAL) e identificação de pedidos de destruição.
+
+Os dados ficam só neste computador (``data/esaj``) e não entram na sincronização online.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import re
+import threading
+import unicodedata
+from datetime import UTC, datetime
+from pathlib import Path
+
+from openpyxl import load_workbook
+
+MAX_LIST_BYTES = 8 * 1024 * 1024
+MAX_PROCESSES = 2000
+# Número único do CNJ: NNNNNNN-DD.AAAA.J.TR.OOOO (aceita o número sem pontuação).
+CNJ = re.compile(r"(?<!\d)(\d{7})-?(\d{2})\.?(\d{4})\.?(\d)\.?(\d{2})\.?(\d{4})(?!\d)")
+TJAL = ("8", "02")
+STATES = {"pendente", "consultado", "nao_encontrado", "restrito", "fora_tjal", "erro"}
+FILTERS = {"todos", "com_pedido", "incineracao", "destruicao", "sem_pedido", "pendentes"}
+KINDS = {
+    "incineracao": re.compile(r"\bincinera\w*|\bincinere\w*"),
+    "destruicao": re.compile(r"\bdestru\w*"),
+}
+OBJECTS = {
+    "drogas": re.compile(r"\bdroga|entorpecente|\bmaconha|\bcocaina|\bcrack\b|substancia"),
+    "armas": re.compile(r"\barma\b|\barmas\b|\barmamento|\bmunic(?:ao|oes)|\bespingarda|\brevolver|\bpistola"),
+}
+
+
+def fold(text: str) -> str:
+    """Minúsculas sem acentos, para comparar termos com ou sem acentuação."""
+    normalized = unicodedata.normalize("NFKD", str(text or "").lower())
+    return "".join(char for char in normalized if not unicodedata.combining(char))
+
+
+def format_cnj(match: re.Match) -> str:
+    seq, dv, year, justice, court, origin = match.groups()
+    return f"{seq}-{dv}.{year}.{justice}.{court}.{origin}"
+
+
+def cnj_valid(number: str) -> bool:
+    """Confere o dígito verificador (módulo 97, Resolução CNJ 65/2008)."""
+    match = CNJ.fullmatch(number)
+    if not match:
+        return False
+    seq, dv, year, justice, court, origin = match.groups()
+    return 98 - int(f"{seq}{year}{justice}{court}{origin}00") % 97 == int(dv)
+
+
+def extract_numbers(text: str) -> list[str]:
+    """Números CNJ válidos do texto, na ordem em que aparecem e sem repetição."""
+    seen: dict[str, None] = {}
+    for match in CNJ.finditer(text):
+        number = format_cnj(match)
+        if cnj_valid(number):
+            seen.setdefault(number, None)
+    return list(seen)
+
+
+def read_list(filename: str, content: bytes) -> list[str]:
+    """Lê números de processo de qualquer célula de uma planilha XLSX ou CSV."""
+    if not content:
+        raise ValueError("O arquivo está vazio.")
+    if len(content) > MAX_LIST_BYTES:
+        raise ValueError("O arquivo passa de 8 MB.")
+    suffix = Path(filename).suffix.lower()
+    if suffix == ".csv":
+        try:
+            text = content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = content.decode("cp1252")
+        cells = [cell for row in csv.reader(io.StringIO(text), delimiter=_delimiter(text)) for cell in row]
+    elif suffix == ".xlsx":
+        try:
+            workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+        except Exception as error:  # openpyxl usa várias exceções para arquivos inválidos
+            raise ValueError("Não foi possível abrir a planilha XLSX.") from error
+        cells = [str(value) for sheet in workbook for row in sheet.iter_rows(values_only=True)
+                 for value in row if value is not None]
+        workbook.close()
+    else:
+        raise ValueError("Envie a lista em planilha XLSX ou CSV.")
+    numbers = extract_numbers("\n".join(cells))
+    if not numbers:
+        raise ValueError("Nenhum número de processo válido (formato CNJ) foi encontrado no arquivo.")
+    if len(numbers) > MAX_PROCESSES:
+        raise ValueError(f"A lista tem {len(numbers)} processos; o limite por importação é {MAX_PROCESSES}.")
+    return numbers
+
+
+def _delimiter(text: str) -> str:
+    try:
+        return csv.Sniffer().sniff(text[:4096], delimiters=",;\t").delimiter
+    except csv.Error:
+        return ";"
+
+
+def classify(movements: list[dict]) -> dict:
+    """Marca as movimentações que citam incineração ou destruição e o material envolvido."""
+    hits = []
+    kinds: set[str] = set()
+    objects: set[str] = set()
+    for movement in movements:
+        text = fold(movement.get("descricao", ""))
+        found = sorted(kind for kind, pattern in KINDS.items() if pattern.search(text))
+        if not found:
+            continue
+        kinds.update(found)
+        objects.update(name for name, pattern in OBJECTS.items() if pattern.search(text))
+        hits.append({"data": movement.get("data", ""), "descricao": movement.get("descricao", ""),
+                     "tipos": found})
+    return {"pedido_destruicao": bool(hits), "tipos": sorted(kinds), "materiais": sorted(objects),
+            "movimentos_destruicao": hits}
+
+
+def in_tjal(number: str) -> bool:
+    parts = number.split(".")
+    return (parts[2], parts[3]) == TJAL
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+class EsajStore:
+    """Arquivo JSON local com a lista importada e o resultado de cada consulta."""
+
+    def __init__(self, data_dir: Path):
+        self.dir = data_dir / "esaj"
+        self.file = self.dir / "processos.json"
+        self.lock = threading.RLock()
+
+    def _load(self) -> dict:
+        try:
+            data = json.loads(self.file.read_text(encoding="utf-8"))
+            if isinstance(data.get("items"), list):
+                return data
+        except (OSError, ValueError, AttributeError):
+            pass
+        return {"file_name": None, "imported_at": None, "imported_by": None, "items": []}
+
+    def _save(self, data: dict) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        temporary = self.file.with_suffix(".tmp")
+        temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        temporary.replace(self.file)
+
+    def import_list(self, filename: str, numbers: list[str], username: str) -> dict:
+        """Substitui a lista; processos já consultados mantêm o último resultado."""
+        with self.lock:
+            previous = {item["numero"]: item for item in self._load()["items"]}
+            items = [previous.get(number) or self._blank(number) for number in numbers]
+            data = {"file_name": Path(filename).name[:200], "imported_at": now(),
+                    "imported_by": username, "items": items}
+            self._save(data)
+            return self.summary(data)
+
+    @staticmethod
+    def _blank(number: str) -> dict:
+        return {"numero": number, "estado": "pendente" if in_tjal(number) else "fora_tjal",
+                "situacao": "", "classe": "", "assunto": "", "foro": "", "vara": "",
+                "ultima_movimentacao": None, "movimentos": [], "pedido_destruicao": False,
+                "tipos": [], "materiais": [], "movimentos_destruicao": [], "consultado_em": None,
+                "erro": ""}
+
+    def numbers(self, only_pending: bool) -> list[str]:
+        with self.lock:
+            return [item["numero"] for item in self._load()["items"]
+                    if item["estado"] != "fora_tjal"
+                    and (not only_pending or item["estado"] in {"pendente", "erro"})]
+
+    def save_result(self, number: str, result: dict) -> None:
+        with self.lock:
+            data = self._load()
+            for index, item in enumerate(data["items"]):
+                if item["numero"] == number:
+                    data["items"][index] = {**item, **result, "numero": number, "consultado_em": now()}
+                    self._save(data)
+                    return
+
+    def summary(self, data: dict | None = None) -> dict:
+        data = data or self._load()
+        items = data["items"]
+        return {"file_name": data["file_name"], "imported_at": data["imported_at"],
+                "imported_by": data["imported_by"], "total": len(items),
+                "consultados": sum(item["estado"] == "consultado" for item in items),
+                "pendentes": sum(item["estado"] in {"pendente", "erro"} for item in items),
+                "com_pedido": sum(item["pedido_destruicao"] for item in items),
+                "situacoes": sorted({item["situacao"] for item in items if item["situacao"]})}
+
+    def query(self, filter_name: str = "todos", situacao: str = "", term: str = "") -> dict:
+        if filter_name not in FILTERS:
+            raise ValueError("Filtro desconhecido.")
+        term_folded = fold(term.strip())[:120]
+        with self.lock:
+            data = self._load()
+        rows = []
+        for item in data["items"]:
+            if not _matches(item, filter_name, situacao):
+                continue
+            term_hits = ([movement for movement in item["movimentos"]
+                          if term_folded in fold(movement.get("descricao", ""))]
+                         if term_folded else [])
+            if term_folded and not term_hits:
+                continue
+            row = {key: value for key, value in item.items() if key != "movimentos"}
+            row["total_movimentos"] = len(item["movimentos"])
+            row["movimentos_termo"] = term_hits[:20]
+            rows.append(row)
+        return {**self.summary(data), "items": rows}
+
+    def detail(self, number: str) -> dict | None:
+        with self.lock:
+            return next((item for item in self._load()["items"] if item["numero"] == number), None)
+
+
+def _matches(item: dict, filter_name: str, situacao: str) -> bool:
+    if situacao and item["situacao"] != situacao:
+        return False
+    if filter_name == "com_pedido":
+        return item["pedido_destruicao"]
+    if filter_name in {"incineracao", "destruicao"}:
+        return filter_name in item["tipos"]
+    if filter_name == "sem_pedido":
+        return item["estado"] == "consultado" and not item["pedido_destruicao"]
+    if filter_name == "pendentes":
+        return item["estado"] != "consultado"
+    return True
+
+
+def result_from_page(page_data: dict) -> dict:
+    """Converte a leitura da página do processo no registro local."""
+    if page_data.get("loginNecessario"):
+        return {"estado": "erro", "erro": "O eSAJ pediu login novamente."}
+    movements = [{"data": str(move.get("data", ""))[:40], "descricao": str(move.get("descricao", ""))[:2000]}
+                 for move in page_data.get("movimentos") or [] if move.get("descricao")]
+    if not movements and not page_data.get("situacao") and not page_data.get("classe"):
+        if page_data.get("segredo"):
+            return {"estado": "restrito", "erro": "Processo em segredo de justiça ou sem acesso para esta conta."}
+        if page_data.get("naoEncontrado"):
+            return {"estado": "nao_encontrado", "erro": "Processo não encontrado na consulta do eSAJ."}
+        return {"estado": "erro", "erro": "A página do processo não trouxe dados reconhecíveis."}
+    return {"estado": "consultado", "erro": "",
+            "situacao": str(page_data.get("situacao", ""))[:80] or "Sem situação informada",
+            "classe": str(page_data.get("classe", ""))[:200],
+            "assunto": str(page_data.get("assunto", ""))[:200],
+            "foro": str(page_data.get("foro", ""))[:200], "vara": str(page_data.get("vara", ""))[:200],
+            "ultima_movimentacao": movements[0] if movements else None,
+            "movimentos": movements[:1000], **classify(movements)}

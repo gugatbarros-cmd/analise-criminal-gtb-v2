@@ -124,6 +124,7 @@ function DeferredRegion({ id, children }: { id: string; children: React.ReactNod
   )
 }
 const CrimeMap = lazy(() => import('./components/CrimeMap').then(module => ({ default: module.CrimeMap })))
+const EsajProcesses = lazy(() => import('./components/EsajProcesses').then(module => ({ default: module.EsajProcesses })))
 const SeizedMaterials = lazy(() => import('./components/SeizedMaterials').then(module => ({ default: module.SeizedMaterials })))
 
 function App() {
@@ -182,7 +183,9 @@ function App() {
     enabled: ['local', 'online'].includes(health.data?.mode || '') && !!token,
     retry: false,
   })
-  const canRead = demo || (auth.isSuccess && !auth.data.must_change_password)
+  // Conta externa do eSAJ: vê só o módulo eSAJ e não carrega os indicadores criminais.
+  const esajOnly = !demo && !isCloud && auth.data?.role === 'esaj'
+  const canRead = demo || (auth.isSuccess && !auth.data.must_change_password && !esajOnly)
   const canImport = !demo && !isCloud && auth.data?.role !== 'viewer'
   const [cloudError, setCloudError] = useState('')
   useEffect(() => {
@@ -335,6 +338,37 @@ function App() {
           Sair da conta
         </button>
       </main>
+    )
+
+  if (esajOnly)
+    return (
+      <>
+        <header className="esaj-shell-header">
+          <strong>GTB 2.0 · Processos eSAJ</strong>
+          <span>
+            {auth.data?.username} · v{health.data?.version || APP_VERSION}{' '}
+            <button
+              type="button"
+              onClick={() => {
+                void logout(token).finally(() => {
+                  clearSession()
+                  setToken('')
+                  queryClient.removeQueries({ predicate: query => query.queryKey[0] !== 'health' })
+                })
+              }}
+            >
+              Sair
+            </button>
+          </span>
+        </header>
+        <main className="shell">
+          <div className="panel">
+            <Suspense fallback={<p role="status">Carregando módulo eSAJ…</p>}>
+              <EsajProcesses canOperate />
+            </Suspense>
+          </div>
+        </main>
+      </>
     )
 
   return (
@@ -698,6 +732,20 @@ function App() {
               />
             </Suspense>
             {!isCloud && !demo && auth.data?.role === 'admin' && <LocationReview />}
+          </div>
+        </Page>
+        <Page show={page === 'esaj'}>
+          <div id="esaj" className="panel">
+            {!demo && !isCloud ? (
+              <Suspense fallback={<p role="status">Carregando módulo eSAJ…</p>}>
+                <EsajProcesses canOperate={auth.data?.role !== 'viewer'} />
+              </Suspense>
+            ) : (
+              <p className="muted">
+                O módulo eSAJ funciona só no aplicativo local do GTB. Os processos consultados ficam neste computador e não vão para o site
+                online.
+              </p>
+            )}
           </div>
         </Page>
         <Page show={page === 'cad-ao-vivo'}>

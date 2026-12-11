@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createUser, getUsers, resetUserPassword, updateUser, type LocalUser } from '../services/auth'
 
-const roleLabels: Record<LocalUser['role'], string> = { admin: 'Administrador', analyst: 'Analista', viewer: 'Consulta' }
+const roleLabels: Record<LocalUser['role'], string> = { admin: 'Administrador', analyst: 'Analista', viewer: 'Consulta', esaj: 'Somente eSAJ (externo)' }
 
 function UserRow({ user, token, refresh }: { user: LocalUser; token: string; refresh: () => void }) {
   const [role, setRole] = useState(user.role)
@@ -48,7 +48,7 @@ export function UserManagement({ token }: { token: string }) {
       <label>Novo usuário<input value={username} minLength={3} maxLength={32} autoComplete="off" required onChange={event => setUsername(event.target.value)} /></label>
       <label>Senha inicial<input type="password" value={password} minLength={6} maxLength={256} autoComplete="new-password" aria-describedby="password-rules" required onChange={event => setPassword(event.target.value)} /></label>
       <p id="password-rules" className="muted password-rules">Mínimo de 6 caracteres, com letra maiúscula, letra minúscula e caractere especial.</p>
-      <label>Perfil<select value={role} onChange={event => setRole(event.target.value as LocalUser['role'])}><option value="viewer">Consulta</option><option value="analyst">Analista</option><option value="admin">Administrador</option></select></label>
+      <label>Perfil<select value={role} onChange={event => setRole(event.target.value as LocalUser['role'])}><option value="viewer">Consulta</option><option value="analyst">Analista</option><option value="admin">Administrador</option><option value="esaj">Somente eSAJ (externo)</option></select></label>
       <button type="submit" className="primary" disabled={creation.isPending}>Criar conta</button>
       {creation.isError && <p className="error" role="alert">{creation.error.message}</p>}
       {creation.isSuccess && <p className="success" role="status">Conta criada.</p>}

@@ -12,13 +12,16 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-ROLES = {"admin", "analyst", "viewer"}
+# "esaj" acessa somente o módulo de processos do eSAJ (conta externa ao sistema criminal).
+ROLES = {"admin", "analyst", "viewer", "esaj"}
 SESSION_HOURS = 8
 LOGIN_ATTEMPTS = 5
 LOGIN_WINDOW_SECONDS = 300
 ACTIVITY_ACTIONS = {
     "report_generated": "Relatório gerado",
     "cad_iml_check": "Checagem de óbitos no IML pelo CAD",
+    "esaj_consulta": "Consulta de processos no eSAJ",
+    "esaj_lista": "Lista de processos do eSAJ importada",
     "report_printed": "Relatório impresso ou salvo em PDF",
     "csv_exported": "CSV exportado",
     "xlsx_exported": "Planilha XLSX exportada",

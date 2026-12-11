@@ -1,7 +1,23 @@
-# Andamento da implantação — 09/12/2026
+# Andamento da implantação — 11/12/2026
 
-> **Resumo atual (0.1.149).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas e de uma execução completa da importação CAD na sessão oficial. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.150).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Módulo eSAJ: processos com pedido de incineração — 0.1.150
+
+**Pedido.** Módulo à parte para consultar no eSAJ do TJAL os processos de uma lista importada, mostrar a situação de cada um e indicar os que têm pedido de incineração ou destruição, com acesso pelo login do sistema criminal e por uma conta externa que veja só essa área.
+
+**Acesso ao eSAJ.** Em “Processos eSAJ (incineração)”, o botão “Entrar no eSAJ” abre uma janela do Chrome (ou Edge) na tela de login do eSAJ. O próprio usuário digita login, senha e token nessa janela; o GTB não recebe nem guarda essas credenciais. A sessão fica pronta quando o GTB detecta a entrada (ou pelo botão “Já entrei”). Se a sessão expirar durante a leitura, o GTB volta a pedir o login e continua do mesmo processo.
+
+**Lista e leitura.** A lista vem de planilha XLSX ou CSV; os números CNJ são lidos de qualquer coluna, com conferência do dígito verificador e sem repetição (até 2.000 por lista). Processos de outros tribunais ficam marcados “Fora do TJAL”. Para cada processo do TJAL, o GTB abre a consulta de 1º grau (e a de 2º grau quando não encontra), lê situação, classe, assunto, foro, vara e todas as movimentações, com pausa entre processos. “Consultar pendentes” lê só os ainda não consultados ou com falha; “Reconsultar todos” atualiza a lista inteira; a leitura pode ser interrompida.
+
+**Pedido de incineração.** O processo é marcado quando alguma movimentação cita incineração ou destruição (com ou sem acento), e a tela indica se a movimentação fala de drogas ou armas. Filtros: com pedido, só incineração, só destruição, consultados sem pedido, não consultados e todos; filtro pela situação do processo; busca de qualquer termo nas movimentações. É possível selecionar os processos com pedido e exportar os selecionados em CSV.
+
+**Contas.** A Central de Acesso ganhou o perfil “Somente eSAJ (externo)”: essa conta entra pelo mesmo login do GTB, mas só vê o módulo eSAJ; a API recusa qualquer outra rota. Administrador e analista também usam o módulo; o perfil de consulta só vê a lista. Importações e consultas ficam no registro de atividades.
+
+**Dados.** Lista, situação e movimentações ficam só neste computador (`data/esaj`), fora da sincronização online, do Git e do site. O módulo não aparece no site online nem na demonstração.
+
+**Validação.** Testes do backend (313, incluindo 9 do eSAJ com números e páginas sintéticos) e do frontend (160) aprovados, ruff e prettier sem pendências. O primeiro teste real com o token do eSAJ ainda está pendente. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## Ocorrências do CAD ao vivo no mapa criminal — 0.1.149
 

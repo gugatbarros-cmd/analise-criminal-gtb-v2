@@ -32,6 +32,7 @@ const menuGroups: MenuGroup[] = [
     { label: 'Produtividade das guarnições', target: 'guarnicoes' },
     { label: 'Materiais apreendidos 10º BPM', target: 'materiais-apreendidos' },
     { label: 'CAD ao vivo', target: 'cad-ao-vivo', icon: 'chart' },
+    { label: 'Processos eSAJ (incineração)', target: 'esaj', icon: 'report' },
     { label: 'Planejamento operacional', target: 'municipios', icon: 'compass' },
     { label: 'Municípios do 10º BPM', target: 'municipios' },
   ] },
