@@ -1,7 +1,17 @@
 # Andamento da implantação — 12/12/2026
 
-> **Resumo atual (0.1.153).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.154).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Entrada no eSAJ pela página de login do TJAL — 0.1.154
+
+**Pedido.** O login do eSAJ não funcionava pela tela do GTB.
+
+**O que estava errado.** A tela capturada pelo GTB mostrou que o endereço usado para entrar (`/esaj?servico=190090`) abre hoje a página inicial do Portal de Serviços, que só tem o botão “Identificar-se” e nenhum campo de CPF e senha. Além disso, no eSAJ o código de validação (token) abre numa janela sobre a própria página de login, com o campo de senha ainda na tela, e há um aviso “código inválido” escondido na página; o GTB não reconheceria essa janela e poderia tomar o aviso escondido como recusa do login.
+
+**Correção.** O GTB abre direto a página de login do eSAJ (`/sajcas/login`, a mesma aberta pelo botão “Identificar-se”); se ainda cair no portal, clica em “Identificar-se”. A janela “Validação de identificação” passa a ser reconhecida como pedido do token, mesmo com a senha visível; só avisos visíveis contam como erro; o portal com “Identificar-se” não é tomado como sessão aberta. A mensagem do GTB avisa que o código é o enviado ao e-mail cadastrado no portal; se o eSAJ recusar o código, o aviso dele aparece no cartão e o GTB espera um novo.
+
+**Validação.** Testes do eSAJ (22, incluindo telas sintéticas com a mesma estrutura da página de login e da janela do código, portal com “Identificar-se”, código recusado e aceito na segunda tentativa) e suíte completa aprovados. Novo teste com o eSAJ real pendente. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## Correção do token do eSAJ e diagnóstico da tela — 0.1.153
 

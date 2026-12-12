@@ -21,7 +21,9 @@ from playwright.sync_api import sync_playwright
 from gtb.esaj.cases import EsajStore, result_from_page
 
 ESAJ_ORIGIN = "https://www2.tjal.jus.br"
-LOGIN_URL = ESAJ_ORIGIN + "/esaj?servico=190090"
+# Página de login (CAS) do eSAJ; o portal /esaj não mostra CPF e senha antes de "Identificar-se".
+LOGIN_URL = ESAJ_ORIGIN + "/sajcas/login?" + urlencode(
+    {"service": ESAJ_ORIGIN + "/esaj/j_spring_cas_security_check"})
 LOGIN_TIMEOUT_SECONDS = 60
 TOKEN_TIMEOUT_SECONDS = 10 * 60
 PAUSE_BETWEEN_PROCESSES = 1.5
@@ -32,22 +34,28 @@ MAX_DOCUMENT_BYTES = 30 * 1024 * 1024
 LOGIN_STATE_SCRIPT = """() => {
   const shown = el => !!el && !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   const text = el => (el ? (el.innerText || el.textContent || '') : '').replace(/\\s+/g, ' ').trim();
-  const password = [...document.querySelectorAll('input[type="password"]')].some(shown);
+  // Janela "Validação de identificação" do eSAJ: abre sobre a página de login, com a senha ainda na tela.
+  const tokenBox = shown(document.querySelector('#tokenInformado'))
+    || [...document.querySelectorAll('#modalTokenDuploFator input')].some(shown);
+  const password = !tokenBox && [...document.querySelectorAll('input[type="password"]')].some(shown);
   const fields = [...document.querySelectorAll('input')].filter(input => shown(input)
     && ['text', 'number', 'tel', ''].includes((input.getAttribute('type') || '').toLowerCase()));
   const body = text(document.body);
-  const errorBox = [...document.querySelectorAll('.mensagemErro, #mensagemRetorno, .alert-danger, .erro, #spwTabelaMensagem, .aviso')]
-    .map(text).find(Boolean) || '';
+  const errorBox = [...document.querySelectorAll('.mensagemErro, #mensagemRetorno, .alert-danger, .erro, #spwTabelaMensagem, .aviso, #avisoTokenInvalido')]
+    .filter(shown).map(text).find(Boolean) || '';
   const onCas = /sajcas|login|token|autentica/i.test(location.pathname);
   const tokenField = fields.some(input => /token|codigo|c[oó]digo|otp|2fa|verifica/i.test(
     [input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ')));
-  const token = !password && (tokenField || (onCas && fields.length > 0
-    && /token|c[oó]digo|verifica[cç][aã]o|autentica[cç][aã]o|duas etapas/i.test(body)));
+  const token = tokenBox || (!password && (tokenField || (onCas && fields.length > 0
+    && /token|c[oó]digo|verifica[cç][aã]o|autentica[cç][aã]o|duas etapas/i.test(body))));
   const logout = !!document.querySelector('a[href*="logout" i], a[href*="sair" i], [onclick*="logout" i]')
     || [...document.querySelectorAll('a, button')].some(el => /^\\s*sair\\s*$/i.test(text(el)));
+  // Portal com o botão "Identificar-se" visível: ainda sem login.
+  const identify = [...document.querySelectorAll('a, button')].some(el => shown(el)
+    && /^\\s*identificar-se\\s*$/i.test(text(el)));
   return {
-    password, token, logout, onCas,
-    logged: !password && !token && (logout || !onCas),
+    password, token, logout, onCas, identify,
+    logged: !password && !token && !identify && (logout || !onCas),
     error: errorBox.slice(0, 200),
   };
 }"""
@@ -116,6 +124,8 @@ PDF_SOURCE_SCRIPT = """() => [...document.querySelectorAll('iframe[src], embed[s
 USERNAME_SELECTORS = ("#usernameForm", "input[name='username']", "input[name='login']",
                       "input[name*='cpf' i]", "input[type='text']")
 PASSWORD_SELECTORS = ("#passwordForm", "input[name='password']", "input[type='password']")
+IDENTIFY_BUTTONS = ("a:has-text('Identificar-se')", "button:has-text('Identificar-se')",
+                    "a[href*='sajcas/login']")
 LOGIN_BUTTONS = ("#pbEntrar", "button[type='submit']", "input[type='submit']")
 TOKEN_SELECTORS = ("#tokenInformado", "input[name*='token' i]", "input[id*='token' i]",
                    "input[name*='codigo' i]", "input[id*='codigo' i]", "input[type='number']",
@@ -334,10 +344,14 @@ class EsajManager:
         page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=60000)
         self._settle(page)
         state = self._state(page)
-        if state.get("logout") and not state.get("password"):
+        if state.get("password") is False and not state.get("token") and (
+                state.get("logout") or (state.get("logged") and not state.get("onCas"))):
             return  # sessão ainda válida no perfil local do navegador
         username = self._first_visible(page, USERNAME_SELECTORS)
         secret = self._first_visible(page, PASSWORD_SELECTORS)
+        if (not username or not secret) and self._open_identification(page):
+            username = self._first_visible(page, USERNAME_SELECTORS)
+            secret = self._first_visible(page, PASSWORD_SELECTORS)
         if not username or not secret:
             self._diagnose(page, "login-nao-reconhecido")
             raise ValueError("A tela de login do eSAJ não foi reconhecida. Tente novamente em instantes.")
@@ -346,6 +360,19 @@ class EsajManager:
         self._set("verifying", "Conferindo CPF e senha no eSAJ…")
         self._submit(page, LOGIN_BUTTONS, secret)
         self._await_access(page)
+
+    def _open_identification(self, page) -> bool:
+        """No portal do eSAJ, abre a tela de CPF e senha pelo botão "Identificar-se"."""
+        button = self._first_visible(page, IDENTIFY_BUTTONS)
+        if not button:
+            return False
+        button.click()
+        try:
+            page.wait_for_selector(", ".join(PASSWORD_SELECTORS), state="visible", timeout=30000)
+        except PlaywrightError:
+            return False
+        self._settle(page)
+        return True
 
     def _await_access(self, page) -> None:
         deadline = time.monotonic() + LOGIN_TIMEOUT_SECONDS
@@ -367,7 +394,8 @@ class EsajManager:
         raise TimeoutError("O eSAJ não confirmou o login. Confira CPF e senha e tente de novo.")
 
     def _token_step(self, page) -> None:
-        message = "O eSAJ pediu o token. Informe o código recebido no campo abaixo."
+        message = ("O eSAJ pediu o código de validação (token) enviado ao seu e-mail cadastrado no portal. "
+                   "Informe-o no campo abaixo.")
         while True:
             self._set("token", message)
             deadline = time.monotonic() + TOKEN_TIMEOUT_SECONDS

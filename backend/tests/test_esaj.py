@@ -401,6 +401,133 @@ def test_token_accepted_when_portal_has_no_logout_link_and_saves_diagnostic(tmp_
     assert manager.status()["diagnostic"] == "pedido-de-token"
 
 
+def launch_browser(playwright):
+    try:
+        return playwright.chromium.launch(channel="chrome", headless=True)
+    except PlaywrightError:
+        try:
+            return playwright.chromium.launch(channel="msedge", headless=True)
+        except PlaywrightError:
+            pytest.skip("Chrome ou Edge necessário para testar o login")
+
+
+# Página de login sintética com a mesma estrutura da tela do eSAJ: o token abre numa janela
+# sobre o formulário, com a senha ainda visível, e há um aviso de token inválido escondido.
+CAS_PAGE = """<form action="https://www2.tjal.jus.br/sajcas/login" method="post">
+  <input id="usernameForm" name="username"><input id="passwordForm" type="password" name="password">
+  <input id="pbEntrar" type="submit" value="Entrar"><a href="#">Esqueci minha senha</a></form>
+  <div id="modalTokenDuploFator" style="display:{modal}">
+    <p>Validação de identificação. Insira o código de validação enviado para seu e-mail.</p>
+    <form action="https://www2.tjal.jus.br/sajcas/token" method="post">
+      <label for="tokenInformado">Código*</label><input id="tokenInformado" name="tokenInformado" maxlength="6">
+      <div id="avisoTokenInvalido" class="aviso" style="display:{aviso}">Código inválido.</div>
+      <button id="btnEnviarToken" type="submit">Enviar</button>
+      <button id="btnReceberToken" type="button">Receber novo código</button></form></div>"""
+PORTAL = """<header><span>eSAJ</span><a href="https://www2.tjal.jus.br/sajcas/login?service=x">Identificar-se</a></header>
+  <h1>Consultas Processuais</h1>"""
+PORTAL_LOGGED = """<header><span>eSAJ</span><span>USUÁRIO SINTÉTICO</span></header><h1>Consultas Processuais</h1>"""
+
+
+def run_login(tmp_path, fake_esaj, token: str) -> EsajManager:
+    with sync_playwright() as playwright:
+        browser = launch_browser(playwright)
+        try:
+            page = browser.new_page()
+            page.route("https://www2.tjal.jus.br/**", fake_esaj)
+            manager = EsajManager(EsajStore(tmp_path), tmp_path)
+            manager.commands.put(("token", token))
+            manager._login(page, "00000000191", "Senha!sintetica")
+        finally:
+            browser.close()
+    return manager
+
+
+def test_login_opens_cas_page_and_detects_token_window_over_password(tmp_path):
+    posted: list[str] = []
+    attempts = {"token": 0}
+
+    def fake_esaj(route):
+        request = route.request
+        url = request.url
+        if request.method == "POST":
+            posted.append(request.post_data or "")
+        if url.endswith("/sajcas/token"):
+            attempts["token"] += 1
+            if attempts["token"] == 1:  # primeiro código recusado: aviso aparece na janela
+                body = CAS_PAGE.format(modal="block", aviso="block")
+            else:
+                route.fulfill(status=302, headers={"Location": "https://www2.tjal.jus.br/esaj/portal.do"})
+                return
+        elif request.method == "POST":
+            body = CAS_PAGE.format(modal="block", aviso="none")
+        elif "/sajcas/login" in url:
+            assert "j_spring_cas_security_check" in url
+            body = CAS_PAGE.format(modal="none", aviso="none")
+        else:
+            body = PORTAL_LOGGED
+        route.fulfill(status=200, content_type="text/html; charset=utf-8", body=body)
+
+    with sync_playwright() as playwright:
+        browser = launch_browser(playwright)
+        try:
+            page = browser.new_page()
+            page.route("https://www2.tjal.jus.br/**", fake_esaj)
+            manager = EsajManager(EsajStore(tmp_path), tmp_path)
+            manager.commands.put(("token", "111111"))
+            manager.commands.put(("token", "222222"))
+            manager._login(page, "00000000191", "Senha!sintetica")
+            assert "/sajcas/" not in page.url
+        finally:
+            browser.close()
+    assert "username=00000000191" in posted[0]
+    assert posted[1:] == ["tokenInformado=111111", "tokenInformado=222222"]
+    assert "Código inválido" in manager.status()["message"]
+
+
+def test_portal_without_login_form_uses_identify_button(tmp_path, monkeypatch):
+    from gtb.esaj import automation
+
+    monkeypatch.setattr(automation, "LOGIN_URL", "https://www2.tjal.jus.br/esaj")
+    posted: list[str] = []
+
+    def fake_esaj(route):
+        request = route.request
+        if request.method == "POST":
+            posted.append(request.post_data or "")
+        if request.url.endswith("/sajcas/token"):
+            route.fulfill(status=302, headers={"Location": "https://www2.tjal.jus.br/esaj/portal.do"})
+            return
+        if request.url.endswith("/portal.do"):
+            body = PORTAL_LOGGED
+        elif request.method == "POST":
+            body = CAS_PAGE.format(modal="block", aviso="none")
+        elif "/sajcas/login" in request.url:
+            body = CAS_PAGE.format(modal="none", aviso="none")
+        else:
+            body = PORTAL
+        route.fulfill(status=200, content_type="text/html; charset=utf-8", body=body)
+
+    manager = run_login(tmp_path, fake_esaj, "333333")
+    assert "username=00000000191" in posted[0] and posted[1] == "tokenInformado=333333"
+    assert manager.status()["diagnostic"] == "pedido-de-token"
+
+
+def test_portal_with_identify_button_is_not_a_session(tmp_path):
+    with sync_playwright() as playwright:
+        browser = launch_browser(playwright)
+        try:
+            page = browser.new_page()
+            page.set_content(PORTAL)
+            assert EsajManager._state(page)["logged"] is False
+            page.set_content(PORTAL_LOGGED)
+            assert EsajManager._state(page)["logged"] is True
+            page.set_content(CAS_PAGE.format(modal="none", aviso="none"))
+            state = EsajManager._state(page)
+            assert state["password"] and not state["token"] and not state["error"]
+        finally:
+            browser.close()
+
+
 def test_token_format_accepts_spaces_and_symbols(tmp_path):
     manager = EsajManager(EsajStore(tmp_path), tmp_path)
     manager.phase = "token"
