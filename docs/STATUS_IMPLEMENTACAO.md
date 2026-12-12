@@ -1,7 +1,17 @@
 # Andamento da implantação — 12/12/2026
 
-> **Resumo atual (0.1.154).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.155).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## CPF formatado no login do eSAJ e aviso de bloqueio — 0.1.155
+
+**Pedido.** O login no eSAJ continuava sem funcionar pela tela do GTB.
+
+**O que estava errado.** A tela capturada mostrou que o GTB já chegava à página de login certa, mas o eSAJ recusava as tentativas até bloquear o usuário por 1 hora (5 tentativas com falha). A página do eSAJ formata o CPF enquanto ele é digitado (000.000.000-00), e o GTB colava só os 11 números, sem essa formatação. O aviso do eSAJ, escrito abaixo do campo de senha, não era lido: o GTB esperava 60 segundos e mostrava só “o eSAJ não confirmou o login”.
+
+**Correção.** O CPF é enviado já formatado como a página faz ao digitar; a aba CPF/CNPJ é selecionada antes de preencher; o aviso do eSAJ abaixo do CPF ou da senha (senha inválida, usuário bloqueado e outros) aparece na hora no cartão do GTB, que encerra a tentativa sem repetir o envio.
+
+**Validação.** Testes do eSAJ (23, incluindo aviso de bloqueio em tela sintética) e suíte completa aprovados. Novo teste com o eSAJ real pendente, depois de terminado o bloqueio de 1 hora. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## Entrada no eSAJ pela página de login do TJAL — 0.1.154
 

@@ -41,7 +41,7 @@ LOGIN_STATE_SCRIPT = """() => {
   const fields = [...document.querySelectorAll('input')].filter(input => shown(input)
     && ['text', 'number', 'tel', ''].includes((input.getAttribute('type') || '').toLowerCase()));
   const body = text(document.body);
-  const errorBox = [...document.querySelectorAll('.mensagemErro, #mensagemRetorno, .alert-danger, .erro, #spwTabelaMensagem, .aviso, #avisoTokenInvalido')]
+  const errorBox = [...document.querySelectorAll('.mensagemErro, #mensagemRetorno, .alert-danger, .erro, #spwTabelaMensagem, .aviso, #avisoTokenInvalido, #password-error, #username-error, .campoInvalido, .errorMsg, #msgErro')]
     .filter(shown).map(text).find(Boolean) || '';
   const onCas = /sajcas|login|token|autentica/i.test(location.pathname);
   const tokenField = fields.some(input => /token|codigo|c[oó]digo|otp|2fa|verifica/i.test(
@@ -162,6 +162,11 @@ def page_has_data(data: dict) -> bool:
 
 def esaj_url(url: str) -> bool:
     return isinstance(url, str) and url.startswith(ESAJ_ORIGIN + "/")
+
+
+def masked_cpf(cpf: str) -> str:
+    """CPF como a tela do eSAJ o formata ao digitar (000.000.000-00); sem a máscara o login falha."""
+    return f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}"
 
 
 def check_login(cpf: str, password: str) -> None:
@@ -355,7 +360,10 @@ class EsajManager:
         if not username or not secret:
             self._diagnose(page, "login-nao-reconhecido")
             raise ValueError("A tela de login do eSAJ não foi reconhecida. Tente novamente em instantes.")
-        username.fill(cpf)
+        cpf_tab = self._first_visible(page, ("#linkAbaCpf",))
+        if cpf_tab and cpf_tab.get_attribute("aria-selected") != "true":
+            cpf_tab.click()  # aba do certificado digital desativa os campos de CPF e senha
+        username.fill(masked_cpf(cpf))
         secret.fill(password)
         self._set("verifying", "Conferindo CPF e senha no eSAJ…")
         self._submit(page, LOGIN_BUTTONS, secret)

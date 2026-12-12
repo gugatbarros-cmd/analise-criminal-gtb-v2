@@ -1,6 +1,7 @@
 """Módulo eSAJ com números de processo e páginas sintéticos (nenhum acesso ao TJAL)."""
 
 import io
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -355,7 +356,7 @@ def test_login_with_cpf_password_and_token_on_synthetic_esaj(tmp_path):
             manager._login(page, "00000000191", "Senha!sintetica")
         finally:
             browser.close()
-    assert "username=00000000191" in posted[0] and "password=Senha%21sintetica" in posted[0]
+    assert "username=000.000.001-91" in posted[0] and "password=Senha%21sintetica" in posted[0]
     assert posted[1] == "token=654321"
 
 
@@ -479,7 +480,7 @@ def test_login_opens_cas_page_and_detects_token_window_over_password(tmp_path):
             assert "/sajcas/" not in page.url
         finally:
             browser.close()
-    assert "username=00000000191" in posted[0]
+    assert "username=000.000.001-91" in posted[0]
     assert posted[1:] == ["tokenInformado=111111", "tokenInformado=222222"]
     assert "Código inválido" in manager.status()["message"]
 
@@ -508,8 +509,25 @@ def test_portal_without_login_form_uses_identify_button(tmp_path, monkeypatch):
         route.fulfill(status=200, content_type="text/html; charset=utf-8", body=body)
 
     manager = run_login(tmp_path, fake_esaj, "333333")
-    assert "username=00000000191" in posted[0] and posted[1] == "tokenInformado=333333"
+    assert "username=000.000.001-91" in posted[0] and posted[1] == "tokenInformado=333333"
     assert manager.status()["diagnostic"] == "pedido-de-token"
+
+
+def test_login_refusal_from_esaj_is_shown_without_waiting(tmp_path):
+    """Aviso do eSAJ abaixo da senha (como o de bloqueio por tentativas) encerra a tentativa na hora."""
+    refused = CAS_PAGE.format(modal="none", aviso="none").replace(
+        '<input id="pbEntrar"', '<p id="password-error" class="campoInvalido">Usuário bloqueado por 1 horas.</p>'
+        '<input id="pbEntrar"')
+
+    def fake_esaj(route):
+        body = refused if route.request.method == "POST" else CAS_PAGE.format(modal="none", aviso="none")
+        route.fulfill(status=200, content_type="text/html; charset=utf-8", body=body)
+
+    started = time.monotonic()
+    with pytest.raises(ValueError, match="bloqueado por 1 horas"):
+        run_login(tmp_path, fake_esaj, "")
+    assert time.monotonic() - started < 30
+    assert (tmp_path / "esaj" / "diagnostico" / "login-recusado.png").exists()
 
 
 def test_portal_with_identify_button_is_not_a_session(tmp_path):
