@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import queue
 import re
@@ -18,6 +19,7 @@ from gtb.cad.iml_check import WINDOW_DAYS, ImlPageDriver, assess
 from gtb.cad.live import MENU_SCRIPT, LiveFeed, menu_entries, safe_screen, seized_items
 from gtb.db.store import MAX_UPLOAD_BYTES, Store
 from gtb.ingestion.adapters.tabular import read_rows
+from gtb.sync.cloud import protect
 
 CAD_ORIGIN = "https://analisacad.seguranca.al.gov.br"
 LOGIN_URL = CAD_ORIGIN + "/app/cad/cad_gestao_login/"
@@ -38,6 +40,9 @@ JOBS = {"import", "iml", "menu", "seized", "live", "session"}
 TOKEN_WORDS = re.compile(r"token|c[oó]digo|verification|otp|2fa", re.IGNORECASE)
 ACTIONS = Path(__file__).with_name("page_actions.js").read_text(encoding="utf-8").strip()
 XLS_DOWNLOAD_TIMEOUT_SECONDS = 15 * 60
+# O token do CAD vale 24 horas: a sessão guardada é reaproveitada só dentro desse prazo.
+TOKEN_VALID_SECONDS = 24 * 60 * 60
+CAD_HOST = urlparse(CAD_ORIGIN).hostname or ""
 
 
 def check_period(start_date: str, end_date: str) -> None:
@@ -74,6 +79,10 @@ class CadImportManager:
         self.quiet = False
         self.menu_file = data_dir / "cad-menu.json"
         self.seized_file = data_dir / "cad-seized.json"
+        # Cookies da sessão do CAD, criptografados pelo Windows (DPAPI) para esta conta do Windows.
+        self.session_file = data_dir / "cad-sessao.json"
+        self.token_sent = False
+        self.token_at = self._saved_session().get("token_at")
 
     def _set(self, phase: str, message: str, result: dict | None = None,
              progress: int | None = None) -> None:
@@ -93,7 +102,8 @@ class CadImportManager:
                         "progress": 0, "result": None, "session_active": False}
             return {"phase": self.phase, "message": self.message,
                     "progress": self.progress, "result": self.result,
-                    "session_active": self.session_active}
+                    "session_active": self.session_active,
+                    "token_valid_until": self.token_valid_until()}
 
     def start(self, cpf: str, password: str, start_date: str, end_date: str, owner: str = "",
               sources: list[str] | None = None) -> dict:
@@ -204,6 +214,59 @@ class CadImportManager:
             self.worker.start()
         return self.status()
 
+    def token_valid_until(self) -> str | None:
+        """Até quando o último token do CAD vale (24 horas depois de confirmado), em horário local."""
+        if not self.token_at or time.time() >= self.token_at + TOKEN_VALID_SECONDS:
+            return None
+        return datetime.fromtimestamp(self.token_at + TOKEN_VALID_SECONDS).isoformat(timespec="minutes")
+
+    def _saved_session(self) -> dict:
+        try:
+            saved = json.loads(self.session_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        token_at = saved.get("token_at")
+        if not isinstance(token_at, (int, float)) or time.time() >= token_at + TOKEN_VALID_SECONDS:
+            self.session_file.unlink(missing_ok=True)  # token vencido: a sessão guardada não serve mais
+            return {}
+        return saved
+
+    def _save_session(self, context) -> None:
+        """Guarda os cookies do CAD para reabrir a sessão sem novo token enquanto ele valer."""
+        if not self.token_valid_until():
+            return
+        try:
+            cookies = [cookie for cookie in context.cookies() if CAD_HOST in cookie.get("domain", "")]
+            if not cookies:
+                return
+            sealed = protect(json.dumps(cookies).encode("utf-8"))
+            self.session_file.write_text(json.dumps({
+                "token_at": self.token_at, "cookies": base64.b64encode(sealed).decode("ascii")}), encoding="utf-8")
+        except (PlaywrightError, OSError, AttributeError):
+            pass  # sem DPAPI ou sem cookies: só volta a pedir o token na próxima entrada
+
+    def _restore_session(self, context) -> bool:
+        saved = self._saved_session()
+        if not saved:
+            self.token_at = None
+            return False
+        try:
+            cookies = json.loads(protect(base64.b64decode(saved["cookies"]), decrypt=True))
+            context.add_cookies(cookies)
+        except (PlaywrightError, OSError, ValueError, KeyError, TypeError, AttributeError):
+            self.forget_session()
+            return False
+        self.token_at = saved["token_at"]
+        return True
+
+    def forget_session(self, owner: str = "") -> dict:
+        """Apaga a sessão guardada: a próxima entrada pede senha e token."""
+        if self.session_owner and owner and self.session_owner != owner:
+            raise ValueError("A sessão CAD pertence a outro perfil local.")
+        self.session_file.unlink(missing_ok=True)
+        self.token_at = None
+        return self.status(owner)
+
     def submit_token(self, token: str) -> dict:
         if not re.fullmatch(r"[\w-]{4,32}", token or ""):
             raise ValueError("Confira o token informado.")
@@ -275,6 +338,8 @@ class CadImportManager:
                         str(self.profile_dir), channel="msedge", headless=True, accept_downloads=True)
                 try:
                     page = context.pages[0] if context.pages else context.new_page()
+                    self.token_sent = False
+                    self._restore_session(context)
                     if not self._resume_access(page):
                         if not password:
                             raise ValueError("A sessão do CAD expirou. Informe a senha da última conta e confirme o novo token.")
@@ -282,6 +347,7 @@ class CadImportManager:
                         self._await_access(page)
                     with self.lock:
                         self.session_active = True
+                    self._save_session(context)
                     keep_session = self._run_job(page, job)
                     while keep_session and not self.stop.is_set() and not page.is_closed():
                         try:
@@ -295,6 +361,7 @@ class CadImportManager:
                         elif command == "disconnect":
                             break
                 finally:
+                    self._save_session(context)  # cookies renovados durante o uso
                     context.close()
                     self.live.session_closed()
                     with self.lock:
@@ -584,6 +651,8 @@ class CadImportManager:
             if page.is_closed():
                 raise ValueError("A janela do CAD foi fechada.")
             if urlparse(page.url).path == MENU_PATH:
+                if self.token_sent:  # token novo confirmado: vale 24 horas a partir de agora
+                    self.token_at = time.time()
                 self._set("filtering", "Acesso confirmado. Preparando a consulta.", progress=15)
                 return
             error = page.locator("#errolog")
@@ -626,6 +695,7 @@ class CadImportManager:
             submit.click()
         else:
             field.press("Enter")
+        self.token_sent = True
         self._set("verifying", "Aguardando a confirmação do token no CAD…")
 
     def _wait_control(self, page, label: str | tuple[str, ...], timeout: int = 45000) -> str:

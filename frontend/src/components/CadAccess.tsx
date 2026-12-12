@@ -4,6 +4,16 @@ import { getCadStatus, submitCadToken } from '../services/api'
 
 const LAST_CPF = 'gtb-v2-last-cad-cpf'
 
+/** Aviso de token ainda válido (24 horas depois de confirmado no CAD). */
+export function tokenNote(until?: string | null): string {
+  if (!until) return ''
+  const moment = new Date(until)
+  if (Number.isNaN(moment.getTime())) return ''
+  const day = moment.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+  const hour = moment.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  return `Token do CAD válido até ${day} às ${hour}: para entrar basta o CPF, sem senha nem token.`
+}
+
 /** Lê CPF e senha do formulário; devolve erro quando a sessão não está ativa e o CPF é inválido. */
 export function readCadAccess(form: HTMLFormElement, sessionActive: boolean): { cpf: string; password: string } | string {
   const data = new FormData(form)

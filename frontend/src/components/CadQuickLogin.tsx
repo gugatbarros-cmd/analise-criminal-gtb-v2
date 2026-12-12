@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { disconnectCad, getCadStatus, startCadSession, type CadStatus } from '../services/api'
-import { CadAccessFields, CadTokenForm, readCadAccess } from './CadAccess'
+import { disconnectCad, forgetCadSession, getCadStatus, startCadSession, type CadStatus } from '../services/api'
+import { CadAccessFields, CadTokenForm, readCadAccess, tokenNote } from './CadAccess'
 
 const ENTERING = ['opening', 'token', 'verifying']
 
@@ -29,6 +29,7 @@ export function CadQuickLogin() {
     onError: failure => setError(failure.message),
   })
   const logout = useMutation({ mutationFn: disconnectCad, onSuccess: () => { setError(''); refresh() }, onError: failure => setError(failure.message) })
+  const forget = useMutation({ mutationFn: forgetCadSession, onSuccess: () => { setError(''); refresh() }, onError: failure => setError(failure.message) })
   const data = status.data
   const active = !!data?.session_active
   const entering = !!data && ENTERING.includes(data.phase)
@@ -53,10 +54,12 @@ export function CadQuickLogin() {
         <CadAccessFields sessionActive={false} />
         <button type="submit" className="primary" disabled={login.isPending}>Entrar no CAD</button>
       </form>}
+      {tokenNote(data?.token_valid_until) && <p className="success">{tokenNote(data?.token_valid_until)}{' '}
+        <button type="button" className="link-button" disabled={forget.isPending} onClick={() => forget.mutate()}>Esquecer este token</button></p>}
       <CadTokenForm />
       {!active && data?.message && <p className="muted" role="status">{data.message}</p>}
       {error && <p className="error" role="alert">{error}</p>}
-      <small className="muted">Senha e token não são salvos. Para baixar bases, use Importações.</small>
+      <small className="muted">Senha e token não são salvos; a sessão do CAD fica guardada neste computador, criptografada, enquanto o token valer (24 horas). Para baixar bases, use Importações.</small>
     </div>}
   </div>
 }

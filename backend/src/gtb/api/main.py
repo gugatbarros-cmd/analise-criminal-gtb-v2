@@ -42,7 +42,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.158"
+APP_VERSION = "0.1.159"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -1078,6 +1078,15 @@ def cad_session_start(body: CadAccessRequest, request: Request) -> dict:
         raise HTTPException(403, "Demonstração somente para consulta")
     try:
         return cad_import.start_session(body.cpf, body.password, request.state.user["username"])
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.post("/cad/session/forget", dependencies=WRITERS_ONLY)
+def cad_session_forget(request: Request) -> dict:
+    """Apaga a sessão do CAD guardada neste computador: a próxima entrada pede senha e token."""
+    try:
+        return cad_import.forget_session(request.state.user["username"])
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 

@@ -1,6 +1,9 @@
 """A entrada CAD exige sessão local autorizada e período válido."""
 
+import json
+import os
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -74,6 +77,86 @@ def test_cad_session_shortcut_only_logs_in_and_reuses_open_session(tmp_path):
     finally:
         release.set()
         manager.worker.join(timeout=2)
+
+
+class FakeContext:
+    """Contexto do navegador com cookies sintéticos do CAD e de outro site."""
+
+    def __init__(self):
+        self.added: list[dict] = []
+
+    def cookies(self):
+        return [{"name": "PHPSESSID", "value": "sintetico", "domain": "analisacad.seguranca.al.gov.br",
+                 "path": "/", "expires": -1, "httpOnly": True, "secure": True, "sameSite": "Lax"},
+                {"name": "outro", "value": "x", "domain": "exemplo.invalid", "path": "/", "expires": -1,
+                 "httpOnly": False, "secure": False, "sameSite": "Lax"}]
+
+    def add_cookies(self, cookies):
+        self.added.extend(cookies)
+
+
+def sealed(monkeypatch):
+    from gtb.cad import automation
+    monkeypatch.setattr(automation, "protect", lambda value, decrypt=False: value[::-1])
+
+
+def test_cad_session_is_kept_for_24_hours_after_token(tmp_path, monkeypatch):
+    sealed(monkeypatch)
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+    manager._save_session(FakeContext())
+    assert not manager.session_file.exists()  # sem token confirmado não guarda nada
+    manager.token_at = time.time() - 3600
+    manager._save_session(FakeContext())
+    stored = manager.session_file.read_text(encoding="utf-8")
+    assert "sintetico" not in stored and "exemplo.invalid" not in stored
+    reopened = CadImportManager(Store(tmp_path / "gtb2.duckdb"), tmp_path)
+    assert reopened.status()["token_valid_until"] is not None
+    context = FakeContext()
+    assert reopened._restore_session(context) is True
+    assert [cookie["name"] for cookie in context.added] == ["PHPSESSID"]
+    assert reopened.forget_session()["token_valid_until"] is None
+    assert not reopened.session_file.exists()
+
+
+def test_cad_expired_token_session_is_discarded(tmp_path, monkeypatch):
+    sealed(monkeypatch)
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+    manager.token_at = time.time() - 3600
+    manager._save_session(FakeContext())
+    data = json.loads(manager.session_file.read_text(encoding="utf-8"))
+    data["token_at"] = time.time() - 25 * 3600
+    manager.session_file.write_text(json.dumps(data), encoding="utf-8")
+    reopened = CadImportManager(Store(tmp_path / "gtb2.duckdb"), tmp_path)
+    assert reopened.status()["token_valid_until"] is None
+    context = FakeContext()
+    assert reopened._restore_session(context) is False and context.added == []
+    assert not reopened.session_file.exists()
+
+
+def test_cad_token_time_counts_only_when_a_token_was_sent(tmp_path):
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+
+    class Page:
+        url = "https://analisacad.seguranca.al.gov.br/app/cad/cad_blank_menu_respons/cad_blank_menu_respons.php"
+
+        def is_closed(self):
+            return False
+
+    manager._await_access(Page())
+    assert manager.token_at is None  # entrou sem token: não sabe quando o token vence
+    manager.token_sent = True
+    manager._await_access(Page())
+    assert abs(manager.token_at - time.time()) < 5
+
+
+def test_cad_session_with_windows_protection_round_trip(tmp_path):
+    if os.name != "nt":
+        pytest.skip("DPAPI só existe no Windows")
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+    manager.token_at = time.time()
+    manager._save_session(FakeContext())
+    context = FakeContext()
+    assert manager._restore_session(context) is True and context.added[0]["value"] == "sintetico"
 
 
 def test_cad_progress_is_monotonic_and_only_finishes_on_completion(tmp_path):

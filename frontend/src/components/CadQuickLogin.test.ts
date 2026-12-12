@@ -16,3 +16,12 @@ describe('atalho de login do CAD no dashboard', () => {
     expect(quickLoginLabel(status({ phase: 'error' }))).toBe('Entrar no CAD')
   })
 })
+
+describe('validade do token do CAD', () => {
+  it('avisa até quando o token vale', async () => {
+    const { tokenNote } = await import('./CadAccess')
+    expect(tokenNote(null)).toBe('')
+    expect(tokenNote('data inválida')).toBe('')
+    expect(tokenNote('2026-12-13T10:42')).toBe('Token do CAD válido até 13/12 às 10:42: para entrar basta o CPF, sem senha nem token.')
+  })
+})

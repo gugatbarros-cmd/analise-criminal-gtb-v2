@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { cancelCadImport, disconnectCad, getCadStatus, startCadImport, submitCadToken, type CadSource } from '../services/api'
 import { cadPeriodError } from '../services/cad-period'
+import { tokenNote } from './CadAccess'
 import { cadStep, cadSteps, localToday, periodPresets, periodRange, type PeriodPreset } from '../services/import-helpers'
 
 const baseOptions: { id: CadSource; label: string; hint: string }[] = [
@@ -117,6 +118,7 @@ export function CadImport({ onComplete }: { onComplete: () => void }) {
         {dateError && <p className="error" role="alert">{dateError}</p>}
       </fieldset>
       <fieldset className="cad-access"><legend>3. Acesso ao CAD</legend>
+        {!status.data?.session_active && tokenNote(status.data?.token_valid_until) && <p className="success">{tokenNote(status.data?.token_valid_until)}</p>}
         {status.data?.session_active ? <p className="success" role="status">Sessão do CAD ativa. Não é preciso informar CPF nem senha.</p>
           : <div className="cad-dates"><label>CPF do CAD<input ref={cpf} inputMode="numeric" autoComplete="off" maxLength={14} defaultValue={lastCpf} required /></label>
             <label>Senha (se a sessão expirou)<input ref={password} type="password" autoComplete="off" /></label></div>}

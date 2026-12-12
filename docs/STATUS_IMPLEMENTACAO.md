@@ -1,7 +1,17 @@
 # Andamento da implantação — 12/12/2026
 
-> **Resumo atual (0.1.158).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.159).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Token do CAD reaproveitado por 24 horas — 0.1.159
+
+**Pedido.** Ao sair do CAD e abrir o sistema de novo, conferir se o token ainda vale, para não informar o token a toda hora, já que ele vale 24 horas.
+
+**O que estava errado.** O GTB já guardava o perfil do navegador do CAD, mas a sessão autorizada pelo token fica em cookies que o navegador apaga ao fechar. Ao encerrar a sessão ou fechar o GTB, a próxima entrada voltava a pedir senha e token.
+
+**Correção.** Depois de o CAD aceitar o token, o GTB guarda os cookies da sessão do CAD neste computador, criptografados pelo Windows (DPAPI) para a conta do Windows, e anota o horário do token. Ao entrar de novo dentro de 24 horas, o GTB devolve a sessão ao navegador e o CAD abre sem pedir senha nem token (basta o CPF). Passadas 24 horas, a sessão guardada é apagada e o CAD volta a pedir senha e token. O painel “Entrar no CAD” do dashboard e a tela de Importações mostram até quando o token vale, e o link “Esquecer este token” apaga a sessão guardada. Senha e token continuam sem ser gravados.
+
+**Validação.** Testes do CAD (42, incluindo guarda e recuperação da sessão só com cookies do CAD, descarte depois de 24 horas, horário contado só quando um token foi enviado e criptografia real do Windows) e do frontend (168) aprovados. Primeiro uso com o CAD real pendente. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## eSAJ pelo Chrome do próprio usuário, com a extensão GTB eSAJ — 0.1.158
 
