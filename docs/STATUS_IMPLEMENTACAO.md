@@ -1,7 +1,21 @@
 # Andamento da implantação — 12/12/2026
 
-> **Resumo atual (0.1.157).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.158).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## eSAJ pelo Chrome do próprio usuário, com a extensão GTB eSAJ — 0.1.158
+
+**Pedido.** Usar o Google Chrome do notebook, onde já estão o acesso e o Web Signer, em vez da janela separada aberta pela 0.1.156, que o usuário viu como navegador não seguro; o login pelo GTB ainda não funcionava.
+
+**Por que uma extensão.** O Chrome não deixa outro programa controlar o perfil principal do usuário (proteção contra roubo de senhas e sessões). Por isso a janela da 0.1.156 usava um perfil próprio, sem o acesso nem o Web Signer. O caminho permitido é uma extensão instalada pelo próprio usuário.
+
+**O que muda.** O cartão do eSAJ ganha “Entrar pelo meu Chrome (certificado digital)”. A extensão “GTB eSAJ” abre no Chrome do usuário uma aba com a página de login do eSAJ; o usuário entra como sempre (Identificar-se, Certificado digital e senha do token) e o GTB percebe a entrada sozinho (ou pelo botão “Já entrei no eSAJ”). Depois, cada processo é lido nessa aba, com a sessão do usuário, usando as mesmas leituras de antes, e a folha da incineração ou destruição é baixada pela própria aba. A janela separada da 0.1.156 foi retirada; o login com CPF e senha continua em “Entrar com CPF e senha”.
+
+**Instalação da extensão (uma vez).** “Preparar a extensão” grava a extensão na pasta local do GTB e abre essa pasta e a página de extensões do Chrome; o usuário liga o Modo do desenvolvedor e usa “Carregar sem compactação”. A cada nova versão do GTB os arquivos da extensão são atualizados na mesma pasta.
+
+**Segurança.** A extensão só abre e lê endereços do eSAJ e só fala com o GTB deste computador (127.0.0.1), identificada por um segredo gravado na pasta da extensão; pedidos sem o segredo ou vindos da rede local são recusados. O GTB não recebe a senha do token nem lê outras abas.
+
+**Validação.** Testes do eSAJ (30): canal com a extensão (pedido, resposta, tempo esgotado e erro), sessão completa com extensão simulada (entrada, leitura e documento), rotas protegidas por segredo e recusadas pela rede e por quem só visualiza, arquivos da extensão (manifesto, segredo e sintaxe conferida no Node) e teste de ponta a ponta com a extensão real carregada no Chromium de testes, sem internet, lendo um eSAJ sintético até baixar a folha. Suíte completa e frontend aprovados. Primeiro uso no Chrome do usuário com o eSAJ real pendente. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## Botão para entrar no CAD direto do dashboard — 0.1.157
 

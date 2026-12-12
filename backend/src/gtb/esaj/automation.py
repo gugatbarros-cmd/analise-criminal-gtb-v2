@@ -1,8 +1,8 @@
 """Sessão do eSAJ (TJAL) operada a partir da tela do GTB.
 
-Duas formas de entrar: com certificado digital (token no pendrive), numa janela visível do Chrome ou
-do Edge em que o próprio usuário escolhe o certificado e digita a senha do token na janela do
-Windows; ou com CPF e senha informados no GTB, em segundo plano. Nenhuma credencial é gravada. A
+Duas formas de entrar: pelo Chrome do próprio usuário, onde ele entra no eSAJ como sempre (certificado
+digital, Web Signer e senha do token) e a extensão "GTB eSAJ" lê os processos pedidos pelo GTB; ou
+com CPF e senha informados no GTB, num navegador em segundo plano. Nenhuma credencial é gravada. A
 leitura de cada processo guarda a situação, as movimentações e a folha (documento) vinculada à
 movimentação de incineração ou destruição.
 """
@@ -23,32 +23,29 @@ from urllib.parse import urlencode
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
+from gtb.esaj.bridge import BridgeUnavailable, EsajBridge
 from gtb.esaj.cases import EsajStore, result_from_page
 
 ESAJ_ORIGIN = "https://www2.tjal.jus.br"
 # Página de login (CAS) do eSAJ; o portal /esaj não mostra CPF e senha antes de "Identificar-se".
 LOGIN_URL = ESAJ_ORIGIN + "/sajcas/login?" + urlencode(
     {"service": ESAJ_ORIGIN + "/esaj/j_spring_cas_security_check"})
-# A mesma página já na aba "Certificado digital".
-CERTIFICATE_URL = LOGIN_URL + "#aba-certificado"
 LOGIN_TIMEOUT_SECONDS = 60
 TOKEN_TIMEOUT_SECONDS = 10 * 60
-CERTIFICATE_TIMEOUT_SECONDS = 15 * 60
-BROWSER_START_SECONDS = 30
-CERTIFICATE_MESSAGE = (
-    "Na janela do eSAJ que abriu, confira a aba Certificado digital, escolha o seu certificado, clique "
-    "em Entrar e digite a senha do token (pendrive) na janela do Windows. O GTB continua sozinho "
-    "quando a entrada terminar. Se o eSAJ pedir um código, digite-o na própria janela.")
-WEB_SIGNER_MESSAGE = (
-    "O eSAJ pediu o Web Signer nesta janela. Clique em Instalar na janela do eSAJ e adicione a "
-    "extensão Web Signer (só na primeira vez); depois volte à página de login e entre com o certificado.")
-READY_CERTIFICATE_MESSAGE = (
-    "Sessão do eSAJ ativa na janela do navegador (pode minimizá-la, mas não a feche). "
-    "Importe a lista e consulte os processos.")
-
+CHROME_LOGIN_TIMEOUT_SECONDS = 20 * 60
+EXTENSION_MESSAGE = (
+    "Aguardando a extensão GTB eSAJ no seu Chrome. Deixe o Google Chrome aberto; se a extensão ainda não "
+    "estiver instalada, use “Instalar a extensão no Chrome” (só na primeira vez).")
+CHROME_LOGIN_MESSAGE = (
+    "Abriu no seu Chrome a aba do eSAJ. Entre como sempre faz (Identificar-se, Certificado digital e senha "
+    "do token). O GTB continua sozinho quando a entrada terminar; se entrou em outra aba, clique em "
+    "“Já entrei no eSAJ”.")
+READY_CHROME_MESSAGE = (
+    "Sessão do eSAJ ativa no seu Chrome. Importe a lista e consulte os processos; a leitura usa uma aba "
+    "do eSAJ, que pode ficar em segundo plano.")
 
 def find_browser() -> str | None:
-    """Chrome ou Edge instalados no Windows, onde o Web Signer do eSAJ funciona."""
+    """Chrome (ou Edge) instalado no Windows, usado para abrir a página de extensões."""
     places = [
         (os.environ.get("PROGRAMFILES", r"C:\Program Files"), r"Google\Chrome\Application\chrome.exe"),
         (os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"), r"Google\Chrome\Application\chrome.exe"),
@@ -201,6 +198,24 @@ def esaj_url(url: str) -> bool:
     return isinstance(url, str) and url.startswith(ESAJ_ORIGIN + "/")
 
 
+
+def open_extension_setup(folder: Path) -> None:
+    """Abre a pasta da extensão e a página de extensões do navegador para a instalação manual."""
+    if os.name != "nt":
+        return
+    try:
+        os.startfile(str(folder))
+    except OSError:
+        pass
+    browser = find_browser()
+    if browser:
+        page = "edge://extensions/" if browser.lower().endswith("msedge.exe") else "chrome://extensions/"
+        try:
+            subprocess.Popen([browser, page], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+
+
 def masked_cpf(cpf: str) -> str:
     """CPF como a tela do eSAJ o formata ao digitar (000.000.000-00); sem a máscara o login falha."""
     return f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}"
@@ -216,11 +231,10 @@ class EsajCancelled(Exception):
 
 
 class EsajManager:
-    def __init__(self, store: EsajStore, data_dir: Path, on_consult=None):
+    def __init__(self, store: EsajStore, data_dir: Path, on_consult=None, version: str = "0.0.0"):
         self.store = store
         self.profile_dir = data_dir / "esaj" / "browser-profile"
-        # Perfil próprio da janela visível: guarda a extensão Web Signer depois da primeira instalação.
-        self.certificate_profile_dir = data_dir / "esaj" / "navegador-certificado"
+        self.bridge = EsajBridge(data_dir / "esaj" / "extensao-chrome", version)
         self.documents_dir = data_dir / "esaj" / "documentos"
         self.diagnostics_dir = data_dir / "esaj" / "diagnostico"
         self.diagnostic = ""
@@ -243,6 +257,7 @@ class EsajManager:
             return {"phase": self.phase, "message": self.message, "done": self.done,
                     "total": self.total, "current": self.current, "owner": self.owner,
                     "list": self.list_name, "diagnostic": self.diagnostic,
+                    "extension": self.bridge.connected(),
                     "session_active": bool(self.worker and self.worker.is_alive())}
 
     def _set(self, phase: str, message: str, **values) -> None:
@@ -264,16 +279,26 @@ class EsajManager:
             self._begin(owner, "Entrando no eSAJ…", self._run, (cpf, password))
         return self.status()
 
-    def start_certificate(self, owner: str) -> dict:
-        """Abre a janela visível do eSAJ para a entrada com certificado digital (token no pendrive)."""
+    def start_chrome(self, owner: str) -> dict:
+        """Entrada pelo Chrome do usuário: ele entra no eSAJ e a extensão GTB eSAJ faz as leituras."""
         with self.lock:
             self._check_owner(owner)
             if self.worker and self.worker.is_alive():
                 return self.status()
-            if not find_browser():
-                raise ValueError("Instale o Google Chrome ou o Microsoft Edge para entrar com certificado digital.")
-            self._begin(owner, "Abrindo a janela do eSAJ…", self._run_certificate, ())
+            self._begin(owner, EXTENSION_MESSAGE, self._run_bridge, ())
         return self.status()
+
+    def recheck(self, owner: str) -> dict:
+        """O usuário avisou que já entrou no eSAJ: o GTB confere de novo na aba da extensão."""
+        self._check_owner(owner)
+        if self.status()["phase"] == "certificate":
+            self.commands.put(("recheck", None))
+        return self.status()
+
+    def install_extension(self, **options) -> Path:
+        """Grava a extensão do Chrome na pasta local do GTB (sempre com as leituras desta versão)."""
+        return self.bridge.write_extension(
+            {name: source for source, name in BRIDGE_SCRIPTS.items()}, **options)
 
     def _begin(self, owner: str, message: str, target, args: tuple) -> None:
         self.commands = queue.Queue()
@@ -352,21 +377,13 @@ class EsajManager:
 
         self._session(body)
 
-    def _run_certificate(self) -> None:
-        def body(playwright) -> None:
-            process, port = self._launch_visible_browser()
-            try:
-                browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", timeout=30000)
-                try:
-                    context = browser.contexts[0] if browser.contexts else browser.new_context()
-                    page = self._await_certificate(context)
-                    self._serve(page, READY_CERTIFICATE_MESSAGE)
-                finally:
-                    self._close_visible_browser(browser)
-            finally:
-                self._stop_process(process)
+    def _run_bridge(self) -> None:
+        def body() -> None:
+            page = BridgePage(self.bridge, self.stop)
+            self._await_chrome_login(page)
+            self._serve(page, READY_CHROME_MESSAGE)
 
-        self._session(body)
+        self._session(body, browser=False)
 
     def _serve(self, page, message: str) -> None:
         """Sessão pronta: atende às consultas até o usuário encerrar ou fechar a janela."""
@@ -381,93 +398,61 @@ class EsajManager:
             if command == "consult":
                 self._consult(page, *value)
 
-    def _launch_visible_browser(self) -> tuple[subprocess.Popen, int]:
-        """Abre o Chrome ou o Edge do computador num perfil próprio do GTB, controlado só localmente."""
-        executable = find_browser()
-        if not executable:
-            raise ValueError("Instale o Google Chrome ou o Microsoft Edge para entrar com certificado digital.")
-        profile = self.certificate_profile_dir
-        profile.mkdir(parents=True, exist_ok=True)
-        port_file = profile / "DevToolsActivePort"
-        port_file.unlink(missing_ok=True)
-        # Porta escolhida pelo navegador e aberta só em 127.0.0.1; o perfil não é o do usuário.
-        process = subprocess.Popen(
-            [executable, f"--user-data-dir={profile}", "--remote-debugging-port=0", "--no-first-run",
-             "--no-default-browser-check", "--new-window", CERTIFICATE_URL],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        deadline = time.monotonic() + BROWSER_START_SECONDS
-        while time.monotonic() < deadline:
-            if self.stop.is_set():
-                self._stop_process(process, grace=0)
-                raise EsajCancelled()
+    def _take_recheck(self) -> bool:
+        asked = False
+        while True:
             try:
-                first_line = port_file.read_text(encoding="utf-8").splitlines()[0].strip()
-            except (OSError, IndexError):
-                first_line = ""
-            if first_line.isdigit():
-                return process, int(first_line)
-            if process.poll() is not None and not port_file.exists():
-                break
-            time.sleep(0.5)
-        self._stop_process(process, grace=0)
-        raise ValueError("A janela do eSAJ não abriu. Feche as janelas do navegador abertas pelo GTB "
-                         "para o eSAJ e tente de novo.")
+                command, _value = self.commands.get_nowait()
+            except queue.Empty:
+                return asked
+            if command == "disconnect":
+                raise EsajCancelled()
+            asked = asked or command == "recheck"
 
-    def _await_certificate(self, context):
-        """Espera o usuário entrar com o certificado na janela visível; devolve a página do eSAJ."""
-        self._set("certificate", CERTIFICATE_MESSAGE)
-        deadline = time.monotonic() + CERTIFICATE_TIMEOUT_SECONDS
+    def _await_chrome_login(self, page) -> None:
+        """Espera a extensão aparecer e o usuário entrar no eSAJ no próprio Chrome."""
+        deadline = time.monotonic() + CHROME_LOGIN_TIMEOUT_SECONDS
+        self._set("certificate", EXTENSION_MESSAGE)
+        opened = False
         confirmations = 0
         while True:
             if self.stop.is_set():
                 raise EsajCancelled()
             if time.monotonic() > deadline:
-                raise TimeoutError("A entrada com certificado não terminou em 15 minutos. Entre novamente.")
-            pages = [page for page in context.pages if not page.is_closed()]
-            if not pages:
-                raise ValueError("A janela do eSAJ foi fechada antes da entrada. Entre novamente.")
-            page = next((page for page in reversed(pages) if esaj_url(page.url)), None)
-            state = self._state(page) if page else {}
+                raise TimeoutError("A entrada no eSAJ não terminou em 20 minutos. Entre novamente.")
+            recheck = self._take_recheck()
+            if not self.bridge.connected():
+                if opened:
+                    self._set("certificate", EXTENSION_MESSAGE)
+                opened = False
+                time.sleep(1)
+                continue
+            try:
+                if not opened or recheck:
+                    page.goto(LOGIN_URL, active=not opened)  # com sessão aberta, o eSAJ volta ao portal
+                    opened = True
+                    self._set("certificate", CHROME_LOGIN_MESSAGE)
+            except PlaywrightError:
+                opened = False
+                continue
+            state = self._state(page)
             if state.get("logged"):
                 confirmations += 1
-                if confirmations >= 2:  # duas leituras seguidas: o redirecionamento do login terminou
-                    return page
+                if confirmations >= 2:
+                    return
             else:
                 confirmations = 0
-                if state.get("webSigner"):
-                    self._set("certificate", WEB_SIGNER_MESSAGE)
-                elif state.get("error"):
-                    self._set("certificate", f"O eSAJ informou: {state['error']} {CERTIFICATE_MESSAGE}")
-                else:
-                    self._set("certificate", CERTIFICATE_MESSAGE)
-            time.sleep(1)
+                if state.get("error"):
+                    self._set("certificate", f"O eSAJ informou: {state['error']} {CHROME_LOGIN_MESSAGE}")
+            time.sleep(2)
 
-    @staticmethod
-    def _close_visible_browser(browser) -> None:
+    def _session(self, body, browser: bool = True) -> None:
         try:
-            browser.new_browser_cdp_session().send("Browser.close")  # fecha a janela sem forçar
-        except PlaywrightError:
-            pass
-        try:
-            browser.close()
-        except PlaywrightError:
-            pass
-
-    @staticmethod
-    def _stop_process(process: subprocess.Popen, grace: float = 10) -> None:
-        try:
-            process.wait(timeout=grace)
-        except subprocess.TimeoutExpired:
-            process.terminate()
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-
-    def _session(self, body) -> None:
-        try:
-            with sync_playwright() as playwright:
-                body(playwright)
+            if browser:
+                with sync_playwright() as playwright:
+                    body(playwright)
+            else:
+                body()
         except EsajCancelled:
             pass
         except PlaywrightError:
@@ -485,7 +470,7 @@ class EsajManager:
     @staticmethod
     def _state(page) -> dict:
         try:
-            return page.evaluate(LOGIN_STATE_SCRIPT)
+            return page.evaluate(LOGIN_STATE_SCRIPT) or {}
         except PlaywrightError:
             return {}  # página trocando de endereço
 
@@ -693,6 +678,12 @@ class EsajManager:
         target.parent.mkdir(parents=True, exist_ok=True)
         if self._save_pdf(page, link, target):
             return "pdf"
+        if isinstance(page, BridgePage):  # Chrome do usuário: abre o visualizador na aba do eSAJ
+            page.goto(link)
+            for source in (page.evaluate(PDF_SOURCE_SCRIPT) or [])[:5]:
+                if esaj_url(source) and self._save_pdf(page, source, target):
+                    return "pdf"
+            return ""
         viewer = page.context.new_page()
         try:
             viewer.goto(link, wait_until="domcontentloaded", timeout=60000)
@@ -701,22 +692,61 @@ class EsajManager:
                 if esaj_url(source) and self._save_pdf(page, source, target):
                     return "pdf"
             # Sem PDF direto: guarda a página do documento como PDF (captura).
-            try:
-                viewer.pdf(path=str(target), format="A4", print_background=True)
-            except PlaywrightError:  # janela visível (certificado): impressão pelo próprio navegador
-                printed = viewer.context.new_cdp_session(viewer).send("Page.printToPDF", {"printBackground": True})
-                target.write_bytes(base64.b64decode(printed["data"]))
+            viewer.pdf(path=str(target), format="A4", print_background=True)
             return "captura"
         finally:
             viewer.close()
 
     @staticmethod
     def _save_pdf(page, url: str, target: Path) -> bool:
-        response = page.context.request.get(url, timeout=60000)
-        if not response.ok:
-            return False
-        body = response.body()
+        if isinstance(page, BridgePage):
+            body = page.download(url)
+        else:
+            response = page.context.request.get(url, timeout=60000)
+            if not response.ok:
+                return False
+            body = response.body()
         if not body.startswith(b"%PDF") or len(body) > MAX_DOCUMENT_BYTES:
             return False
         target.write_bytes(body)
         return True
+
+
+# Leituras que a extensão conhece pelo nome (o Chrome não executa código enviado como texto).
+BRIDGE_SCRIPTS = {EXTRACT_SCRIPT: "extract", LOGIN_STATE_SCRIPT: "state", PDF_SOURCE_SCRIPT: "pdf"}
+
+
+class BridgePage:
+    """Página do eSAJ aberta pela extensão GTB eSAJ no Chrome do usuário, com a mesma interface usada
+    na leitura dos processos (goto, evaluate, url, is_closed)."""
+
+    def __init__(self, bridge: EsajBridge, stop: threading.Event):
+        self.bridge = bridge
+        self.stop = stop
+        self.url = ""
+
+    def _call(self, op: str, timeout: float = 90, **args) -> dict:
+        try:
+            return self.bridge.call(op, timeout=timeout, stop=self.stop, **args)
+        except BridgeUnavailable as error:
+            raise PlaywrightError(str(error)) from error
+
+    def goto(self, url: str, active: bool = False, **_options) -> None:
+        self.url = self._call("goto", url=url, active=active).get("url", "")
+
+    def wait_for_load_state(self, *_args, **_options) -> None:
+        return None  # a extensão só responde depois de a aba terminar de carregar
+
+    def evaluate(self, script: str):
+        result = self._call("eval", name=BRIDGE_SCRIPTS[script])
+        self.url = result.get("url", self.url)
+        return result.get("value")
+
+    def is_closed(self) -> bool:
+        return not self.bridge.connected()
+
+    def download(self, url: str) -> bytes:
+        result = self._call("fetch", timeout=150, url=url)
+        if result.get("tooBig") or not 200 <= int(result.get("status") or 0) < 300:
+            return b""
+        return base64.b64decode(result.get("body") or "")

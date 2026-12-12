@@ -26,7 +26,7 @@ from gtb.ai.ollama import OllamaClient, OllamaError, OllamaUnavailable, suggeste
 from gtb.ai.similar import EmbeddingJob, suggested_embedding_model
 from gtb.cad.automation import CadImportManager
 from gtb.db.store import MAX_UPLOAD_BYTES, Store
-from gtb.esaj.automation import EsajManager
+from gtb.esaj.automation import EsajManager, open_extension_setup
 from gtb.esaj.cases import LISTS, MAX_LIST_BYTES, EsajStore, read_table
 from gtb.ingestion.adapters.normalize import SOURCES
 from gtb.ops.auto_update import AutoUpdater, latest_release_version
@@ -42,7 +42,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.157"
+APP_VERSION = "0.1.158"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -53,7 +53,12 @@ cad_import = CadImportManager(store, DATA_DIR, lambda: (cloud_sync.start(), clou
 esaj_stores = {name: EsajStore(DATA_DIR, file) for name, file in LISTS.items()}
 esaj_store = esaj_stores["principal"]
 esaj = EsajManager(esaj_store, DATA_DIR, lambda username, count: auth_manager.log_activity(
-    username, "esaj_consulta", f"{count} processos enviados para consulta"))
+    username, "esaj_consulta", f"{count} processos enviados para consulta"), APP_VERSION)
+if esaj.bridge.folder.exists():
+    try:  # extensão já instalada: atualiza as leituras para esta versão do GTB
+        esaj.install_extension()
+    except OSError:
+        pass
 update_lock = threading.Lock()
 update_process: subprocess.Popen | None = None
 prefetch_process: subprocess.Popen | None = None
@@ -263,6 +268,12 @@ app.add_middleware(
 @app.middleware("http")
 async def authorize(request: Request, call_next):
     global active_data_operations
+    if request.url.path.startswith("/esaj/bridge/"):
+        # Extensão GTB eSAJ no Chrome deste computador: sem conta local, identificada pelo segredo.
+        if (demo_mode() or is_remote(request.client.host if request.client else None)
+                or not esaj.bridge.valid(request.headers.get("x-gtb-bridge"))):
+            return JSONResponse({"detail": "Acesso não autorizado"}, status_code=403)
+        return await call_next(request)
     origin = request.headers.get("origin")
     if origin and origin not in LOCAL_ORIGINS:
         return JSONResponse({"detail": "Origem não autorizada"}, status_code=403)
@@ -804,13 +815,48 @@ def esaj_open(body: EsajLoginRequest, request: Request) -> dict:
         raise HTTPException(409, str(error)) from error
 
 
-@app.post("/esaj/session/certificate", dependencies=ESAJ_OPERATORS)
-def esaj_open_certificate(request: Request) -> dict:
-    """Entrada com certificado digital: abre a janela do eSAJ neste computador."""
+@app.post("/esaj/session/chrome", dependencies=ESAJ_OPERATORS)
+def esaj_open_chrome(request: Request) -> dict:
+    """Entrada pelo Chrome do usuário (certificado digital), com a extensão GTB eSAJ."""
     try:
-        return esaj.start_certificate(request_username(request))
+        return esaj.start_chrome(request_username(request))
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
+
+
+@app.post("/esaj/session/recheck", dependencies=ESAJ_OPERATORS)
+def esaj_recheck(request: Request) -> dict:
+    try:
+        return esaj.recheck(request_username(request))
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@app.post("/esaj/extension", dependencies=ESAJ_OPERATORS)
+def esaj_extension() -> dict:
+    """Grava a extensão do Chrome e abre a pasta e a página de extensões para a instalação."""
+    folder = esaj.install_extension()
+    open_extension_setup(folder)
+    return {"path": str(folder)}
+
+
+@app.get("/esaj/bridge/next")
+def esaj_bridge_next() -> dict:
+    return esaj.bridge.next_command()
+
+
+@app.post("/esaj/bridge/result")
+async def esaj_bridge_result(request: Request) -> dict:
+    content = await request.body()
+    if len(content) > 48 * 1024 * 1024:
+        raise HTTPException(413, "Resposta grande demais.")
+    try:
+        payload = json.loads(content)
+    except ValueError as error:
+        raise HTTPException(422, "Resposta inválida.") from error
+    if not isinstance(payload, dict):
+        raise HTTPException(422, "Resposta inválida.")
+    return {"accepted": esaj.bridge.submit_result(payload)}
 
 
 @app.post("/esaj/session/token", dependencies=ESAJ_OPERATORS)

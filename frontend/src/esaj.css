@@ -67,3 +67,5 @@
 .esaj .esaj-check input { flex: 0 0 auto; min-width: 0; height: auto; }
 .esaj-login-cpf { margin-top: 10px; }
 .esaj-login-cpf summary { cursor: pointer; font-weight: 700; font-size: .86rem; }
+.esaj-steps { margin: 8px 0 10px; padding-left: 20px; display: grid; gap: 4px; font-size: .86rem; }
+.esaj-steps code, .esaj-session code { word-break: break-all; }

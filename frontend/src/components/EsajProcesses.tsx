@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   cancelEsaj, closeEsaj, consultEsaj, getEsajExport, getEsajProcess, getEsajProcesses, getEsajStatus,
-  importEsajList, logActivity, openEsaj, openEsajCertificate, openEsajDiagnostic, openEsajDocument, submitEsajToken,
+  importEsajList, installEsajExtension, logActivity, openEsaj, openEsajChrome, openEsajDiagnostic, recheckEsaj, openEsajDocument, submitEsajToken,
   type EsajFilter, type EsajListName, type EsajProcess, type EsajStatus,
 } from '../services/api'
 import { esajCsv, esajFilters, esajStateLabels, progressPercent, requestLabel } from '../services/esaj'
@@ -31,21 +31,38 @@ function SessionCard({ status, canOperate }: { status?: EsajStatus; canOperate: 
     mutationFn: () => openEsaj(cpf.replace(/\D/g, ''), password),
     onSuccess: data => { localStorage.setItem(CPF_KEY, cpf.replace(/\D/g, '')); setPassword(''); update(data) },
   })
-  const certificate = useMutation({ mutationFn: openEsajCertificate, onSuccess: update })
+  const chrome = useMutation({ mutationFn: openEsajChrome, onSuccess: update })
+  const recheck = useMutation({ mutationFn: recheckEsaj, onSuccess: update })
+  const extension = useMutation({ mutationFn: installEsajExtension })
   const sendToken = useMutation({ mutationFn: () => submitEsajToken(token.trim()), onSuccess: data => { setToken(''); update(data) } })
   const close = useMutation({ mutationFn: closeEsaj, onSuccess: update })
   const phase = status?.phase || 'idle'
   const open = !!status?.session_active
-  const error = certificate.error || login.error || sendToken.error || close.error
+  const error = chrome.error || recheck.error || extension.error || login.error || sendToken.error || close.error
   return <div className="esaj-card esaj-session">
     <div className="section-head"><div><p className="eyebrow">Acesso ao eSAJ (TJAL)</p>
-      <h3>{phase === 'ready' || phase === 'reading' ? 'Sessão ativa' : phase === 'token' ? 'Informe o token' : phase === 'certificate' ? 'Entre com o certificado na janela do eSAJ' : open ? 'Entrando…' : 'Sessão fechada'}</h3></div>
+      <h3>{phase === 'ready' || phase === 'reading' ? 'Sessão ativa' : phase === 'token' ? 'Informe o token' : phase === 'certificate' ? 'Entre no eSAJ pelo seu Chrome' : open ? 'Entrando…' : 'Sessão fechada'}</h3></div>
       <span className={`esaj-dot esaj-dot-${phase}`} aria-hidden="true" /></div>
     <p className="muted" role="status">{status?.message || 'Consultando…'}</p>
+    {canOperate && <p className={status?.extension ? 'success' : 'muted'}>
+      {status?.extension ? 'Extensão GTB eSAJ conectada ao seu Chrome.' : 'Extensão GTB eSAJ não conectada (Chrome fechado ou extensão não instalada).'}</p>}
     {canOperate && !open && <div className="import-actions">
-      <button type="button" disabled={certificate.isPending} onClick={() => certificate.mutate()}>Entrar com certificado digital (token)</button>
-      <small className="muted">Abre a página de login do eSAJ numa janela do Chrome ou do Edge neste computador. Escolha o certificado e digite a senha do token na janela do Windows; o GTB não vê essa senha.</small>
+      <button type="button" disabled={chrome.isPending} onClick={() => chrome.mutate()}>Entrar pelo meu Chrome (certificado digital)</button>
+      <small className="muted">Usa o seu próprio Google Chrome, com o seu acesso e o Web Signer. Entre no eSAJ como sempre; a extensão GTB eSAJ lê os processos e entrega ao GTB deste computador. O GTB não vê a senha do token.</small>
     </div>}
+    {canOperate && phase === 'certificate' && <div className="import-actions">
+      <button type="button" className="secondary" disabled={recheck.isPending} onClick={() => recheck.mutate()}>Já entrei no eSAJ</button>
+    </div>}
+    {canOperate && <details className="esaj-login-cpf" open={!status?.extension && phase === 'certificate'}>
+      <summary>Instalar a extensão no Chrome (só na primeira vez)</summary>
+      <ol className="esaj-steps">
+        <li>Clique em <strong>Preparar a extensão</strong>: o GTB grava a extensão e abre a pasta dela e a página de extensões do Chrome (se não abrir, digite <code>chrome://extensions</code> na barra do Chrome).</li>
+        <li>No Chrome, ligue o <strong>Modo do desenvolvedor</strong>, no canto superior direito da página de extensões.</li>
+        <li>Clique em <strong>Carregar sem compactação</strong> e escolha a pasta da extensão{extension.data ? <>: <code>{extension.data.path}</code></> : ''}.</li>
+        <li>Deixe a extensão <strong>GTB eSAJ</strong> ligada. Ela só abre páginas do eSAJ e só conversa com o GTB deste computador.</li>
+      </ol>
+      <button type="button" className="secondary" disabled={extension.isPending} onClick={() => extension.mutate()}>Preparar a extensão</button>
+    </details>}
     {canOperate && !open && <details className="esaj-login-cpf"><summary>Entrar com CPF e senha</summary>
       <form className="esaj-login" onSubmit={event => { event.preventDefault(); login.mutate() }}>
         <label>CPF<input value={cpf} inputMode="numeric" autoComplete="username" maxLength={14} onChange={event => setCpf(event.target.value)} /></label>
