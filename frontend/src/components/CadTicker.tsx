@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { getCadLive, type CadLive, type CadLiveEntry } from '../services/api'
 import { liveSummary } from './CadLive'
+import { CadQuickLogin } from './CadQuickLogin'
 import '../cad-ticker.css'
 
 /** Ocorrência escolhida na faixa, aberta em seguida na tela CAD ao vivo. */
@@ -51,6 +52,7 @@ export function CadTicker() {
   const entries = [...(live.data?.entries || [])].sort((a, b) => (b.time || '').localeCompare(a.time || ''))
   const message = live.data ? liveSummary(live.data) : live.isError ? 'O serviço local do GTB não respondeu.' : 'Consultando…'
   return (
+    <div className="cad-ticker-row">
     <section className={`cad-ticker ${state.tone}`} aria-label="Ocorrências do CAD em tempo real">
       <a className="cad-ticker-badge" href="#cad-ao-vivo" title="Abrir a tela CAD ao vivo">
         <span aria-hidden="true" />
@@ -84,5 +86,7 @@ export function CadTicker() {
         )}
       </div>
     </section>
+    <CadQuickLogin />
+    </div>
   )
 }

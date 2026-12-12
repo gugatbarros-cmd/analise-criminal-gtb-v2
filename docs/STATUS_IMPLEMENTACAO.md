@@ -1,7 +1,15 @@
 # Andamento da implantação — 12/12/2026
 
-> **Resumo atual (0.1.156).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.157).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Botão para entrar no CAD direto do dashboard — 0.1.157
+
+**Pedido.** Criar botões pequenos para entrar no CAD sem ir à tela de Importações: clicar no dashboard e aparecer ali mesmo a tela de login.
+
+**O que muda.** Ao lado da faixa do CAD no dashboard aparece o botão pequeno “Entrar no CAD”. Ao clicar, abre um painel com CPF e senha (a senha só é pedida se a sessão expirou) e, quando o CAD pedir, o campo do token, que também abre sozinho nesse momento. O GTB só entra no CAD e deixa a sessão aberta, sem baixar nada; se o tempo real estiver ligado, a leitura das ocorrências do dia volta sozinha. Com a sessão aberta, o botão vira “CAD conectado” e o painel oferece “Encerrar sessão do CAD”. Senha e token não são salvos; a sessão pertence ao perfil que entrou e o atalho não aparece para quem só visualiza nem pela rede.
+
+**Validação.** Testes do CAD (29, incluindo a entrada sem consulta, reaproveitamento da sessão aberta, bloqueio de outro perfil e da conta que só visualiza), testes do frontend e suíte completa aprovados. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## Entrada no eSAJ com certificado digital (token) — 0.1.156
 

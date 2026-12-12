@@ -34,7 +34,7 @@ SOURCE_URLS = {"ocorrencias": OCCURRENCES_URL, "drogas": DRUGS_URL, "armas": ARM
 GRID_SOURCES = {"drogas", "armas", "mvi_cad", "apreendidos"}
 # Layout da janela de colunas de cada grade; a grade de apreendidos segue o padrão de armas.
 GRADES = {"drogas": "drogas", "armas": "armas", "mvi_cad": "mvi_cad", "apreendidos": "armas"}
-JOBS = {"import", "iml", "menu", "seized", "live"}
+JOBS = {"import", "iml", "menu", "seized", "live", "session"}
 TOKEN_WORDS = re.compile(r"token|c[oó]digo|verification|otp|2fa", re.IGNORECASE)
 ACTIONS = Path(__file__).with_name("page_actions.js").read_text(encoding="utf-8").strip()
 XLS_DOWNLOAD_TIMEOUT_SECONDS = 15 * 60
@@ -135,6 +135,16 @@ class CadImportManager:
         if other:
             snapshot.update(entries=[], total=0, new_count=0, message="A sessão CAD pertence a outro perfil local.")
         return snapshot
+
+    def start_session(self, cpf: str, password: str, owner: str = "") -> dict:
+        """Só entra no CAD e deixa a sessão aberta (atalho do dashboard), sem consultar nada."""
+        with self.lock:
+            alive = self.worker is not None and self.worker.is_alive() and self.session_active
+            if alive and self.session_owner and owner != self.session_owner:
+                raise ValueError("A sessão CAD pertence a outro perfil local.")
+        if alive:
+            return self.status(owner)
+        return self._submit(("session", ()), cpf, password, owner)
 
     def start_menu(self, cpf: str, password: str, owner: str = "") -> dict:
         """Lista as telas do menu do CAD (nomes e endereços) para escolher novas consultas."""
@@ -243,6 +253,9 @@ class CadImportManager:
             return self._run_menu(page)
         if command == "seized":
             return self._run_seized(page, *value)
+        if command == "session":
+            self._set("ready", "Sessão do CAD ativa.", progress=100)
+            return True
         if command == "live":
             keep = self._run_live(page)
             if keep:

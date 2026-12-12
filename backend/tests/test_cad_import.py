@@ -50,7 +50,30 @@ def test_viewer_cannot_start_cad(tmp_path, monkeypatch):
         "end_date": "2026-11-03",
     })
     assert response.status_code == 403
+    assert client.post("/cad/session", json={"cpf": "12345678901", "password": "synthetic-only"}).status_code == 403
     assert manager.status()["phase"] == "idle"
+
+
+def test_cad_session_shortcut_only_logs_in_and_reuses_open_session(tmp_path):
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+    with pytest.raises(ValueError, match="CPF"):
+        manager.start_session("123", "synthetic-only", "operador-a")
+    assert manager.worker is None
+    assert manager._run_job(object(), ("session", ())) is True
+    assert manager.status()["phase"] == "ready" and manager.status()["progress"] == 100
+    release = threading.Event()
+    manager.worker = threading.Thread(target=release.wait, daemon=True)
+    manager.worker.start()
+    try:
+        manager.session_active = True
+        manager.session_owner = "operador-a"
+        with pytest.raises(ValueError, match="outro perfil"):
+            manager.start_session("", "", "operador-b")
+        assert manager.start_session("", "", "operador-a")["session_active"] is True
+        assert manager.commands.empty()  # sessão já aberta: nada a consultar
+    finally:
+        release.set()
+        manager.worker.join(timeout=2)
 
 
 def test_cad_progress_is_monotonic_and_only_finishes_on_completion(tmp_path):

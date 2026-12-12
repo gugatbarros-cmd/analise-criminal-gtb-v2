@@ -206,6 +206,10 @@ export type CadMenu = { mapped_at: string | null; screens: CadScreen[]; seized_s
 export async function getCadMenu(): Promise<CadMenu> {
   return json(await apiFetch(`${baseUrl}/cad/menu`))
 }
+/** Só entra no CAD e deixa a sessão aberta (atalho do dashboard). */
+export async function startCadSession(cpf: string, password: string): Promise<CadStatus> {
+  return json(await apiFetch(`${baseUrl}/cad/session`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cpf, password }) }))
+}
 export async function startCadMenu(cpf: string, password: string): Promise<CadStatus> {
   return json(await apiFetch(`${baseUrl}/cad/menu`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cpf, password }) }))
 }

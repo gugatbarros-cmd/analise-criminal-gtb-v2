@@ -42,7 +42,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.156"
+APP_VERSION = "0.1.157"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -1023,6 +1023,17 @@ def cad_live_ack(request: Request) -> dict:
 @app.get("/cad/menu", dependencies=WRITERS_ONLY)
 def cad_menu() -> dict:
     return cad_import.menu()
+
+
+@app.post("/cad/session", dependencies=WRITERS_ONLY)
+def cad_session_start(body: CadAccessRequest, request: Request) -> dict:
+    """Entrada no CAD sem consulta: atalho do dashboard. Se o tempo real estiver ligado, a leitura volta."""
+    if demo_mode():
+        raise HTTPException(403, "Demonstração somente para consulta")
+    try:
+        return cad_import.start_session(body.cpf, body.password, request.state.user["username"])
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
 
 
 @app.post("/cad/menu", dependencies=WRITERS_ONLY)
