@@ -7,6 +7,7 @@ movimentações e a folha (documento) vinculada à movimentação de incineraç�
 
 from __future__ import annotations
 
+import json
 import queue
 import re
 import threading
@@ -37,11 +38,36 @@ LOGIN_STATE_SCRIPT = """() => {
   const body = text(document.body);
   const errorBox = [...document.querySelectorAll('.mensagemErro, #mensagemRetorno, .alert-danger, .erro, #spwTabelaMensagem, .aviso')]
     .map(text).find(Boolean) || '';
+  const onCas = /sajcas|login|token|autentica/i.test(location.pathname);
+  const tokenField = fields.some(input => /token|codigo|c[oó]digo|otp|2fa|verifica/i.test(
+    [input.name, input.id, input.placeholder, input.getAttribute('aria-label')].join(' ')));
+  const token = !password && (tokenField || (onCas && fields.length > 0
+    && /token|c[oó]digo|verifica[cç][aã]o|autentica[cç][aã]o|duas etapas/i.test(body)));
+  const logout = !!document.querySelector('a[href*="logout" i], a[href*="sair" i], [onclick*="logout" i]')
+    || [...document.querySelectorAll('a, button')].some(el => /^\\s*sair\\s*$/i.test(text(el)));
   return {
-    password,
-    token: !password && fields.length > 0 && /token|c[oó]digo|verifica[cç][aã]o|autentica[cç][aã]o|duas etapas/i.test(body),
-    logout: !!document.querySelector('a[href*="logout" i], a[href*="sair" i]'),
+    password, token, logout, onCas,
+    logged: !password && !token && (logout || !onCas),
     error: errorBox.slice(0, 200),
+  };
+}"""
+
+# Retrato da tela para diagnóstico: só estrutura e texto, nunca valores digitados.
+PAGE_SHAPE_SCRIPT = r"""() => {
+  const text = el => (el ? (el.innerText || el.textContent || '') : '').replace(/\s+/g, ' ').trim();
+  const shown = el => !!el && !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  for (const input of document.querySelectorAll('input')) {
+    if (!['hidden', 'submit', 'button', 'checkbox', 'radio'].includes((input.type || '').toLowerCase())) input.value = '';
+  }
+  return {
+    path: location.origin + location.pathname,
+    title: document.title,
+    text: text(document.body).slice(0, 3000),
+    inputs: [...document.querySelectorAll('input, select, textarea')].filter(shown).map(el => ({
+      tag: el.tagName.toLowerCase(), type: el.type || '', name: el.name || '', id: el.id || '',
+      placeholder: el.placeholder || '', label: el.getAttribute('aria-label') || '' })),
+    buttons: [...document.querySelectorAll('button, input[type=submit], input[type=button], a.btn, a[role=button]')]
+      .filter(shown).map(el => ({ id: el.id || '', text: (text(el) || el.value || '').slice(0, 80) })),
   };
 }"""
 
@@ -142,6 +168,8 @@ class EsajManager:
         self.store = store
         self.profile_dir = data_dir / "esaj" / "browser-profile"
         self.documents_dir = data_dir / "esaj" / "documentos"
+        self.diagnostics_dir = data_dir / "esaj" / "diagnostico"
+        self.diagnostic = ""
         self.on_consult = on_consult
         self.lock = threading.RLock()
         self.commands: queue.Queue = queue.Queue()
@@ -160,7 +188,7 @@ class EsajManager:
         with self.lock:
             return {"phase": self.phase, "message": self.message, "done": self.done,
                     "total": self.total, "current": self.current, "owner": self.owner,
-                    "list": self.list_name,
+                    "list": self.list_name, "diagnostic": self.diagnostic,
                     "session_active": bool(self.worker and self.worker.is_alive())}
 
     def _set(self, phase: str, message: str, **values) -> None:
@@ -190,7 +218,8 @@ class EsajManager:
 
     def submit_token(self, owner: str, token: str) -> dict:
         self._check_owner(owner)
-        if not re.fullmatch(r"[\w-]{4,32}", token or ""):
+        token = re.sub(r"\s+", "", token or "")
+        if not re.fullmatch(r"[^\s<>]{4,64}", token):
             raise ValueError("Confira o token informado.")
         if self.status()["phase"] != "token":
             raise ValueError("O eSAJ ainda não pediu o token.")
@@ -310,6 +339,7 @@ class EsajManager:
         username = self._first_visible(page, USERNAME_SELECTORS)
         secret = self._first_visible(page, PASSWORD_SELECTORS)
         if not username or not secret:
+            self._diagnose(page, "login-nao-reconhecido")
             raise ValueError("A tela de login do eSAJ não foi reconhecida. Tente novamente em instantes.")
         username.fill(cpf)
         secret.fill(password)
@@ -324,13 +354,16 @@ class EsajManager:
                 raise EsajCancelled()
             time.sleep(1)
             state = self._state(page)
-            if state.get("logout") and not state.get("password") and not state.get("token"):
+            if state.get("logged"):
                 return
             if state.get("token"):
+                self._diagnose(page, "pedido-de-token")
                 self._token_step(page)
                 return
             if state.get("password") and state.get("error"):
+                self._diagnose(page, "login-recusado")
                 raise ValueError(f"O eSAJ recusou o login: {state['error']}")
+        self._diagnose(page, "login-sem-confirmacao")
         raise TimeoutError("O eSAJ não confirmou o login. Confira CPF e senha e tente de novo.")
 
     def _token_step(self, page) -> None:
@@ -353,17 +386,41 @@ class EsajManager:
                     token = value
             field = self._first_visible(page, TOKEN_SELECTORS)
             if not field:
+                self._diagnose(page, "campo-do-token")
                 raise ValueError("O campo do token não foi encontrado na tela do eSAJ.")
             field.fill(token)
+            token = ""
             self._submit(page, TOKEN_BUTTONS, field)
+            error = ""
             for _ in range(LOGIN_TIMEOUT_SECONDS):
                 time.sleep(1)
                 state = self._state(page)
-                if state.get("logout") and not state.get("token") and not state.get("password"):
+                if state.get("logged"):
                     return
+                if state.get("password"):
+                    self._diagnose(page, "token-voltou-ao-login")
+                    raise ValueError("Depois do token, o eSAJ voltou para a tela de login. Entre novamente.")
                 if state.get("token") and state.get("error"):
+                    error = state["error"]
                     break
-            message = "O eSAJ não aceitou o token. Confira o código e envie de novo."
+            self._diagnose(page, "token-nao-aceito")
+            message = (f"O eSAJ não aceitou o token: {error}" if error else
+                       "O eSAJ não confirmou o token. Confira o código e envie de novo.")
+
+    def _diagnose(self, page, stage: str) -> None:
+        """Guarda neste computador a tela do eSAJ (campos apagados) para ajustar a automação."""
+        try:
+            folder = self.diagnostics_dir
+            folder.mkdir(parents=True, exist_ok=True)
+            shape = page.evaluate(PAGE_SHAPE_SCRIPT)
+            page.screenshot(path=str(folder / f"{stage}.png"), full_page=True)
+            (folder / f"{stage}.json").write_text(json.dumps(
+                {"etapa": stage, "em": time.strftime("%Y-%m-%d %H:%M:%S"), **shape},
+                ensure_ascii=False, indent=2), encoding="utf-8")
+            with self.lock:
+                self.diagnostic = stage
+        except (PlaywrightError, OSError, ValueError):
+            pass
 
     def _consult(self, page, store: EsajStore, numbers: list[str]) -> None:
         for index, number in enumerate(numbers):

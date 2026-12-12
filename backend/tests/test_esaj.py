@@ -357,3 +357,55 @@ def test_login_with_cpf_password_and_token_on_synthetic_esaj(tmp_path):
             browser.close()
     assert "username=00000000191" in posted[0] and "password=Senha%21sintetica" in posted[0]
     assert posted[1] == "token=654321"
+
+
+def test_token_accepted_when_portal_has_no_logout_link_and_saves_diagnostic(tmp_path):
+    """Depois do token, portal sem link "Sair" e com busca por código: deve contar como entrada feita."""
+    login_form = """<form action="https://www2.tjal.jus.br/sajcas/login" method="post">
+      <input id="usernameForm" name="username"><input id="passwordForm" type="password" name="password">
+      <input id="pbEntrar" type="submit" value="Entrar"></form>"""
+    token_form = """<p>Validação em duas etapas: informe o código</p>
+      <form action="https://www2.tjal.jus.br/sajcas/token" method="post"><input name="codigoValidacao">
+      <input type="submit" value="Validar"></form>"""
+    portal = """<h1>Portal de Serviços e-SAJ</h1><label>Código do serviço <input name="pesquisa"></label>"""
+
+    def fake_esaj(route):
+        url = route.request.url
+        if url.endswith("/sajcas/token"):  # o eSAJ redireciona ao portal depois do token
+            route.fulfill(status=302, headers={"Location": "https://www2.tjal.jus.br/esaj/portal.do"})
+            return
+        body = (token_form if url.endswith("/sajcas/login") else portal if url.endswith("/portal.do")
+                else login_form)
+        route.fulfill(status=200, content_type="text/html; charset=utf-8", body=body)
+
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch(channel="chrome", headless=True)
+        except PlaywrightError:
+            try:
+                browser = playwright.chromium.launch(channel="msedge", headless=True)
+            except PlaywrightError:
+                pytest.skip("Chrome ou Edge necessário para testar o login")
+        try:
+            page = browser.new_page()
+            page.route("https://www2.tjal.jus.br/**", fake_esaj)
+            manager = EsajManager(EsajStore(tmp_path), tmp_path)
+            manager.commands.put(("token", "12 34 56"))
+            manager._login(page, "00000000191", "Senha!sintetica")
+        finally:
+            browser.close()
+    shot = tmp_path / "esaj" / "diagnostico" / "pedido-de-token.json"
+    assert shot.exists() and (tmp_path / "esaj" / "diagnostico" / "pedido-de-token.png").exists()
+    content = shot.read_text(encoding="utf-8")
+    assert "codigoValidacao" in content and "00000000191" not in content and "Senha" not in content
+    assert manager.status()["diagnostic"] == "pedido-de-token"
+
+
+def test_token_format_accepts_spaces_and_symbols(tmp_path):
+    manager = EsajManager(EsajStore(tmp_path), tmp_path)
+    manager.phase = "token"
+    assert manager.submit_token("", " 12 34.56 ")["phase"] == "verifying"
+    assert manager.commands.get_nowait() == ("token", "1234.56")
+    manager.phase = "token"
+    with pytest.raises(ValueError):
+        manager.submit_token("", "12")

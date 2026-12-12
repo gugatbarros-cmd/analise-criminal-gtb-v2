@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   cancelEsaj, closeEsaj, consultEsaj, getEsajExport, getEsajProcess, getEsajProcesses, getEsajStatus,
-  importEsajList, logActivity, openEsaj, openEsajDocument, submitEsajToken,
+  importEsajList, logActivity, openEsaj, openEsajDiagnostic, openEsajDocument, submitEsajToken,
   type EsajFilter, type EsajListName, type EsajProcess, type EsajStatus,
 } from '../services/api'
 import { esajCsv, esajFilters, esajStateLabels, progressPercent, requestLabel } from '../services/esaj'
@@ -25,6 +25,7 @@ function SessionCard({ status, canOperate }: { status?: EsajStatus; canOperate: 
   const [cpf, setCpf] = useState(() => localStorage.getItem(CPF_KEY) || '')
   const [password, setPassword] = useState('')
   const [token, setToken] = useState('')
+  const [shotError, setShotError] = useState('')
   const update = (data: EsajStatus) => client.setQueryData(['esaj-status'], data)
   const login = useMutation({
     mutationFn: () => openEsaj(cpf.replace(/\D/g, ''), password),
@@ -52,6 +53,10 @@ function SessionCard({ status, canOperate }: { status?: EsajStatus; canOperate: 
     {canOperate && open && <div className="import-actions"><button type="button" className="secondary" onClick={() => close.mutate()}>Encerrar sessão</button></div>}
     {canOperate && !open && <small className="muted">CPF, senha e token são usados só para entrar no eSAJ e não ficam gravados no GTB.</small>}
     {error && <p className="error" role="alert">{error.message}</p>}
+    {canOperate && status?.diagnostic && <p className="muted">
+      <button type="button" className="secondary" onClick={() => { setShotError(''); void openEsajDiagnostic(status.diagnostic!).catch(failure => setShotError(failure.message)) }}>Ver tela capturada do eSAJ</button>
+      {' '}Imagem da última tela do eSAJ na entrada, com os campos apagados, guardada só neste computador.
+      {shotError && <span className="error"> {shotError}</span>}</p>}
   </div>
 }
 

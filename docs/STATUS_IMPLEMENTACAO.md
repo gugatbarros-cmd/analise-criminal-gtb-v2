@@ -1,7 +1,19 @@
-# Andamento da implantação — 11/12/2026
+# Andamento da implantação — 12/12/2026
 
-> **Resumo atual (0.1.152).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.153).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Correção do token do eSAJ e diagnóstico da tela — 0.1.153
+
+**Pedido.** O token informado na tela do GTB deu erro no primeiro uso com o eSAJ real.
+
+**O que estava errado.** Depois do token, o GTB só considerava a entrada feita se achasse um link “Sair” na página; e qualquer página com campo de texto e a palavra “código” (como uma busca no portal) era tomada como nova tela de token. Assim, um token aceito pelo eSAJ podia aparecer como “não aceito”. O campo também recusava tokens com espaços ou símbolos.
+
+**Correção.** A entrada passa a ser reconhecida quando a página deixa as telas de login e token, com ou sem link “Sair”. A tela de token é identificada pelo próprio campo (nome com token, código, OTP ou verificação) ou pela tela de autenticação do eSAJ. Espaços no token são removidos e símbolos são aceitos (até 64 caracteres). Quando o eSAJ recusa o token, a mensagem dele aparece no cartão; se voltar à tela de login, o GTB avisa.
+
+**Diagnóstico.** Em cada etapa da entrada que falhar (ou ao pedir o token), o GTB guarda em `data/esaj/diagnostico` uma imagem da tela do eSAJ e a lista dos campos e botões, com todos os valores digitados apagados antes da captura. O botão “Ver tela capturada do eSAJ” abre essa imagem; ela fica só neste computador e não é acessível pela conta Somente eSAJ nem pela rede.
+
+**Validação.** Testes do eSAJ e de segurança (36, incluindo portal sem link “Sair”, busca por código, redirecionamento depois do token e token com espaços, em telas sintéticas) e do frontend (166) aprovados. Novo teste com o eSAJ real pendente. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## eSAJ: login na tela do GTB, folhas, painel TCO, relatórios e exportação — 0.1.152
 

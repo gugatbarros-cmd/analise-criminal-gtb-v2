@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -41,7 +42,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.152"
+APP_VERSION = "0.1.153"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -877,6 +878,33 @@ def esaj_process(number: str, name: ListName = "principal") -> dict:
     if not item:
         raise HTTPException(404, "Processo fora da lista importada.")
     return item
+
+
+def require_esaj_admin(request: Request) -> None:
+    require_esaj_operator(request)
+    if request.state.user["role"] == "esaj":
+        raise HTTPException(403, "Diagnóstico restrito ao sistema criminal")
+
+
+@app.get("/esaj/diagnostic", dependencies=[Depends(require_esaj_admin)])
+def esaj_diagnostic() -> dict:
+    """Últimas telas do eSAJ guardadas em falhas de login ou token (sem valores digitados)."""
+    folder = esaj.diagnostics_dir
+    items = []
+    for file in sorted(folder.glob("*.json"), key=lambda path: path.stat().st_mtime, reverse=True):
+        try:
+            items.append(json.loads(file.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+    return {"items": items}
+
+
+@app.get("/esaj/diagnostic/{stage}.png", dependencies=[Depends(require_esaj_admin)])
+def esaj_diagnostic_image(stage: str) -> FileResponse:
+    path = esaj.diagnostics_dir / f"{stage}.png"
+    if not re.fullmatch(r"[a-z-]{3,40}", stage) or not path.is_file():
+        raise HTTPException(404, "Tela não encontrada.")
+    return FileResponse(path, media_type="image/png")
 
 
 @app.get("/esaj/processes/{number}/documents/{document_id}")

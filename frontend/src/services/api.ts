@@ -437,7 +437,7 @@ export async function draftText(kind: 'alert' | 'bulletin', facts: string): Prom
 
 export type EsajPhase = 'idle' | 'opening' | 'verifying' | 'token' | 'ready' | 'reading' | 'cancelling' | 'error'
 export type EsajListName = 'principal' | 'tco'
-export type EsajStatus = { phase: EsajPhase; message: string; done: number; total: number; current: string; owner: string; list: EsajListName | ''; session_active: boolean }
+export type EsajStatus = { phase: EsajPhase; message: string; done: number; total: number; current: string; owner: string; list: EsajListName | ''; diagnostic?: string; session_active: boolean }
 export type EsajMovement = { data: string; descricao: string; tipos?: string[]; link?: string }
 export type EsajDocument = { id: string; data: string; descricao: string; origem: 'pdf' | 'captura'; tamanho: number }
 export type EsajState = 'pendente' | 'consultado' | 'nao_encontrado' | 'restrito' | 'fora_tjal' | 'erro'
@@ -479,6 +479,20 @@ export async function getEsajProcesses(list: EsajListName, filter: EsajFilter, s
 }
 export async function getEsajProcess(list: EsajListName, numero: string): Promise<EsajProcess & { movimentos: EsajMovement[] }> {
   return json(await apiFetch(`${baseUrl}/esaj/processes/${encodeURIComponent(numero)}?list=${list}`))
+}
+/** Abre a última tela do eSAJ guardada numa falha de login ou token. */
+export async function openEsajDiagnostic(stage: string): Promise<void> {
+  const target = window.open('', '_blank')
+  const response = await apiFetch(`${baseUrl}/esaj/diagnostic/${encodeURIComponent(stage)}.png`)
+  if (!response.ok) {
+    target?.close()
+    const body = await response.json().catch(() => ({})) as { detail?: string }
+    throw new Error(body.detail || 'Não foi possível abrir a tela capturada.')
+  }
+  const url = URL.createObjectURL(await response.blob())
+  if (target) target.location.href = url
+  else window.location.assign(url)
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 export async function getEsajExport(list: EsajListName): Promise<EsajExport> {
   return json(await apiFetch(`${baseUrl}/esaj/export?list=${list}`))
