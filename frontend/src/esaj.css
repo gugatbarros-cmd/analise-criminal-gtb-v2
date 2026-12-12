@@ -9,7 +9,7 @@
 .esaj-steps { margin: 6px 0; padding-left: 20px; font-size: .84rem; }
 .esaj-dot { width: 12px; height: 12px; border-radius: 50%; background: #b8c4d0; flex: none; }
 .esaj-dot-ready, .esaj-dot-reading { background: #2f9e6b; }
-.esaj-dot-login, .esaj-dot-opening, .esaj-dot-cancelling { background: var(--legacy-gold, #dda928); }
+.esaj-dot-login, .esaj-dot-opening, .esaj-dot-certificate, .esaj-dot-cancelling { background: var(--legacy-gold, #dda928); }
 .esaj-dot-error { background: #c0392b; }
 .esaj-file { display: grid; gap: 4px; font-size: .82rem; font-weight: 700; margin-top: 8px; }
 .esaj-progress { height: 8px; border-radius: 6px; background: #eef1f4; overflow: hidden; margin: 8px 0; }
@@ -65,3 +65,5 @@
 .esaj .esaj-check input { width: auto; margin: 0; }
 .esaj .esaj-check { justify-content: flex-start; flex: 0 0 auto; }
 .esaj .esaj-check input { flex: 0 0 auto; min-width: 0; height: auto; }
+.esaj-login-cpf { margin-top: 10px; }
+.esaj-login-cpf summary { cursor: pointer; font-weight: 700; font-size: .86rem; }

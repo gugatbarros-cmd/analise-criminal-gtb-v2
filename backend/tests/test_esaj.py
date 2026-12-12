@@ -2,6 +2,7 @@
 
 import io
 import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -191,6 +192,7 @@ def test_viewer_reads_but_cannot_operate_esaj(monkeypatch, tmp_path):
     client, _ = esaj_client(monkeypatch, tmp_path, "viewer")
     assert client.get("/esaj/processes").status_code == 200
     assert client.post("/esaj/session", json={"cpf": "00000000000", "password": "x"}).status_code == 403
+    assert client.post("/esaj/session/certificate").status_code == 403
     assert client.post("/esaj/list", content=A.encode(), headers={"X-Filename": "l.csv"}).status_code == 403
 
 
@@ -208,6 +210,7 @@ def test_remote_esaj_account_only_reads_the_module(monkeypatch, tmp_path):
     assert client.get("/esaj/status").status_code == 200
     assert client.get("/auth/me").status_code == 200
     assert client.post("/esaj/session", json={"cpf": "00000000000", "password": "x"}).status_code == 403
+    assert client.post("/esaj/session/certificate").status_code == 403
     assert client.post("/esaj/consult", json={"only_pending": True}).status_code == 403
     assert client.post("/esaj/list", content=A.encode(), headers={"X-Filename": "l.csv"}).status_code == 403
     assert client.post("/auth/setup", json={"username": "x", "password": "y"}).status_code == 403
@@ -528,6 +531,98 @@ def test_login_refusal_from_esaj_is_shown_without_waiting(tmp_path):
         run_login(tmp_path, fake_esaj, "")
     assert time.monotonic() - started < 30
     assert (tmp_path / "esaj" / "diagnostico" / "login-recusado.png").exists()
+
+
+# Aba "Certificado digital" sintética: campos de CPF e senha escondidos, como na tela do eSAJ.
+CERTIFICATE_PAGE = """<div id="aba-cpf" style="display:none"><input id="usernameForm"><input id="passwordForm" type="password"></div>
+  <div id="aba-certificado"><select id="certificados"><option>CERTIFICADO SINTÉTICO</option></select>
+  <input type="button" id="submitCertificado" value="Entrar"></div>
+  <div id="webSignerNaoInstalado" style="display:{signer}"><p>Instale o Web Signer.</p></div>
+  <script>setTimeout(() => {{ {after} }}, 2500)</script>"""
+
+
+def certificate_wait(tmp_path, body: str, close: bool = False):
+    """Roda a espera da entrada com certificado numa página sintética (navegador invisível)."""
+    messages: list[str] = []
+
+    def fake_esaj(route):
+        url = route.request.url
+        page_body = PORTAL_LOGGED if url.endswith("/portal.do") else body
+        route.fulfill(status=200, content_type="text/html; charset=utf-8", body=page_body)
+
+    with sync_playwright() as playwright:
+        browser = launch_browser(playwright)
+        try:
+            context = browser.new_context()
+            page = context.new_page()
+            page.route("https://www2.tjal.jus.br/**", fake_esaj)
+            page.goto("https://www2.tjal.jus.br/sajcas/login?service=x")
+            manager = EsajManager(EsajStore(tmp_path), tmp_path)
+            original = manager._set
+
+            def record(phase, message, **values):
+                messages.append(message)
+                original(phase, message, **values)
+
+            manager._set = record
+            if close:
+                page.close()
+            result = manager._await_certificate(context)
+            return result.url, messages, manager.status()
+        finally:
+            browser.close()
+
+
+def test_certificate_login_waits_for_user_in_visible_window(tmp_path):
+    url, messages, status = certificate_wait(tmp_path, CERTIFICATE_PAGE.format(
+        signer="none", after="location.href = 'https://www2.tjal.jus.br/esaj/portal.do'"))
+    assert url.endswith("/esaj/portal.do")
+    assert "certificado" in messages[0] and status["phase"] == "certificate"
+
+
+def test_certificate_login_explains_missing_web_signer(tmp_path):
+    _url, messages, _status = certificate_wait(tmp_path, CERTIFICATE_PAGE.format(
+        signer="block", after="location.href = 'https://www2.tjal.jus.br/esaj/portal.do'"))
+    assert any("Web Signer" in message for message in messages)
+
+
+def test_certificate_login_stops_when_window_is_closed(tmp_path):
+    with pytest.raises(ValueError, match="fechada"):
+        certificate_wait(tmp_path, CERTIFICATE_PAGE.format(signer="none", after=""), close=True)
+
+
+def test_certificate_login_requires_chrome_or_edge(tmp_path, monkeypatch):
+    from gtb.esaj import automation
+
+    monkeypatch.setattr(automation, "find_browser", lambda: None)
+    with pytest.raises(ValueError, match="Chrome ou o Microsoft Edge"):
+        EsajManager(EsajStore(tmp_path), tmp_path).start_certificate("operador")
+
+
+def test_visible_browser_uses_own_profile_and_local_port(tmp_path, monkeypatch):
+    from gtb.esaj import automation
+
+    launched: list[list[str]] = []
+
+    class FakeProcess:
+        def __init__(self, args, **_options):
+            launched.append(args)
+            profile = Path(next(arg for arg in args if arg.startswith("--user-data-dir="))[16:])
+            (profile / "DevToolsActivePort").write_text("51234\n/devtools/browser/x", encoding="utf-8")
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(automation, "find_browser", lambda: "chrome.exe")
+    monkeypatch.setattr(automation.subprocess, "Popen", FakeProcess)
+    manager = EsajManager(EsajStore(tmp_path), tmp_path)
+    manager.certificate_profile_dir.mkdir(parents=True)
+    (manager.certificate_profile_dir / "DevToolsActivePort").write_text("9\nantigo", encoding="utf-8")
+    _process, port = manager._launch_visible_browser()
+    assert port == 51234
+    args = launched[0]
+    assert f"--user-data-dir={manager.certificate_profile_dir}" in args
+    assert "--remote-debugging-port=0" in args and args[-1].endswith("#aba-certificado")
 
 
 def test_portal_with_identify_button_is_not_a_session(tmp_path):

@@ -435,7 +435,7 @@ export async function draftText(kind: 'alert' | 'bulletin', facts: string): Prom
   return json(await apiFetch(`${baseUrl}/assistant/draft`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, facts }) }))
 }
 
-export type EsajPhase = 'idle' | 'opening' | 'verifying' | 'token' | 'ready' | 'reading' | 'cancelling' | 'error'
+export type EsajPhase = 'idle' | 'opening' | 'certificate' | 'verifying' | 'token' | 'ready' | 'reading' | 'cancelling' | 'error'
 export type EsajListName = 'principal' | 'tco'
 export type EsajStatus = { phase: EsajPhase; message: string; done: number; total: number; current: string; owner: string; list: EsajListName | ''; diagnostic?: string; session_active: boolean }
 export type EsajMovement = { data: string; descricao: string; tipos?: string[]; link?: string }
@@ -464,6 +464,8 @@ async function esajPost<T>(path: string, body?: unknown): Promise<T> {
     body: JSON.stringify(body ?? {}) }))
 }
 export const openEsaj = (cpf: string, password: string) => esajPost<EsajStatus>('session', { cpf, password })
+/** Entrada com certificado digital: o GTB abre a janela do eSAJ neste computador. */
+export const openEsajCertificate = () => esajPost<EsajStatus>('session/certificate')
 export const submitEsajToken = (token: string) => esajPost<EsajStatus>('session/token', { token })
 export const closeEsaj = () => esajPost<EsajStatus>('session/close')
 export const consultEsaj = (list: EsajListName, onlyPending: boolean) => esajPost<EsajStatus>('consult', { list, only_pending: onlyPending })

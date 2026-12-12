@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   cancelEsaj, closeEsaj, consultEsaj, getEsajExport, getEsajProcess, getEsajProcesses, getEsajStatus,
-  importEsajList, logActivity, openEsaj, openEsajDiagnostic, openEsajDocument, submitEsajToken,
+  importEsajList, logActivity, openEsaj, openEsajCertificate, openEsajDiagnostic, openEsajDocument, submitEsajToken,
   type EsajFilter, type EsajListName, type EsajProcess, type EsajStatus,
 } from '../services/api'
 import { esajCsv, esajFilters, esajStateLabels, progressPercent, requestLabel } from '../services/esaj'
@@ -17,7 +17,7 @@ const tabs: { id: Tab; label: string }[] = [
   { id: 'processos', label: 'Processos' }, { id: 'tco', label: 'Painel TCO' },
   { id: 'relatorios', label: 'Relatórios' }, { id: 'exportar', label: 'Exportar Excel e PDF' },
 ]
-const busyPhases = ['opening', 'verifying', 'token', 'reading', 'cancelling']
+const busyPhases = ['opening', 'certificate', 'verifying', 'token', 'reading', 'cancelling']
 const CPF_KEY = 'gtb-esaj-cpf'
 
 function SessionCard({ status, canOperate }: { status?: EsajStatus; canOperate: boolean }) {
@@ -31,27 +31,34 @@ function SessionCard({ status, canOperate }: { status?: EsajStatus; canOperate: 
     mutationFn: () => openEsaj(cpf.replace(/\D/g, ''), password),
     onSuccess: data => { localStorage.setItem(CPF_KEY, cpf.replace(/\D/g, '')); setPassword(''); update(data) },
   })
+  const certificate = useMutation({ mutationFn: openEsajCertificate, onSuccess: update })
   const sendToken = useMutation({ mutationFn: () => submitEsajToken(token.trim()), onSuccess: data => { setToken(''); update(data) } })
   const close = useMutation({ mutationFn: closeEsaj, onSuccess: update })
   const phase = status?.phase || 'idle'
   const open = !!status?.session_active
-  const error = login.error || sendToken.error || close.error
+  const error = certificate.error || login.error || sendToken.error || close.error
   return <div className="esaj-card esaj-session">
     <div className="section-head"><div><p className="eyebrow">Acesso ao eSAJ (TJAL)</p>
-      <h3>{phase === 'ready' || phase === 'reading' ? 'Sessão ativa' : phase === 'token' ? 'Informe o token' : open ? 'Entrando…' : 'Sessão fechada'}</h3></div>
+      <h3>{phase === 'ready' || phase === 'reading' ? 'Sessão ativa' : phase === 'token' ? 'Informe o token' : phase === 'certificate' ? 'Entre com o certificado na janela do eSAJ' : open ? 'Entrando…' : 'Sessão fechada'}</h3></div>
       <span className={`esaj-dot esaj-dot-${phase}`} aria-hidden="true" /></div>
     <p className="muted" role="status">{status?.message || 'Consultando…'}</p>
-    {canOperate && !open && <form className="esaj-login" onSubmit={event => { event.preventDefault(); login.mutate() }}>
-      <label>CPF<input value={cpf} inputMode="numeric" autoComplete="username" maxLength={14} onChange={event => setCpf(event.target.value)} /></label>
-      <label>Senha do eSAJ<input type="password" value={password} autoComplete="current-password" maxLength={200} onChange={event => setPassword(event.target.value)} /></label>
-      <button type="submit" disabled={login.isPending || cpf.replace(/\D/g, '').length !== 11 || !password}>Entrar no eSAJ</button>
-    </form>}
+    {canOperate && !open && <div className="import-actions">
+      <button type="button" disabled={certificate.isPending} onClick={() => certificate.mutate()}>Entrar com certificado digital (token)</button>
+      <small className="muted">Abre a página de login do eSAJ numa janela do Chrome ou do Edge neste computador. Escolha o certificado e digite a senha do token na janela do Windows; o GTB não vê essa senha.</small>
+    </div>}
+    {canOperate && !open && <details className="esaj-login-cpf"><summary>Entrar com CPF e senha</summary>
+      <form className="esaj-login" onSubmit={event => { event.preventDefault(); login.mutate() }}>
+        <label>CPF<input value={cpf} inputMode="numeric" autoComplete="username" maxLength={14} onChange={event => setCpf(event.target.value)} /></label>
+        <label>Senha do eSAJ<input type="password" value={password} autoComplete="current-password" maxLength={200} onChange={event => setPassword(event.target.value)} /></label>
+        <button type="submit" disabled={login.isPending || cpf.replace(/\D/g, '').length !== 11 || !password}>Entrar no eSAJ</button>
+      </form>
+      <small className="muted">CPF, senha e token são usados só para entrar no eSAJ e não ficam gravados no GTB.</small>
+    </details>}
     {canOperate && phase === 'token' && <form className="esaj-login" onSubmit={event => { event.preventDefault(); sendToken.mutate() }}>
       <label>Token de acesso<input value={token} autoComplete="one-time-code" maxLength={32} autoFocus onChange={event => setToken(event.target.value)} /></label>
       <button type="submit" disabled={sendToken.isPending || token.trim().length < 4}>Enviar token</button>
     </form>}
     {canOperate && open && <div className="import-actions"><button type="button" className="secondary" onClick={() => close.mutate()}>Encerrar sessão</button></div>}
-    {canOperate && !open && <small className="muted">CPF, senha e token são usados só para entrar no eSAJ e não ficam gravados no GTB.</small>}
     {error && <p className="error" role="alert">{error.message}</p>}
     {canOperate && status?.diagnostic && <p className="muted">
       <button type="button" className="secondary" onClick={() => { setShotError(''); void openEsajDiagnostic(status.diagnostic!).catch(failure => setShotError(failure.message)) }}>Ver tela capturada do eSAJ</button>

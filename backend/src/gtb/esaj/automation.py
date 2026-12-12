@@ -1,15 +1,20 @@
-"""Sessão do eSAJ (TJAL) operada em segundo plano a partir da tela do GTB.
+"""Sessão do eSAJ (TJAL) operada a partir da tela do GTB.
 
-O usuário informa CPF e senha no GTB e, quando o eSAJ pedir, o token. As credenciais ficam só na
-memória durante o login e não são gravadas. A leitura de cada processo guarda a situação, as
-movimentações e a folha (documento) vinculada à movimentação de incineração ou destruição.
+Duas formas de entrar: com certificado digital (token no pendrive), numa janela visível do Chrome ou
+do Edge em que o próprio usuário escolhe o certificado e digita a senha do token na janela do
+Windows; ou com CPF e senha informados no GTB, em segundo plano. Nenhuma credencial é gravada. A
+leitura de cada processo guarda a situação, as movimentações e a folha (documento) vinculada à
+movimentação de incineração ou destruição.
 """
 
 from __future__ import annotations
 
+import base64
 import json
+import os
 import queue
 import re
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -24,8 +29,37 @@ ESAJ_ORIGIN = "https://www2.tjal.jus.br"
 # Página de login (CAS) do eSAJ; o portal /esaj não mostra CPF e senha antes de "Identificar-se".
 LOGIN_URL = ESAJ_ORIGIN + "/sajcas/login?" + urlencode(
     {"service": ESAJ_ORIGIN + "/esaj/j_spring_cas_security_check"})
+# A mesma página já na aba "Certificado digital".
+CERTIFICATE_URL = LOGIN_URL + "#aba-certificado"
 LOGIN_TIMEOUT_SECONDS = 60
 TOKEN_TIMEOUT_SECONDS = 10 * 60
+CERTIFICATE_TIMEOUT_SECONDS = 15 * 60
+BROWSER_START_SECONDS = 30
+CERTIFICATE_MESSAGE = (
+    "Na janela do eSAJ que abriu, confira a aba Certificado digital, escolha o seu certificado, clique "
+    "em Entrar e digite a senha do token (pendrive) na janela do Windows. O GTB continua sozinho "
+    "quando a entrada terminar. Se o eSAJ pedir um código, digite-o na própria janela.")
+WEB_SIGNER_MESSAGE = (
+    "O eSAJ pediu o Web Signer nesta janela. Clique em Instalar na janela do eSAJ e adicione a "
+    "extensão Web Signer (só na primeira vez); depois volte à página de login e entre com o certificado.")
+READY_CERTIFICATE_MESSAGE = (
+    "Sessão do eSAJ ativa na janela do navegador (pode minimizá-la, mas não a feche). "
+    "Importe a lista e consulte os processos.")
+
+
+def find_browser() -> str | None:
+    """Chrome ou Edge instalados no Windows, onde o Web Signer do eSAJ funciona."""
+    places = [
+        (os.environ.get("PROGRAMFILES", r"C:\Program Files"), r"Google\Chrome\Application\chrome.exe"),
+        (os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"), r"Google\Chrome\Application\chrome.exe"),
+        (os.environ.get("LOCALAPPDATA", ""), r"Google\Chrome\Application\chrome.exe"),
+        (os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"), r"Microsoft\Edge\Application\msedge.exe"),
+        (os.environ.get("PROGRAMFILES", r"C:\Program Files"), r"Microsoft\Edge\Application\msedge.exe"),
+    ]
+    for base, relative in places:
+        if base and (Path(base) / relative).is_file():
+            return str(Path(base) / relative)
+    return None
 PAUSE_BETWEEN_PROCESSES = 1.5
 MAX_DOCUMENTS_PER_PROCESS = 5
 MAX_DOCUMENT_BYTES = 30 * 1024 * 1024
@@ -53,8 +87,11 @@ LOGIN_STATE_SCRIPT = """() => {
   // Portal com o botão "Identificar-se" visível: ainda sem login.
   const identify = [...document.querySelectorAll('a, button')].some(el => shown(el)
     && /^\\s*identificar-se\\s*$/i.test(text(el)));
+  // Login por certificado sem a extensão Web Signer no navegador.
+  const webSigner = shown(document.querySelector('#webSignerNaoInstalado'))
+    || shown(document.querySelector('#webSignerNaoSuportado'));
   return {
-    password, token, logout, onCas, identify,
+    password, token, logout, onCas, identify, webSigner,
     logged: !password && !token && !identify && (logout || !onCas),
     error: errorBox.slice(0, 200),
   };
@@ -182,6 +219,8 @@ class EsajManager:
     def __init__(self, store: EsajStore, data_dir: Path, on_consult=None):
         self.store = store
         self.profile_dir = data_dir / "esaj" / "browser-profile"
+        # Perfil próprio da janela visível: guarda a extensão Web Signer depois da primeira instalação.
+        self.certificate_profile_dir = data_dir / "esaj" / "navegador-certificado"
         self.documents_dir = data_dir / "esaj" / "documentos"
         self.diagnostics_dir = data_dir / "esaj" / "diagnostico"
         self.diagnostic = ""
@@ -222,14 +261,28 @@ class EsajManager:
             if self.worker and self.worker.is_alive():
                 return self.status()
             check_login(cpf, password)
-            self.commands = queue.Queue()
-            self.stop.clear()
-            self.cancel_requested.clear()
-            self.owner = owner
-            self._set("opening", "Entrando no eSAJ…", done=0, total=0, current="", list_name="")
-            self.worker = threading.Thread(target=self._run, args=(cpf, password), daemon=True)
-            self.worker.start()
+            self._begin(owner, "Entrando no eSAJ…", self._run, (cpf, password))
         return self.status()
+
+    def start_certificate(self, owner: str) -> dict:
+        """Abre a janela visível do eSAJ para a entrada com certificado digital (token no pendrive)."""
+        with self.lock:
+            self._check_owner(owner)
+            if self.worker and self.worker.is_alive():
+                return self.status()
+            if not find_browser():
+                raise ValueError("Instale o Google Chrome ou o Microsoft Edge para entrar com certificado digital.")
+            self._begin(owner, "Abrindo a janela do eSAJ…", self._run_certificate, ())
+        return self.status()
+
+    def _begin(self, owner: str, message: str, target, args: tuple) -> None:
+        self.commands = queue.Queue()
+        self.stop.clear()
+        self.cancel_requested.clear()
+        self.owner = owner
+        self._set("opening", message, done=0, total=0, current="", list_name="")
+        self.worker = threading.Thread(target=target, args=args, daemon=True)
+        self.worker.start()
 
     def submit_token(self, owner: str, token: str) -> dict:
         self._check_owner(owner)
@@ -278,35 +331,143 @@ class EsajManager:
         return self.status()
 
     def _run(self, cpf: str, password: str) -> None:
+        def body(playwright) -> None:
+            self.profile_dir.mkdir(parents=True, exist_ok=True)
+            options = {"headless": True, "accept_downloads": True}
+            try:
+                context = playwright.chromium.launch_persistent_context(
+                    str(self.profile_dir), channel="chrome", **options)
+            except PlaywrightError:
+                context = playwright.chromium.launch_persistent_context(
+                    str(self.profile_dir), channel="msedge", **options)
+            try:
+                page = context.pages[0] if context.pages else context.new_page()
+                self._login(page, cpf, password)
+                self._serve(page, "Sessão do eSAJ ativa. Importe a lista e consulte os processos.")
+            finally:
+                try:
+                    context.close()
+                except PlaywrightError:
+                    pass
+
+        self._session(body)
+
+    def _run_certificate(self) -> None:
+        def body(playwright) -> None:
+            process, port = self._launch_visible_browser()
+            try:
+                browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", timeout=30000)
+                try:
+                    context = browser.contexts[0] if browser.contexts else browser.new_context()
+                    page = self._await_certificate(context)
+                    self._serve(page, READY_CERTIFICATE_MESSAGE)
+                finally:
+                    self._close_visible_browser(browser)
+            finally:
+                self._stop_process(process)
+
+        self._session(body)
+
+    def _serve(self, page, message: str) -> None:
+        """Sessão pronta: atende às consultas até o usuário encerrar ou fechar a janela."""
+        self._set("ready", message)
+        while not self.stop.is_set() and not page.is_closed():
+            try:
+                command, value = self.commands.get(timeout=1)
+            except queue.Empty:
+                continue
+            if command == "disconnect":
+                break
+            if command == "consult":
+                self._consult(page, *value)
+
+    def _launch_visible_browser(self) -> tuple[subprocess.Popen, int]:
+        """Abre o Chrome ou o Edge do computador num perfil próprio do GTB, controlado só localmente."""
+        executable = find_browser()
+        if not executable:
+            raise ValueError("Instale o Google Chrome ou o Microsoft Edge para entrar com certificado digital.")
+        profile = self.certificate_profile_dir
+        profile.mkdir(parents=True, exist_ok=True)
+        port_file = profile / "DevToolsActivePort"
+        port_file.unlink(missing_ok=True)
+        # Porta escolhida pelo navegador e aberta só em 127.0.0.1; o perfil não é o do usuário.
+        process = subprocess.Popen(
+            [executable, f"--user-data-dir={profile}", "--remote-debugging-port=0", "--no-first-run",
+             "--no-default-browser-check", "--new-window", CERTIFICATE_URL],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + BROWSER_START_SECONDS
+        while time.monotonic() < deadline:
+            if self.stop.is_set():
+                self._stop_process(process, grace=0)
+                raise EsajCancelled()
+            try:
+                first_line = port_file.read_text(encoding="utf-8").splitlines()[0].strip()
+            except (OSError, IndexError):
+                first_line = ""
+            if first_line.isdigit():
+                return process, int(first_line)
+            if process.poll() is not None and not port_file.exists():
+                break
+            time.sleep(0.5)
+        self._stop_process(process, grace=0)
+        raise ValueError("A janela do eSAJ não abriu. Feche as janelas do navegador abertas pelo GTB "
+                         "para o eSAJ e tente de novo.")
+
+    def _await_certificate(self, context):
+        """Espera o usuário entrar com o certificado na janela visível; devolve a página do eSAJ."""
+        self._set("certificate", CERTIFICATE_MESSAGE)
+        deadline = time.monotonic() + CERTIFICATE_TIMEOUT_SECONDS
+        confirmations = 0
+        while True:
+            if self.stop.is_set():
+                raise EsajCancelled()
+            if time.monotonic() > deadline:
+                raise TimeoutError("A entrada com certificado não terminou em 15 minutos. Entre novamente.")
+            pages = [page for page in context.pages if not page.is_closed()]
+            if not pages:
+                raise ValueError("A janela do eSAJ foi fechada antes da entrada. Entre novamente.")
+            page = next((page for page in reversed(pages) if esaj_url(page.url)), None)
+            state = self._state(page) if page else {}
+            if state.get("logged"):
+                confirmations += 1
+                if confirmations >= 2:  # duas leituras seguidas: o redirecionamento do login terminou
+                    return page
+            else:
+                confirmations = 0
+                if state.get("webSigner"):
+                    self._set("certificate", WEB_SIGNER_MESSAGE)
+                elif state.get("error"):
+                    self._set("certificate", f"O eSAJ informou: {state['error']} {CERTIFICATE_MESSAGE}")
+                else:
+                    self._set("certificate", CERTIFICATE_MESSAGE)
+            time.sleep(1)
+
+    @staticmethod
+    def _close_visible_browser(browser) -> None:
+        try:
+            browser.new_browser_cdp_session().send("Browser.close")  # fecha a janela sem forçar
+        except PlaywrightError:
+            pass
+        try:
+            browser.close()
+        except PlaywrightError:
+            pass
+
+    @staticmethod
+    def _stop_process(process: subprocess.Popen, grace: float = 10) -> None:
+        try:
+            process.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+    def _session(self, body) -> None:
         try:
             with sync_playwright() as playwright:
-                self.profile_dir.mkdir(parents=True, exist_ok=True)
-                options = {"headless": True, "accept_downloads": True}
-                try:
-                    context = playwright.chromium.launch_persistent_context(
-                        str(self.profile_dir), channel="chrome", **options)
-                except PlaywrightError:
-                    context = playwright.chromium.launch_persistent_context(
-                        str(self.profile_dir), channel="msedge", **options)
-                try:
-                    page = context.pages[0] if context.pages else context.new_page()
-                    self._login(page, cpf, password)
-                    password = ""
-                    self._set("ready", "Sessão do eSAJ ativa. Importe a lista e consulte os processos.")
-                    while not self.stop.is_set() and not page.is_closed():
-                        try:
-                            command, value = self.commands.get(timeout=1)
-                        except queue.Empty:
-                            continue
-                        if command == "disconnect":
-                            break
-                        if command == "consult":
-                            self._consult(page, *value)
-                finally:
-                    try:
-                        context.close()
-                    except PlaywrightError:
-                        pass
+                body(playwright)
         except EsajCancelled:
             pass
         except PlaywrightError:
@@ -540,7 +701,11 @@ class EsajManager:
                 if esaj_url(source) and self._save_pdf(page, source, target):
                     return "pdf"
             # Sem PDF direto: guarda a página do documento como PDF (captura).
-            viewer.pdf(path=str(target), format="A4", print_background=True)
+            try:
+                viewer.pdf(path=str(target), format="A4", print_background=True)
+            except PlaywrightError:  # janela visível (certificado): impressão pelo próprio navegador
+                printed = viewer.context.new_cdp_session(viewer).send("Page.printToPDF", {"printBackground": True})
+                target.write_bytes(base64.b64decode(printed["data"]))
             return "captura"
         finally:
             viewer.close()

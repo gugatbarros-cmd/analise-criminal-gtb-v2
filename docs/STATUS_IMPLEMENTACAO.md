@@ -1,7 +1,17 @@
 # Andamento da implantação — 12/12/2026
 
-> **Resumo atual (0.1.155).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.156).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Entrada no eSAJ com certificado digital (token) — 0.1.156
+
+**Pedido.** O usuário entra no eSAJ com certificado digital: um token no pendrive, escolhido na aba “Certificado digital” depois de “Identificar-se”, com a senha do token digitada numa janela do Windows. O login com CPF e senha feito pelo GTB em segundo plano não serve para esse caso.
+
+**O que muda.** O cartão do eSAJ ganha o botão “Entrar com certificado digital (token)”. Ele abre a página de login do eSAJ, já na aba Certificado digital, numa janela visível do Chrome (ou do Edge) deste computador, com perfil próprio do GTB. O usuário escolhe o certificado, clica em Entrar e digita a senha do token na janela do Windows, como faz no navegador; o GTB não recebe essa senha. Quando a entrada termina, o GTB passa a ler os processos nessa mesma janela (pode ser minimizada, mas não fechada). Se o eSAJ pedir o Web Signer, o cartão explica como instalá-lo nessa janela (só na primeira vez, pois fica guardado no perfil do GTB). Fechar a janela encerra a sessão; o botão “Encerrar sessão” fecha a janela. O login com CPF e senha continua disponível em “Entrar com CPF e senha”.
+
+**Segurança.** O GTB controla a janela por uma porta aberta só neste computador (127.0.0.1) enquanto a sessão dura, num perfil separado do navegador do usuário. A entrada por certificado não é aceita pela rede local nem pela conta que só visualiza.
+
+**Validação.** Testes do eSAJ (28, incluindo espera da entrada com certificado em tela sintética, aviso do Web Signer, janela fechada, navegador ausente e bloqueio pela rede) e suíte completa aprovados; ensaio com o Chrome real deste computador (abrir a janela, conectar, salvar página em PDF e fechar) aprovado com página em branco, sem acesso ao TJAL. Primeiro teste com o certificado no eSAJ real pendente. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## CPF formatado no login do eSAJ e aviso de bloqueio — 0.1.155
 
