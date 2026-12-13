@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasExactCoordinates, mapFacts, mapSignal, mapTotals, municipalityPoints, placeMviFacts } from './crime-map-model'
+import { hasExactCoordinates, mapFacts, mapSignal, mapTotals, municipalityPoints, placeFacts } from './crime-map-model'
 import { publicStreet } from './street-geocode'
 import type { ComparisonFact } from './comparison-model'
 
@@ -61,7 +61,7 @@ describe('mapa criminal', () => {
       fact({ source: 'mvi_neac' }),
       fact({ source: 'mvi_neac' }),
     ])
-    const placed = placeMviFacts(facts, facts)
+    const placed = placeFacts(facts, facts).filter(item => item.layer !== 'outros')
     expect(placed.map(item => item.precision)).toEqual(['exact', 'street', 'neighborhood', 'municipality', 'municipality'])
     expect(placed[0].point).toEqual([-9.5369, -36.6338])
     const street = placed[1].point, neighborhood = placed[2].point
@@ -70,5 +70,19 @@ describe('mapa criminal', () => {
     const center = municipalityPoints.Igaci
     expect(placed[3].point).not.toEqual(placed[4].point)
     expect(Math.abs(placed[3].point[0] - center[0])).toBeLessThan(0.01)
+  })
+
+  it('marca todos os indicadores: drogas, armas, TCO e mandados também ganham ponto', () => {
+    const facts = mapFacts([
+      fact({ indicators: ['TCO'], street: 'Rua Sintética', latitude: -9.5300, longitude: -36.6300 }),
+      fact({ indicators: ['Mandado:cumprido'], street: 'Rua Sintética' }),
+      fact({ source: 'drogas', category: 'Maconha', latitude: -9.5310, longitude: -36.6310, linked: true }),
+      fact({ source: 'armas', category: 'Revólver' }),
+    ])
+    expect(facts.map(item => item.layer)).toEqual(['tco', 'mandados', 'drogas', 'armas'])
+    expect(facts[2]).toMatchObject({ linked: true, nature: 'Maconha' })
+    const placed = placeFacts(facts, facts)
+    expect(placed.map(item => item.precision)).toEqual(['exact', 'street', 'exact', 'municipality'])
+    expect(mapTotals(facts)[0].byLayer).toMatchObject({ tco: 1, mandados: 1, drogas: 1, armas: 1, cvp: 0 })
   })
 })

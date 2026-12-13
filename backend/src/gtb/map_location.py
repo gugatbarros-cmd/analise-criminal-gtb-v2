@@ -5,9 +5,10 @@ from math import asin, cos, radians, sin, sqrt
 
 from gtb.indicators.rules import key
 
-LATITUDE_KEYS = ('latitude ocorrencia', 'latitude da ocorrencia', 'latitude do fato',
+# A base geral do CAD traz a coordenada geocodificada (Quimera) e a da abertura da ocorrência.
+LATITUDE_KEYS = ('latitude pelo quimera', 'latitude abertura de ocor', 'latitude ocorrencia', 'latitude da ocorrencia', 'latitude do fato',
                  'latitude local do fato', 'coordenada latitude', 'coord latitude', 'latitude', 'lat')
-LONGITUDE_KEYS = ('longitude ocorrencia', 'longitude da ocorrencia', 'longitude do fato',
+LONGITUDE_KEYS = ('longitude pelo quimera', 'longitude abertura de ocor', 'longitude ocorrencia', 'longitude da ocorrencia', 'longitude do fato',
                   'longitude local do fato', 'coordenada longitude', 'coord longitude',
                   'longitude', 'lon', 'lng', 'long')
 PAIR_KEYS = ('coordenadas ocorrencia', 'coordenadas do fato', 'coordenadas',
@@ -42,7 +43,7 @@ def incident_location(source: str, row: dict) -> dict:
 
 def _number(value: object) -> float | None:
     text = str(value or '').strip().replace('−', '-').replace('º', '')
-    if not re.fullmatch(r'[+-]?\d{1,3}(?:[.,]\d{1,8})?', text):
+    if not re.fullmatch(r'[+-]?\d{1,3}(?:[.,]\d{1,15})?', text):
         return None
     return float(text.replace(',', '.'))
 
@@ -58,11 +59,17 @@ def cad_location(row: dict) -> dict:
         return next((columns[key(name)] for name in names if columns.get(key(name)) is not None
                      and str(columns[key(name)]).strip()), '')
 
-    latitude = _number(first(LATITUDE_KEYS))
-    longitude = _number(first(LONGITUDE_KEYS))
+    latitude = longitude = None
+    for lat_name, lon_name in zip(LATITUDE_KEYS, LONGITUDE_KEYS):
+        lat, lon = _number(columns.get(key(lat_name))), _number(columns.get(key(lon_name)))
+        if _in_alagoas(lat, lon):  # par completo da mesma origem
+            latitude, longitude = lat, lon
+            break
+    else:  # nomes soltos (lat com lng, por exemplo)
+        latitude, longitude = _number(first(LATITUDE_KEYS)), _number(first(LONGITUDE_KEYS))
     if latitude is None or longitude is None:
         pair = str(first(PAIR_KEYS))
-        match = re.search(r'([+-]?\d{1,2}[.,]\d{3,8})\s*[,; /]\s*([+-]?\d{2}[.,]\d{3,8})', pair)
+        match = re.search(r'([+-]?\d{1,2}[.,]\d{3,15})\s*[,; /]\s*([+-]?\d{2}[.,]\d{3,15})', pair)
         if match:
             latitude, longitude = _number(match.group(1)), _number(match.group(2))
     if not _in_alagoas(latitude, longitude):

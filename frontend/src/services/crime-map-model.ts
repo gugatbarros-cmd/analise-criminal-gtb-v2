@@ -22,10 +22,16 @@ export const mapLayers = [
   { id: 'cvp', label: 'CVP', color: '#e59445' },
   { id: 'tentativas', label: 'Tentativas', color: '#bd73d8' },
   { id: 'domestica', label: 'Violência doméstica', color: '#667ee7' },
+  { id: 'tco', label: 'TCO', color: '#3aa0d8' },
+  { id: 'mandados', label: 'Mandados', color: '#8d6e63' },
+  { id: 'drogas', label: 'Drogas', color: '#2f9e5b' },
+  { id: 'armas', label: 'Armas', color: '#4b5563' },
   { id: 'outros', label: 'Outras ocorrências', color: '#48b8a8' },
 ] as const
 export type MapLayerId = typeof mapLayers[number]['id']
-export type MapFact = { date: string; city: string; layer: MapLayerId; count: number; nature: string; indicators: string[]; address?: string; street?: string; neighborhood?: string; latitude?: number; longitude?: number }
+export type MapFact = { date: string; city: string; layer: MapLayerId; count: number; nature: string; indicators: string[]; address?: string; street?: string; neighborhood?: string; latitude?: number; longitude?: number
+  /** Coordenada emprestada da ocorrência de mesmo número (drogas, armas e MVI sem coordenada própria). */
+  linked?: boolean }
 export function nearMunicipality(latitude: number, longitude: number, city: string): boolean {
   const center = municipalityPoints[city]
   if (!center || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return false
@@ -52,12 +58,12 @@ const placeKey = (city: string, value?: string) => {
   return text && !/^(?:naoinformado|ignorado|sn|semendereco|zonarural|rural|centro)$/.test(text) ? `${city}|${text}` : ''
 }
 /**
- * Posiciona cada MVI em um ponto próprio. Sem coordenada válida, usa a média das coordenadas
+ * Posiciona cada registro (todas as camadas) em um ponto próprio. Sem coordenada válida, usa a média das coordenadas
  * já conhecidas na mesma rua ou no mesmo bairro (qualquer camada, qualquer data) e, por último,
  * o centro do município. Tudo é calculado no navegador; nenhum endereço sai do sistema.
  * Pontos aproximados do mesmo lugar são afastados em espiral para continuarem visíveis.
  */
-export function placeMviFacts(facts: MapFact[], references: MapFact[]): PlacedFact[] {
+export function placeFacts(facts: MapFact[], references: MapFact[]): PlacedFact[] {
   const sums = new Map<string, [number, number, number]>()
   const add = (key: string, latitude: number, longitude: number) => {
     if (!key) return
@@ -75,7 +81,7 @@ export function placeMviFacts(facts: MapFact[], references: MapFact[]): PlacedFa
   }
   const used = new Map<string, number>()
   const spread = { exact: 0, street: 0.00025, neighborhood: 0.0007, municipality: 0.0022 }
-  return facts.filter(item => isMviLayer(item.layer)).map(item => {
+  return facts.map(item => {
     if (hasExactCoordinates(item)) return { ...item, point: [item.latitude!, item.longitude!] as [number, number], precision: 'exact' as const }
     const street = `r:${placeKey(item.city, item.street)}`, neighborhood = `b:${placeKey(item.city, item.neighborhood)}`
     const [precision, key, base]: [MapPrecision, string, [number, number]] = center(street) ? ['street', street, center(street)!]
@@ -96,14 +102,18 @@ export function mapFacts(rows: ComparisonFact[]): MapFact[] {
     const city = cityNames.get(fold(row.city))
     if (!city || !row.eligible || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) return []
     const location = { address: row.address || undefined, street: row.street || undefined, neighborhood: row.neighborhood || undefined, indicators: row.indicators,
-      latitude: row.latitude ?? undefined, longitude: row.longitude ?? undefined }
+      latitude: row.latitude ?? undefined, longitude: row.longitude ?? undefined, linked: row.linked || undefined }
     if (row.source === 'mvi_neac') return [{ date: row.date, city, layer: 'mvi' as const, count: row.records, nature: row.category || row.nature, ...location }]
     if (row.source === 'mvi_cad') return [{ date: row.date, city, layer: 'cad' as const, count: row.records, nature: row.category || row.nature,
       ...location }]
+    if (row.source === 'drogas' || row.source === 'armas')
+      return [{ date: row.date, city, layer: row.source, count: row.records, nature: row.category || row.nature, ...location }]
     if (row.source !== 'ocorrencias' || (fold(row.nature).includes('apoioaojudiciario') && fold(row.nature).includes('fiscalizacaodemedidaprotetiva'))) return []
     const layer: MapLayerId = row.indicators.includes('CVP') ? 'cvp'
       : row.indicators.includes('Tentativa de homicídio') ? 'tentativas'
-        : row.indicators.includes('Doméstica') ? 'domestica' : 'outros'
+        : row.indicators.includes('Doméstica') ? 'domestica'
+          : row.indicators.includes('TCO') ? 'tco'
+            : row.indicators.some(value => value.startsWith('Mandado')) ? 'mandados' : 'outros'
     return [{ date: row.date, city, layer, count: row.records, nature: row.nature || row.category, ...location }]
   })
 }
@@ -111,7 +121,8 @@ export function mapFacts(rows: ComparisonFact[]): MapFact[] {
 export function mapTotals(facts: MapFact[]) {
   const totals = new Map<string, { city: string; total: number; byLayer: Record<MapLayerId, number> }>()
   for (const fact of facts) {
-    const item = totals.get(fact.city) || { city: fact.city, total: 0, byLayer: { mvi: 0, cad: 0, cvp: 0, tentativas: 0, domestica: 0, outros: 0 } }
+    const item = totals.get(fact.city) || { city: fact.city, total: 0,
+      byLayer: Object.fromEntries(mapLayers.map(layer => [layer.id, 0])) as Record<MapLayerId, number> }
     item.total += fact.count
     item.byLayer[fact.layer] += fact.count
     totals.set(fact.city, item)

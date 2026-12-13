@@ -10,7 +10,7 @@ import {
   mapSignal,
   mapTotals,
   municipalityPoints,
-  placeMviFacts,
+  placeFacts,
   precisionLabels,
   type MapFact,
   type MapLayerId,
@@ -198,25 +198,16 @@ export function CrimeMap({
     [layers, city, start, end, nature, indicator],
   )
   const filtered = useMemo(() => facts.filter(matches), [facts, matches])
-  // A posição de cada MVI é calculada sobre a base inteira, para não mudar quando o filtro muda.
-  const placedMvi = useMemo(() => placeMviFacts(facts, facts), [facts])
-  const mviPoints = useMemo(() => placedMvi.filter(matches), [placedMvi, matches])
-  // placeMviFacts devolve cópias na mesma ordem dos MVI da base; a relação de locais procura pelo registro original.
-  const placement = useMemo(() => {
-    const originals = facts.filter(item => isMviLayer(item.layer))
-    return new Map<MapFact, PlacedFact>(originals.map((item, index) => [item, placedMvi[index]]))
-  }, [facts, placedMvi])
+  // A posição de cada registro é calculada sobre a base inteira, para não mudar quando o filtro muda.
+  const placed = useMemo(() => placeFacts(facts, facts), [facts])
+  const points = useMemo(() => placed.filter(matches), [placed, matches])
   const totals = useMemo(() => mapTotals(filtered), [filtered])
-  const exactFacts = useMemo(() => filtered.filter(item => !isMviLayer(item.layer) && hasExactCoordinates(item)), [filtered])
-  const municipalTotals = useMemo(
-    () => mapTotals(filtered.filter(item => !isMviLayer(item.layer) && !hasExactCoordinates(item))),
-    [filtered],
-  )
   const cadRows = useMemo(() => filtered.filter(item => item.layer === 'cad'), [filtered])
   const locationRows = useMemo(
-    () => filtered.map(item => placement.get(item) || item).sort((a, b) => b.date.localeCompare(a.date) || a.city.localeCompare(b.city)),
-    [filtered, placement],
+    () => [...points].sort((a, b) => b.date.localeCompare(a.date) || a.city.localeCompare(b.city)),
+    [points],
   )
+  const precisionCount = (test: (item: PlacedFact) => boolean) => points.filter(test).reduce((sum, item) => sum + item.count, 0)
   const selectedHistory = useMemo(
     () => facts.filter(item => layers.includes(item.layer) && (!city || item.city === city) && (!nature || item.nature === nature)),
     [facts, layers, city, nature],
@@ -235,104 +226,21 @@ export function CrimeMap({
     if (!L || !current) return
     overlay.current?.remove()
     const group = L.layerGroup()
-    if (heat && filtered.length && L.heatLayer) {
-      const maximum = Math.max(
-        1,
-        ...municipalTotals.map(item => item.total),
-        ...exactFacts.map(item => item.count),
-        ...mviPoints.map(item => item.count),
-      )
+    if (heat && points.length && L.heatLayer) {
+      const maximum = Math.max(1, ...points.map(item => item.count))
       L.heatLayer(
-        [
-          ...municipalTotals.map(item => [...municipalityPoints[item.city], item.total / maximum]),
-          ...exactFacts.map(item => [item.latitude!, item.longitude!, item.count / maximum]),
-          ...mviPoints.map(item => [...item.point, item.count / maximum]),
-        ],
+        points.map(item => [...item.point, item.count / maximum]),
         {
-          radius: 48,
-          blur: 30,
-          maxZoom: 12,
-          minOpacity: 0.34,
+          radius: 28,
+          blur: 22,
+          maxZoom: 15,
+          minOpacity: 0.3,
           gradient: { 0.2: '#51b9d1', 0.48: '#f2ce64', 0.75: '#f38a52', 1: '#d84657' },
         },
       ).addTo(group)
     }
-    for (const item of municipalTotals) {
-      const popup = document.createElement('div')
-      const title = document.createElement('strong')
-      title.textContent = item.city
-      popup.append(title)
-      const count = document.createElement('div')
-      count.textContent = `${item.total} registro(s)`
-      popup.append(count)
-      for (const layer of mapLayers.filter(layer => item.byLayer[layer.id])) {
-        const line = document.createElement('div')
-        line.textContent = `${layer.label}: ${item.byLayer[layer.id]}`
-        popup.append(line)
-      }
-      const note = document.createElement('small')
-      note.textContent = 'Centro do município; posição aproximada.'
-      popup.append(note)
-      L.circleMarker(municipalityPoints[item.city], {
-        radius: heat ? 7 : Math.min(30, 9 + Math.sqrt(item.total) * 3),
-        color: '#fff',
-        weight: 2,
-        fillColor: heat ? '#123854' : item.byLayer.mvi ? '#d84657' : '#287fb5',
-        fillOpacity: heat ? 0.9 : 0.78,
-        className: 'crime-map-marker',
-      })
-        .bindPopup(popup)
-        .on('click', () => setCity(item.city))
-        .addTo(group)
-    }
-    for (const item of exactFacts) {
-      const popup = document.createElement('div')
-      const layer = mapLayers.find(layer => layer.id === item.layer)!
-      const title = document.createElement('strong')
-      title.textContent = `${layer.label} · ${item.city}`
-      popup.append(title)
-      for (const value of [
-        dateText(item.date),
-        item.nature,
-        item.indicators.join(', ') || 'Sem indicador específico',
-        item.address || 'Endereço não informado',
-        `${item.latitude!.toFixed(5)}, ${item.longitude!.toFixed(5)}`,
-        `${item.count} registro(s) · Coordenadas da base importada`,
-      ]) {
-        const line = document.createElement('div')
-        line.textContent = value
-        popup.append(line)
-      }
-      const imagery = document.createElement('button')
-      imagery.type = 'button'
-      imagery.className = 'crime-map-popup-action'
-      imagery.textContent = 'Ver imagem de satélite aqui'
-      imagery.addEventListener('click', () => {
-        setSatellite(true)
-        current.flyTo([item.latitude, item.longitude], 18, {
-          animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-          duration: 0.6,
-        })
-      })
-      popup.append(imagery)
-      L.circleMarker([item.latitude, item.longitude], {
-        radius: Math.min(14, 6 + Math.sqrt(item.count) * 2),
-        color: '#3b2f1e',
-        weight: 2,
-        fillColor: layer.color,
-        fillOpacity: 0.95,
-        className: 'crime-map-marker crime-map-cad-marker',
-      })
-        .bindPopup(popup)
-        .on('click', () =>
-          current.flyTo([item.latitude, item.longitude], 18, {
-            animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-            duration: 0.6,
-          }),
-        )
-        .addTo(group)
-    }
-    for (const item of mviPoints) {
+    // O balão é montado só ao clicar: com milhares de pontos, montar todos de uma vez trava a tela.
+    const popupFor = (item: PlacedFact) => () => {
       const popup = document.createElement('div')
       const layer = mapLayers.find(layer => layer.id === item.layer)!
       const title = document.createElement('strong')
@@ -345,26 +253,41 @@ export function CrimeMap({
         item.indicators.join(', ') || 'Sem indicador específico',
         [item.address || item.street, item.neighborhood].filter(Boolean).join(' · ') || 'Endereço não informado',
         exact ? `${item.point[0].toFixed(5)}, ${item.point[1].toFixed(5)}` : '',
-        `${item.count} registro(s) · ${precisionLabels[item.precision]}`,
+        `${item.count} registro(s) · ${exact && item.linked ? 'Local da ocorrência de mesmo número' : precisionLabels[item.precision]}`,
         exact ? '' : 'Posição aproximada, calculada no sistema; não é o local exato do fato.',
       ].filter(Boolean)) {
         const line = document.createElement('div')
         line.textContent = value
         popup.append(line)
       }
+      const imagery = document.createElement('button')
+      imagery.type = 'button'
+      imagery.className = 'crime-map-popup-action'
+      imagery.textContent = 'Ver imagem de satélite aqui'
+      imagery.addEventListener('click', () => {
+        setSatellite(true)
+        current.flyTo(item.point, 18, { animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, duration: 0.6 })
+      })
+      popup.append(imagery)
+      return popup
+    }
+    for (const item of heat ? [] : points) {
+      const layer = mapLayers.find(layer => layer.id === item.layer)!
+      const exact = item.precision === 'exact'
+      const mvi = isMviLayer(item.layer)
       L.circleMarker(item.point, {
-        radius: Math.min(14, 7 + Math.sqrt(item.count) * 2),
+        radius: Math.min(mvi ? 14 : 10, (mvi ? 7 : 4.5) + Math.sqrt(item.count) * (mvi ? 2 : 1.4)),
         color: exact ? '#3b2f1e' : '#ffffff',
-        weight: exact ? 2 : 2.5,
+        weight: mvi ? 2.5 : 1.2,
         dashArray: exact ? undefined : '3 3',
         fillColor: layer.color,
-        fillOpacity: exact ? 0.95 : 0.7,
-        className: `crime-map-marker crime-map-mvi-marker${exact ? '' : ' approximate'}`,
+        fillOpacity: exact ? 0.92 : 0.6,
+        className: `crime-map-marker${mvi ? ' crime-map-mvi-marker' : ''}${exact ? '' : ' approximate'}`,
       })
-        .bindPopup(popup)
+        .bindPopup(popupFor(item))
         .bindTooltip(`${layer.label} · ${dateText(item.date)}${exact ? '' : ' · aproximado'}`, { direction: 'top' })
         .on('click', () =>
-          current.flyTo(item.point, Math.max(current.getZoom(), exact ? 18 : 16), {
+          current.flyTo(item.point, Math.max(current.getZoom(), exact ? 17 : 16), {
             animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
             duration: 0.6,
           }),
@@ -409,7 +332,7 @@ export function CrimeMap({
     }
     group.addTo(current)
     overlay.current = group
-  }, [municipalTotals, exactFacts, mviPoints, filtered, heat, mapReady, livePoints, showLive])
+  }, [points, heat, mapReady, livePoints, showLive])
   // "Ver no mapa" na tela CAD ao vivo: aproxima a coordenada pedida quando o mapa estiver pronto.
   useEffect(() => {
     if (!mapReady) return
@@ -604,8 +527,8 @@ export function CrimeMap({
           {query.isPending && visible && <div className="crime-map-loading">Carregando indicadores…</div>}
           {mapError && <div className="crime-map-loading">Não foi possível abrir o mapa base. Confira a conexão.</div>}
           <div className="crime-map-mapnote">
-            ● Borda escura: coordenada importada ou confirmada · ◌ borda tracejada: MVI aproximado pela rua, bairro ou município · círculo
-            municipal: demais ocorrências sem local.
+            ● Borda escura: coordenada da ocorrência · ◌ borda tracejada: posição aproximada pela rua, bairro ou município · MVI
+            em pontos maiores.
             {liveCad ? ' · Ponto vermelho: CAD hoje (borda amarela: nova).' : ''}
           </div>
         </div>
@@ -627,8 +550,7 @@ export function CrimeMap({
               <span>MVI CAD</span>
               <strong>{cad.toLocaleString('pt-BR')}</strong>
               <small>
-                {mviPoints.filter(item => item.layer === 'cad' && item.precision === 'exact').reduce((sum, item) => sum + item.count, 0)}{' '}
-                com coordenadas
+                {precisionCount(item => item.layer === 'cad' && item.precision === 'exact')} com coordenadas
               </small>
             </article>
           </div>
@@ -673,21 +595,20 @@ export function CrimeMap({
             <strong>{locationRows.length ? `${total} registro(s) no recorte` : 'Nenhum registro no recorte'}</strong>
           </div>
           <small>
-            {exactFacts.length + mviPoints.filter(item => item.precision === 'exact').length} ponto(s) com coordenadas ·{' '}
-            {mviPoints.filter(item => item.precision !== 'exact').length} MVI em posição aproximada ·{' '}
-            {municipalTotals.reduce((sum, item) => sum + item.total, 0)} sem localização individual
+            {precisionCount(item => item.precision === 'exact' && !item.linked)} com coordenada própria ·{' '}
+            {precisionCount(item => item.precision === 'exact' && !!item.linked)} pelo local da ocorrência de mesmo número ·{' '}
+            {precisionCount(item => item.precision === 'street' || item.precision === 'neighborhood')} aproximado(s) pela rua ou bairro ·{' '}
+            {precisionCount(item => item.precision === 'municipality')} no centro do município
           </small>
         </div>
         {locationRows.length > 0 && (
           <div className="crime-map-cad-scroll">
             {locationRows.slice(0, 80).map((item, index) => (
               <article key={`${item.layer}-${item.date}-${item.city}-${index}`}>
-                <span className={hasExactCoordinates(item) ? 'exact' : ''}>
-                  {hasExactCoordinates(item)
-                    ? '● Coordenada confirmada'
-                    : 'precision' in item
-                      ? `◌ ${precisionLabels[(item as PlacedFact).precision]}`
-                      : '○ Posição municipal'}
+                <span className={item.precision === 'exact' ? 'exact' : ''}>
+                  {item.precision === 'exact'
+                    ? item.linked ? '● Local da ocorrência de mesmo número' : '● Coordenada confirmada'
+                    : `◌ ${precisionLabels[item.precision]}`}
                 </span>
                 <strong>{[item.address || item.street, item.neighborhood].filter(Boolean).join(' · ') || 'Endereço não informado'}</strong>
                 <small>
@@ -695,17 +616,11 @@ export function CrimeMap({
                   {item.indicators.join(', ') || 'Sem indicador específico'} · {item.count} registro(s)
                 </small>
                 <code>
-                  {hasExactCoordinates(item)
-                    ? `${item.latitude!.toFixed(5)}, ${item.longitude!.toFixed(5)}`
-                    : 'precision' in item
-                      ? 'Ponto aproximado no mapa'
-                      : 'Sem coordenadas válidas na base'}
+                  {item.precision === 'exact' ? `${item.point[0].toFixed(5)}, ${item.point[1].toFixed(5)}` : 'Ponto aproximado no mapa'}
                 </code>
-                {pointOf(item) && (
-                  <button type="button" onClick={() => focusFact(item)}>
-                    Ampliar no mapa
-                  </button>
-                )}
+                <button type="button" onClick={() => focusFact(item)}>
+                  Ampliar no mapa
+                </button>
               </article>
             ))}
           </div>
@@ -721,9 +636,9 @@ export function CrimeMap({
       )}
       <p className="crime-map-footnote">
         MVI CAD e MVI NEAC são fontes independentes e podem descrever o mesmo fato. O ponto individual usa coordenada importada ou informada
-        pelo administrador após revisão do endereço. Cada MVI sem coordenada recebe um ponto próprio, aproximado pela média das coordenadas
-        já conhecidas na mesma rua ou no mesmo bairro e, na falta delas, pelo centro do município; pontos do mesmo lugar ficam lado a lado.
-        As demais ocorrências sem coordenada permanecem no centro municipal. Nenhum endereço é enviado a serviço de geocodificação. A
+        pelo administrador após revisão do endereço. Drogas, armas e MVI sem coordenada própria usam o local da ocorrência de mesmo
+        número na base geral. Cada registro sem coordenada recebe um ponto próprio, aproximado pela média das coordenadas já conhecidas
+        na mesma rua ou no mesmo bairro e, na falta delas, pelo centro do município; pontos do mesmo lugar ficam lado a lado. Nenhum endereço é enviado a serviço de geocodificação. A
         tendência é exploratória e não prevê casos individuais. Mapa base: © OpenStreetMap contributors; imagem de satélite: © Esri. As
         camadas base recebem apenas a área visível do mapa.
       </p>

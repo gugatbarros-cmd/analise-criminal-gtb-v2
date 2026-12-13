@@ -117,3 +117,37 @@ def test_manual_address_review_places_point_and_stale_hash_cannot_override(tmp_p
         store.review_map_location('mvi_cad', case['natural_key'], 'stale', -9.4057, -36.6328, 'admin')
     store.review_map_location('mvi_cad', case['natural_key'], case['row_hash'], None, None, 'admin')
     assert store.map_location_review_cases()['total'] == 1
+
+
+def test_cad_general_base_coordinates_are_read_with_many_decimals():
+    row = {'Latitude (Pelo Quimera)': '-9,5369012345', 'Longitude (Pelo Quimera)': '-36,6338012345',
+           'Latitude (Abertura de Ocor.)': '-9,4000000000', 'Longitude (Abertura de Ocor.)': '-36,6000000000'}
+    assert (cad_location(row)['latitude'], cad_location(row)['longitude']) == (-9.5369012345, -36.6338012345)
+    # Sem o Quimera, usa a coordenada da abertura; "0" não é coordenada.
+    opened = {'Latitude (Pelo Quimera)': '0', 'Longitude (Pelo Quimera)': '',
+              'Latitude (Abertura de Ocor.)': '-9,4057123456', 'Longitude (Abertura de Ocor.)': '-36,6328123456'}
+    assert cad_location(opened)['latitude'] == -9.4057123456
+    assert cad_location({'Latitude (Abertura de Ocor.)': '9,40', 'Longitude (Abertura de Ocor.)': '-36,63'})['latitude'] is None
+
+
+def test_drugs_and_arms_use_the_location_of_the_same_occurrence(tmp_path):
+    import csv
+    import io
+    store = Store(tmp_path / 'gtb.duckdb')
+    root = Path(__file__).resolve().parents[2] / 'fixtures/synthetic'
+    def first(name):
+        text = (root / name).read_text(encoding='utf-8-sig')
+        return next(csv.DictReader(io.StringIO(text), delimiter=';'))
+    occurrence = first('ocorrencias-demo.csv') | {
+        'Número da ocorrência': '7000001', 'Latitude (Abertura de Ocor.)': '-9,5369000001',
+        'Longitude (Abertura de Ocor.)': '-36,6338000001', 'Endereço': 'Rua Sintética, 10', 'Bairro': 'Centro'}
+    store.import_file('ocorrencias', 'ocorrencias.csv', csv_bytes([occurrence]))
+    store.import_file('drogas', 'drogas.csv', csv_bytes([first('drogas.csv') | {'Número da ocorrência': '7000001'}]))
+    store.import_file('armas', 'armas.csv', csv_bytes([first('armas.csv') | {'Número da ocorrência': '9999999'}]))
+    rows = comparison_dataset(store)['rows']
+    drugs = [row for row in rows if row['source'] == 'drogas' and row['eligible']]
+    assert drugs and drugs[0]['linked'] is True
+    assert (drugs[0]['latitude'], drugs[0]['longitude']) == (-9.5369000001, -36.6338000001)
+    assert drugs[0]['street'] == 'Rua Sintética' and '10' not in drugs[0]['street']
+    arms = [row for row in rows if row['source'] == 'armas' and row['eligible']]
+    assert arms and arms[0].get('latitude') is None  # número sem ocorrência correspondente: sem ponto emprestado

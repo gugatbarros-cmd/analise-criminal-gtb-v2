@@ -14,8 +14,14 @@ def plain(value: object) -> str:
     return re.sub(r"\s+", " ", text.lower()).strip()
 
 
-def key(value: object) -> str:
+@lru_cache(maxsize=16384)
+def _cached_key(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", plain(value))
+
+
+def key(value: object) -> str:
+    # Nomes de coluna se repetem em todas as linhas: o cache evita normalizar o mesmo texto milhões de vezes.
+    return _cached_key(value) if isinstance(value, str) else re.sub(r"[^a-z0-9]+", "", plain(value))
 
 
 def meaningful(value: object) -> bool:

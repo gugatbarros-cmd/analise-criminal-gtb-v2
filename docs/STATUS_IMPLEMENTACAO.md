@@ -1,7 +1,19 @@
 # Andamento da implantação — 13/12/2026
 
-> **Resumo atual (0.1.160).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.161).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Mapa criminal com ponto para todos os indicadores — 0.1.161
+
+**Pedido.** No mapa criminal, fazer como no MVI CAD: todos os indicadores com ponto no mapa, pela coordenada da ocorrência ou, sem ela, pelo endereço mais próximo.
+
+**O que estava errado.** A base geral do CAD traz a coordenada nas colunas “Latitude/Longitude (Pelo Quimera)” e “(Abertura de Ocor.)”, com até 10 casas decimais, mas o leitor do mapa não reconhecia esses nomes nem aceitava mais de 8 casas. Nas bases de 2026 deste computador, nenhuma ocorrência chegava ao mapa com coordenada; só o MVI ganhava ponto aproximado e as demais ocorrências ficavam no círculo do município. Drogas e armas não tinham local.
+
+**Correção.** O mapa lê as duas colunas do CAD (primeiro o Quimera, depois a abertura, sempre o par da mesma origem). Drogas, armas e MVI sem coordenada própria usam o local da ocorrência de mesmo número na base geral (“local da ocorrência de mesmo número”). Todas as camadas — MVI NEAC, MVI CAD, CVP, tentativas, violência doméstica, TCO, mandados, drogas, armas e outras ocorrências — recebem ponto próprio; sem coordenada, o ponto é aproximado pela média das coordenadas conhecidas na mesma rua ou no mesmo bairro e, por último, pelo centro do município, com borda tracejada. A relação de locais informa quantos registros têm coordenada própria, emprestada, aproximada ou municipal. Nenhum endereço é enviado a serviço externo. O cálculo do mapa ficou mais rápido (de cerca de 20 s para 7 s na base deste computador), porque a normalização dos nomes de coluna passou a ser reaproveitada.
+
+**Resultado na base deste computador (2026).** Coordenada no ponto: ocorrências 77%, MVI CAD 100%, drogas 82% e armas 74%; o restante tem a rua e fica aproximado. O MVI NEAC não traz endereço do fato nem número de ocorrência e segue no centro do município.
+
+**Validação.** Testes do backend (leitura das colunas do CAD com 10 casas, preferência pelo Quimera, empréstimo pelo número da ocorrência e ausência de empréstimo sem correspondência) e do frontend (camadas de TCO, mandados, drogas e armas, posicionamento de todas as camadas) aprovados; conferência visual num GTB temporário com 600 ocorrências fictícias. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## CAD automático ao abrir: token, tempo real e bases atualizadas — 0.1.160
 
