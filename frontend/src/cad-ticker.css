@@ -45,3 +45,7 @@
 .cad-quick-panel .cad-dates label { display: grid; gap: 4px; font-size: 0.82rem; font-weight: 700; }
 .cad-quick-panel p { margin: 0; }
 @media (max-width: 720px) { .cad-ticker-row { flex-wrap: wrap; } .cad-quick, .cad-quick-button { width: 100%; justify-content: center; } }
+.cad-auto-notice { position: fixed; right: 16px; bottom: 16px; z-index: 40; width: min(380px, calc(100% - 32px)); display: grid; gap: 8px;
+  padding: 12px 14px; border-radius: 12px; background: #fff8e1; color: #3d2f00; border: 1px solid #e0b84a; box-shadow: 0 8px 24px rgb(0 0 0 / 18%); }
+.cad-auto-notice button { width: auto; justify-self: start; }
+.cad-auto-notice .cad-token { display: grid; gap: 8px; }

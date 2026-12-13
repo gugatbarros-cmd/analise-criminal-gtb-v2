@@ -36,7 +36,13 @@ SOURCE_URLS = {"ocorrencias": OCCURRENCES_URL, "drogas": DRUGS_URL, "armas": ARM
 GRID_SOURCES = {"drogas", "armas", "mvi_cad", "apreendidos"}
 # Layout da janela de colunas de cada grade; a grade de apreendidos segue o padrão de armas.
 GRADES = {"drogas": "drogas", "armas": "armas", "mvi_cad": "mvi_cad", "apreendidos": "armas"}
-JOBS = {"import", "iml", "menu", "seized", "live", "session"}
+JOBS = {"import", "iml", "menu", "seized", "live", "session", "auto"}
+# Bases que o dashboard mantém atualizadas sozinho; o NEAC continua só na importação manual.
+AUTO_SOURCES = ("ocorrencias", "drogas", "armas", "mvi_cad")
+# A atualização automática relê alguns dias antes da última importação (registros corrigidos no CAD)
+# e nunca pede mais que este intervalo de uma vez.
+AUTO_OVERLAP_DAYS = 7
+AUTO_MAX_DAYS = 180
 TOKEN_WORDS = re.compile(r"token|c[oó]digo|verification|otp|2fa", re.IGNORECASE)
 ACTIONS = Path(__file__).with_name("page_actions.js").read_text(encoding="utf-8").strip()
 XLS_DOWNLOAD_TIMEOUT_SECONDS = 15 * 60
@@ -52,6 +58,23 @@ def check_period(start_date: str, end_date: str) -> None:
         raise ValueError("Informe as datas inicial e final do intervalo.") from error
     if start.isoformat() != start_date or end.isoformat() != end_date or start > end:
         raise ValueError("Informe um intervalo válido com a data inicial anterior à final.")
+
+
+def auto_update_plan(last_imports: dict[str, str | None], today: date) -> dict:
+    """Bases do CAD sem importação hoje e o intervalo que as completa até hoje."""
+    stale, missing, starts = [], [], []
+    for source in AUTO_SOURCES:
+        day = last_imports.get(source)
+        if not day:
+            missing.append(source)  # nunca importada: a primeira carga é feita em Importações
+            continue
+        imported = date.fromisoformat(day)
+        if imported >= today:
+            continue
+        starts.append(max(imported - timedelta(days=AUTO_OVERLAP_DAYS), today - timedelta(days=AUTO_MAX_DAYS)))
+        stale.append(source)
+    return {"sources": stale, "missing": missing, "end_date": today.isoformat(),
+            "start_date": min(starts).isoformat() if starts else None}
 
 
 class CadCancelled(Exception):
@@ -83,6 +106,11 @@ class CadImportManager:
         self.session_file = data_dir / "cad-sessao.json"
         self.token_sent = False
         self.token_at = self._saved_session().get("token_at")
+        # CPF e senha ficam só na memória enquanto o GTB estiver aberto, para pedir um novo token
+        # quando o atual vencer; nunca são gravados e somem ao encerrar ou esquecer a sessão.
+        self._access = ("", "")
+        self.login_required = False
+        self.auto_day = ""
 
     def _set(self, phase: str, message: str, result: dict | None = None,
              progress: int | None = None) -> None:
@@ -103,7 +131,9 @@ class CadImportManager:
             return {"phase": self.phase, "message": self.message,
                     "progress": self.progress, "result": self.result,
                     "session_active": self.session_active,
-                    "token_valid_until": self.token_valid_until()}
+                    "token_valid_until": self.token_valid_until(),
+                    "login_required": self.login_required and not self.session_active,
+                    "auto_day": self.auto_day}
 
     def start(self, cpf: str, password: str, start_date: str, end_date: str, owner: str = "",
               sources: list[str] | None = None) -> dict:
@@ -147,14 +177,43 @@ class CadImportManager:
         return snapshot
 
     def start_session(self, cpf: str, password: str, owner: str = "") -> dict:
-        """Só entra no CAD e deixa a sessão aberta (atalho do dashboard), sem consultar nada."""
+        """Entrada pelo dashboard: abre a sessão, liga o tempo real e atualiza as bases defasadas."""
         with self.lock:
             alive = self.worker is not None and self.worker.is_alive() and self.session_active
             if alive and self.session_owner and owner != self.session_owner:
                 raise ValueError("A sessão CAD pertence a outro perfil local.")
         if alive:
             return self.status(owner)
-        return self._submit(("session", ()), cpf, password, owner)
+        return self._submit(("auto", ()), cpf, password, owner)
+
+    def start_auto(self, owner: str = "") -> dict:
+        """Chamado quando o dashboard abre: reaproveita o token em vigor sem pedir nada ao usuário.
+
+        Com a sessão aberta, confere uma vez por dia se as bases do CAD estão atualizadas e liga o
+        tempo real. Sem sessão, entra sozinho se a sessão guardada (token de 24 horas) ainda vale;
+        caso contrário devolve login_required para o dashboard pedir CPF, senha e token.
+        """
+        today = date.today().isoformat()
+        with self.lock:
+            alive = self.worker is not None and self.worker.is_alive()
+            other = alive and bool(self.session_owner) and owner != self.session_owner
+            idle = self.session_active and self.phase in {"ready", "complete", "error", "cancelled"}
+            entering = alive and not self.session_active
+        if other:
+            return self.status(owner) | {"login_required": False}
+        if entering:
+            return self.status(owner)
+        if alive:
+            if idle and self.auto_day != today:
+                return self._submit(("auto", ()), "", "", owner)
+            if self.session_active and not self.live.enabled:
+                self.live.configure(True, self.live.interval_minutes, self.live.business_hours_only)
+            return self.status(owner)
+        if self._saved_session():
+            return self._submit(("auto", ()), "", "", owner)
+        with self.lock:
+            self.login_required = True
+        return self.status(owner)
 
     def start_menu(self, cpf: str, password: str, owner: str = "") -> dict:
         """Lista as telas do menu do CAD (nomes e endereços) para escolher novas consultas."""
@@ -201,8 +260,11 @@ class CadImportManager:
                 self.commands.put(job)
                 return {"phase": self.phase, "message": self.message, "progress": self.progress,
                         "result": self.result, "session_active": True}
-            if not re.fullmatch(r"\d{11}", cpf or "") or len(password) > 200 or (not password and not self.profile_dir.exists()):
+            reuse = not cpf and not password and bool(self._saved_session())  # token ainda em vigor
+            if not reuse and (not re.fullmatch(r"\d{11}", cpf or "") or len(password) > 200
+                              or (not password and not self.profile_dir.exists())):
                 raise ValueError("Informe os 11 dígitos do CPF e a senha do CAD.")
+            self.login_required = False
             self.phase, self.message, self.result = "opening", "Abrindo o CAD…", None
             self.progress = 2
             self.commands = queue.Queue()
@@ -265,6 +327,7 @@ class CadImportManager:
             raise ValueError("A sessão CAD pertence a outro perfil local.")
         self.session_file.unlink(missing_ok=True)
         self.token_at = None
+        self._access = ("", "")
         return self.status(owner)
 
     def submit_token(self, token: str) -> dict:
@@ -282,6 +345,7 @@ class CadImportManager:
         self.stop.set()
         self.cancel_requested.set()
         self.commands.put(("disconnect", ""))
+        self._access = ("", "")
         if self.worker and self.worker.is_alive():
             self._set("disconnecting", "Encerrando a sessão do CAD…")
         else:
@@ -319,6 +383,8 @@ class CadImportManager:
         if command == "session":
             self._set("ready", "Sessão do CAD ativa.", progress=100)
             return True
+        if command == "auto":
+            return self._run_auto(page)
         if command == "live":
             keep = self._run_live(page)
             if keep:
@@ -342,14 +408,24 @@ class CadImportManager:
                     self._restore_session(context)
                     if not self._resume_access(page):
                         if not password:
-                            raise ValueError("A sessão do CAD expirou. Informe a senha da última conta e confirme o novo token.")
+                            with self.lock:
+                                self.login_required = True
+                            raise ValueError("O token do CAD expirou. Informe CPF e senha para receber um novo token.")
                         self._login(page, cpf, password)
                         self._await_access(page)
+                    if password:
+                        self._access = (cpf, password)
                     with self.lock:
                         self.session_active = True
+                        self.login_required = False
                     self._save_session(context)
                     keep_session = self._run_job(page, job)
-                    while keep_session and not self.stop.is_set() and not page.is_closed():
+                    while not self.stop.is_set() and not page.is_closed():
+                        if not keep_session:
+                            # Token vencido no meio do uso: pede um novo sem fechar o tempo real.
+                            if not self._relogin(page, context):
+                                break
+                            keep_session = True
                         try:
                             command, value = self.commands.get(timeout=1)
                         except queue.Empty:
@@ -387,6 +463,58 @@ class CadImportManager:
         finally:
             self.quiet = False
             self.live.session_closed()
+
+    def _relogin(self, page, context) -> bool:
+        """Entra de novo com o CPF e a senha da memória e espera o usuário informar o novo token."""
+        cpf, password = self._access
+        if self.stop.is_set() or not password:
+            with self.lock:
+                self.login_required = not self.stop.is_set()
+            if not self.stop.is_set():
+                self._set("error", "O token do CAD expirou. Informe CPF e senha para receber um novo token.")
+            return False
+        self.quiet = False
+        self.cancel_requested.clear()
+        self.session_file.unlink(missing_ok=True)  # cookies do token vencido não servem mais
+        self.token_at = None
+        self.token_sent = False
+        with self.lock:
+            self.progress = 0
+            self.login_required = True  # se o novo token não vier, o dashboard pede a entrada de novo
+        self._login(page, cpf, password)
+        self._set("token", "O token do CAD expirou. Informe o novo token recebido para continuar.", progress=8)
+        self._await_access(page)
+        with self.lock:
+            self.session_active = True
+            self.login_required = False
+        self._save_session(context)
+        self._set("ready", "Novo token confirmado. Sessão do CAD e tempo real retomados.", progress=100)
+        return True
+
+    def _run_auto(self, page) -> bool:
+        """Entrada pelo dashboard: liga o tempo real e importa as bases do CAD sem lote de hoje."""
+        today = date.today()
+        self.auto_day = today.isoformat()
+        if not self.live.enabled:
+            self.live.configure(True, self.live.interval_minutes, self.live.business_hours_only)
+        if self.live.due(datetime.now()) and not self._run_live(page):
+            return False
+        plan = auto_update_plan(self.store.last_import_days(AUTO_SOURCES), today)
+        missing = (" Sem importação anterior de " + ", ".join(plan["missing"]) +
+                   ": faça a primeira carga em Importações.") if plan["missing"] else ""
+        if not plan["sources"]:
+            self._set("ready", "Sessão do CAD ativa. Indicadores do CAD já atualizados hoje; "
+                      "ocorrências em tempo real ligadas." + missing, progress=100)
+            return True
+        with self.lock:
+            self.progress = 0
+        self._set("filtering", "Atualizando automaticamente: " + ", ".join(plan["sources"]) + ".", progress=2)
+        keep = self._run_import(page, plan["start_date"], plan["end_date"], plan["sources"])
+        with self.lock:
+            if self.phase == "complete":
+                self.message = ("Atualização automática concluída (" + plan["start_date"] + " a " +
+                                plan["end_date"] + "). " + self.message + missing)
+        return keep
 
     def _run_import(self, page, start_date: str, end_date: str,
                     sources: list[str] | None = None) -> bool:

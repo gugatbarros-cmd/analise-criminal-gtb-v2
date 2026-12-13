@@ -41,6 +41,7 @@ import type { IntelligenceTab } from './components/IntelligenceCenter'
 import './intelligence.css'
 import { CadImport } from './components/CadImport'
 import { CadLive } from './components/CadLive'
+import { CadAutoConnect } from './components/CadAutoConnect'
 import { CadTicker } from './components/CadTicker'
 import { CadLiveDetails } from './components/CadLiveDetails'
 import { CadLiveAlerts } from './components/CadLiveAlerts'
@@ -389,6 +390,7 @@ function App() {
     >
       <main className="shell">
         {canImport && <CadLiveAlerts />}
+        {canImport && <CadAutoConnect />}
         <Page show={page === 'dashboard'}>
           {canImport && <CadTicker />}
           <CriminalOverview

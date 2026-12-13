@@ -265,6 +265,19 @@ class StoreImportMixin:
                    "updated", "unchanged", "quarantined", "status", "differences")
         return [dict(zip(columns, row)) for row in rows]
 
+    def last_import_days(self, sources: list[str] | tuple[str, ...]) -> dict[str, str | None]:
+        """Último dia (AAAA-MM-DD) com lote importado de cada fonte; None quando nunca importada."""
+        with self.lock, self._connect() as db:
+            imported = dict(db.execute("SELECT source, max(imported_at) FROM import_batches "
+                                       "GROUP BY source").fetchall())
+
+        def local_day(value) -> str | None:
+            if not isinstance(value, datetime):
+                return None
+            moment = value if value.tzinfo else value.replace(tzinfo=UTC)  # gravado em UTC
+            return moment.astimezone().date().isoformat()
+        return {source: local_day(imported.get(source)) for source in sources}
+
     def batch_count(self) -> int:
         with self.lock, self._connect() as db:
             return db.execute("SELECT count(*) FROM import_batches").fetchone()[0]

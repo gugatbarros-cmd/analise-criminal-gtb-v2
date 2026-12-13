@@ -561,3 +561,96 @@ def test_cad_wait_timeout_lists_visible_buttons(tmp_path, monkeypatch):
 
     with pytest.raises(TimeoutError, match="Botões visíveis na tela: Limpar, Filtrar"):
         manager._wait_control(Page(), ("Pesquisar",), timeout=0)
+
+
+def test_cad_auto_update_plan_covers_only_cad_sources_without_import_today():
+    from datetime import date
+
+    from gtb.cad.automation import auto_update_plan
+
+    plan = auto_update_plan({"ocorrencias": "2026-12-10", "drogas": "2026-12-13", "armas": "2026-12-12",
+                             "mvi_cad": None, "mvi_neac": "2026-01-01"}, date(2026, 12, 13))
+    assert plan == {"sources": ["ocorrencias", "armas"], "missing": ["mvi_cad"],
+                    "start_date": "2026-12-03", "end_date": "2026-12-13"}
+    assert auto_update_plan({"ocorrencias": "2025-01-01", "drogas": "2026-12-13", "armas": "2026-12-13",
+                             "mvi_cad": "2026-12-13"}, date(2026, 12, 13))["start_date"] == "2026-06-16"
+    assert auto_update_plan({source: "2026-12-13" for source in ("ocorrencias", "drogas", "armas", "mvi_cad")},
+                            date(2026, 12, 13))["sources"] == []
+
+
+def test_cad_auto_reuses_saved_token_or_asks_for_login(tmp_path, monkeypatch):
+    sealed(monkeypatch)
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+    started = []
+    monkeypatch.setattr(manager, "_run", lambda *args: started.append(args))
+    status = manager.start_auto("operador-a")
+    assert status["login_required"] is True and manager.worker is None  # sem token guardado: pede a entrada
+    manager.token_at = time.time() - 3600
+    manager._save_session(FakeContext())
+    status = manager.start_auto("operador-a")
+    manager.worker.join(timeout=2)
+    assert status["login_required"] is False
+    assert started == [("", "", ("auto", ()))]  # token em vigor: entra sem CPF, senha nem token
+
+
+def test_cad_auto_runs_once_a_day_on_open_session_and_turns_live_on(tmp_path, monkeypatch):
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+    release = threading.Event()
+    manager.worker = threading.Thread(target=release.wait, daemon=True)
+    manager.worker.start()
+    try:
+        manager.session_active = True
+        manager.session_owner = "operador-a"
+        manager._set("ready", "Sessão do CAD ativa.", progress=100)
+        assert manager.start_auto("operador-b")["login_required"] is False
+        assert manager.commands.empty()
+        manager.start_auto("operador-a")
+        assert manager.commands.get_nowait() == ("auto", ())
+        manager._set("ready", "Sessão do CAD ativa.", progress=100)
+        manager.auto_day = time.strftime("%Y-%m-%d")
+        manager.start_auto("operador-a")
+        assert manager.commands.empty() and manager.live.enabled
+    finally:
+        release.set()
+        manager.worker.join(timeout=2)
+
+
+def test_cad_auto_job_turns_live_on_and_imports_stale_sources(tmp_path, monkeypatch):
+    from datetime import date, timedelta
+
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    monkeypatch.setattr(manager.store, "last_import_days", lambda sources: {
+        "ocorrencias": yesterday, "drogas": date.today().isoformat(), "armas": date.today().isoformat(),
+        "mvi_cad": None})
+    monkeypatch.setattr(manager, "_run_live", lambda _page: True)
+    imports = []
+    monkeypatch.setattr(manager, "_run_import", lambda _page, start, end, sources: (
+        imports.append((start, end, sources)), manager._set("complete", "Importação do CAD concluída.", progress=100))[0] or True)
+    assert manager._run_job(object(), ("auto", ())) is True
+    assert manager.live.enabled and manager.auto_day == date.today().isoformat()
+    assert imports == [((date.today() - timedelta(days=8)).isoformat(), date.today().isoformat(), ["ocorrencias"])]
+    message = manager.status()["message"]
+    assert message.startswith("Atualização automática concluída") and "mvi_cad" in message
+
+
+def test_cad_expired_token_logs_in_again_and_waits_for_new_token(tmp_path, monkeypatch):
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+    steps = []
+    monkeypatch.setattr(manager, "_login", lambda _page, cpf, password: steps.append(("login", cpf, password)))
+    monkeypatch.setattr(manager, "_await_access", lambda _page: steps.append("token"))
+    monkeypatch.setattr(manager, "_save_session", lambda _context: None)
+    assert manager._relogin(object(), FakeContext()) is False  # sem senha na memória: pede nova entrada
+    assert manager.status()["login_required"] is True and steps == []
+    manager._access = ("12345678901", "synthetic-only")
+    assert manager._relogin(object(), FakeContext()) is True
+    assert steps == [("login", "12345678901", "synthetic-only"), "token"]
+    status = manager.status()
+    assert status["session_active"] is True and status["login_required"] is False
+    manager.disconnect()
+    assert manager._access == ("", "")
+
+
+def test_store_reports_last_import_day_per_source(tmp_path):
+    store = Store(tmp_path / "gtb.duckdb")
+    assert store.last_import_days(["ocorrencias", "mvi_neac"]) == {"ocorrencias": None, "mvi_neac": None}

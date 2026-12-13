@@ -14,6 +14,8 @@ describe('atalho de login do CAD no dashboard', () => {
     expect(quickLoginLabel(status({ phase: 'token' }))).toBe('Informar token do CAD')
     expect(quickLoginLabel(status({ phase: 'ready', session_active: true }))).toBe('CAD conectado')
     expect(quickLoginLabel(status({ phase: 'error' }))).toBe('Entrar no CAD')
+    expect(quickLoginLabel(status({ phase: 'importing', session_active: true }))).toBe('CAD: atualizando bases…')
+    expect(quickLoginLabel(status({ phase: 'error', login_required: true }))).toBe('Renovar token do CAD')
   })
 })
 

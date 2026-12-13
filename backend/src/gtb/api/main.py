@@ -42,7 +42,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.159"
+APP_VERSION = "0.1.160"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -1078,6 +1078,17 @@ def cad_session_start(body: CadAccessRequest, request: Request) -> dict:
         raise HTTPException(403, "Demonstração somente para consulta")
     try:
         return cad_import.start_session(body.cpf, body.password, request.state.user["username"])
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.post("/cad/auto", dependencies=WRITERS_ONLY)
+def cad_auto(request: Request) -> dict:
+    """Dashboard aberto: reaproveita o token em vigor, liga o tempo real e atualiza as bases do CAD."""
+    if demo_mode():
+        raise HTTPException(403, "Demonstração somente para consulta")
+    try:
+        return cad_import.start_auto(request.state.user["username"])
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 

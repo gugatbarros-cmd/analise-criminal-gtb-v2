@@ -1,7 +1,15 @@
-# Andamento da implantação — 12/12/2026
+# Andamento da implantação — 13/12/2026
 
-> **Resumo atual (0.1.159).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.160).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## CAD automático ao abrir: token, tempo real e bases atualizadas — 0.1.160
+
+**Pedido.** Quando o token do CAD expirar, pedir o novo token; assim que o login aparecer no dashboard, verificar se todos os indicadores estão atualizados e, se não estiverem, atualizar automaticamente; ao entrar, deixar as ocorrências ao vivo ligadas; somente o NEAC continua na importação manual; ao abrir o sistema, conferir se o token ainda vale para não informá-lo de novo.
+
+**Correção.** Ao abrir o aplicativo local, o GTB consulta a sessão do CAD guardada: se o token ainda vale (24 horas), entra sozinho, sem CPF, senha nem token; se não vale, o painel “Acesso ao CAD” do dashboard abre sozinho pedindo CPF e senha. Toda entrada pelo dashboard (automática ou manual) liga as ocorrências ao vivo (padrão 10 minutos, 7h às 19h) e confere o último lote de ocorrências, drogas, armas e MVI CAD: as bases sem importação hoje são baixadas do CAD do 7º dia antes da última importação até hoje (no máximo 180 dias), com a checagem do IML depois do MVI CAD; bases nunca importadas são apontadas para a primeira carga em Importações, e o NEAC fica de fora. Com a sessão aberta, a conferência se repete uma vez a cada novo dia. Quando o token vence no meio do uso, o GTB entra de novo com o CPF e a senha guardados só na memória (nunca gravados; apagados ao encerrar a sessão ou esquecer o token) e pede apenas o novo token — no painel do dashboard ou num aviso em qualquer outra tela —, retomando o tempo real sem fechar a sessão. Se a sessão foi reaberta pelo token guardado (sem senha na memória), o aviso pede CPF e senha.
+
+**Validação.** Backend completo (345 testes, incluindo plano de atualização por base, entrada com o token guardado, conferência uma vez por dia, tempo real ligado na entrada e nova entrada com pedido de token) e testes do frontend aprovados. Primeiro uso com o CAD real pendente. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## Token do CAD reaproveitado por 24 horas — 0.1.159
 

@@ -36,7 +36,7 @@ export type BatchAudit = {
 }
 export type ImportResult = Pick<Batch, 'id' | 'row_count' | 'inserted' | 'updated' | 'unchanged' | 'quarantined' | 'differences' | 'status'> & { repeated: boolean }
 export type ImportValidation = { filename: string; source: Source; sha256: string; row_count: number; accepted: number; eligible: number; ineligible: number; quarantined: number; reasons: { reason: string; count: number }[] }
-export type CadStatus = { phase: string; message: string; progress: number; session_active: boolean; token_valid_until?: string | null; result: null | { kind?: 'iml' | 'menu' | 'seized'; row_count: number; inserted: number; updated: number; quarantined: number; repeated: boolean; checked?: number; deaths?: number; errors?: number; total?: number } }
+export type CadStatus = { phase: string; message: string; progress: number; session_active: boolean; token_valid_until?: string | null; login_required?: boolean; auto_day?: string; result: null | { kind?: 'iml' | 'menu' | 'seized'; row_count: number; inserted: number; updated: number; quarantined: number; repeated: boolean; checked?: number; deaths?: number; errors?: number; total?: number } }
 export type RecordItem = { natural_key: string; event_date: string; municipality: string; occurrence: string; victim: string; nature: string; category: string; eligible: boolean; reason: string; version: number; solution: string; instrument: string; action_evidence: string; indicators: string[]; arm_quantity?: number; arm_situation?: string; arm_caliber?: string; arm_seized?: boolean; arm_restricted?: boolean; drug_quantity?: number; drug_unit?: string; drug_weight_grams?: number; drug_location?: string; drug_procedure?: string; team_score?: number; team_role?: string; team_group?: 'roster' | 'extra' | 'unlisted'; team_officers?: { name: string; registration: string; role: string }[] }
 export type RecordPage = { total: number; page: number; size: number; items: RecordItem[] }
 export type ConsolidatedRecord = Pick<RecordItem, 'natural_key' | 'event_date' | 'municipality' | 'occurrence' | 'victim' | 'nature' | 'category' | 'eligible' | 'reason' | 'version'> & { source: Source }
@@ -211,6 +211,10 @@ export async function forgetCadSession(): Promise<CadStatus> {
   return json(await apiFetch(`${baseUrl}/cad/session/forget`, { method: 'POST' }))
 }
 /** Só entra no CAD e deixa a sessão aberta (atalho do dashboard). */
+/** Dashboard aberto: reaproveita o token em vigor, liga o tempo real e atualiza as bases do CAD. */
+export async function startCadAuto(): Promise<CadStatus> {
+  return json(await apiFetch(`${baseUrl}/cad/auto`, { method: 'POST' }))
+}
 export async function startCadSession(cpf: string, password: string): Promise<CadStatus> {
   return json(await apiFetch(`${baseUrl}/cad/session`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cpf, password }) }))
 }
