@@ -1,7 +1,15 @@
 # Andamento da implantação — 13/12/2026
 
-> **Resumo atual (0.1.161).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.162).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Mapa criminal mais claro: grupos, legenda e só locais confirmados — 0.1.162
+
+**Pedido.** Publicar o mapa com ponto para todos os indicadores e aplicar as sugestões 1, 2 e 3: agrupar pontos próximos quando o mapa está afastado, legenda fixa com contagem nos botões das camadas e opção para ver só os locais confirmados.
+
+**O que mudou.** Com o mapa afastado (abaixo do zoom 16), pontos próximos viram um círculo com o total, na cor da camada que predomina; o clique aproxima o mapa até separar os pontos e, ao passar o mouse, aparece o total por camada. O MVI nunca é agrupado e continua com ponto maior. Cada botão de camada mostra a quantidade de registros (por exemplo “CVP · 79”). A legenda fica fixa no canto do mapa, pode ser recolhida e mostra cores, totais, o significado de ponto na coordenada, ponto aproximado (borda tracejada), grupo de pontos e CAD hoje; também sai na impressão. O novo botão “Só locais confirmados” esconde os pontos aproximados pela rua, pelo bairro ou pelo município e informa na legenda quantos registros foram ocultados. A v0.1.161 (ponto para todos os indicadores) não chegou a ser distribuída porque o site recusou a formatação de um arquivo; ela segue nesta versão.
+
+**Validação.** Testes do frontend (agrupamento por célula com a camada predominante, MVI fora dos grupos, totais por camada) e do backend aprovados; conferência visual num GTB temporário com 600 ocorrências fictícias (grupos, legenda, contagens e filtro de locais confirmados). Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## Mapa criminal com ponto para todos os indicadores — 0.1.161
 

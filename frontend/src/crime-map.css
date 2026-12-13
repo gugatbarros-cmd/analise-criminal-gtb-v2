@@ -83,3 +83,21 @@
   body.printing-crime-map .crime-map-print-summary { display: block; font-size: 11px; margin: 0 0 8px; }
   body.printing-crime-map .crime-map-cad-scroll { max-height: none; overflow: visible; }
 }
+.crime-map-cluster{display:grid;place-items:center;background:none;border:0}
+.crime-map-cluster span{display:grid;place-items:center;width:100%;height:100%;border-radius:50%;background:color-mix(in srgb,var(--cluster-color) 82%,#0b2233);color:#fff;font-weight:800;font-size:.8rem;border:3px solid #fff;box-shadow:0 0 0 5px color-mix(in srgb,var(--cluster-color) 35%,transparent),0 4px 10px #0005;cursor:pointer;text-shadow:0 1px 2px #0008}
+.crime-map-cluster:hover span{transform:scale(1.08)}
+.crime-map-legend{position:absolute;z-index:500;top:12px;right:12px;max-width:260px;padding:8px 12px 10px;border-radius:10px;background:#0b2233ee;color:#e4f5f7;font-size:.76rem;box-shadow:0 6px 18px #0006}
+.crime-map-legend.closed{padding-bottom:8px}
+.crime-map-legend>button{display:block;width:100%;padding:2px 0;border:0;background:none;color:#ffe3ae;font-weight:800;text-align:left;cursor:pointer;letter-spacing:.04em}
+.crime-map-legend ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}
+.crime-map-legend li{display:flex;align-items:center;gap:8px}
+.crime-map-legend li b{margin-left:auto;font-variant-numeric:tabular-nums}
+.crime-map-legend i{flex:none;width:11px;height:11px;border-radius:50%}
+.crime-map-legend-symbols{border-top:1px solid #ffffff22;padding-top:6px!important}
+.crime-map-legend i.solid{background:#9fb8c8;border:2px solid #3b2f1e}
+.crime-map-legend i.dashed{background:#9fb8c855;border:2px dashed #fff}
+.crime-map-legend i.group{display:grid;place-items:center;width:20px;height:20px;background:#48b8a8;border:2px solid #fff;color:#fff;font-style:normal;font-size:.6rem;font-weight:800}
+.crime-map-legend i.mvi{width:15px;height:15px;background:#e8bd69;border:2px solid #3b2f1e}
+.crime-map-legend small{display:block;margin-top:6px;color:#ffe3ae}
+@media print{.crime-map-legend{background:#fff;color:#111;box-shadow:none;border:1px solid #999}.crime-map-legend>button{color:#111}}
+

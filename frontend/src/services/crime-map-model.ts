@@ -143,3 +143,46 @@ export function mapSignal(facts: MapFact[], end: string) {
   const trend = previous === 0 ? 'Sem referência' : change! >= 20 ? 'Em alta' : change! <= -20 ? 'Em queda' : 'Estável'
   return { recent, previous, estimate: Math.round(recent / 3), trend, change }
 }
+
+/** A partir deste zoom os pontos aparecem um a um; abaixo dele, pontos próximos viram grupos. */
+export const CLUSTER_MAX_ZOOM = 16
+export type MapCluster = { point: [number, number]; count: number; items: PlacedFact[]; byLayer: Partial<Record<MapLayerId, number>>; dominant: MapLayerId }
+/**
+ * Agrupa pontos que caem na mesma célula da tela (em pixels no zoom atual). Grupos de um só ponto
+ * continuam individuais. O centro do grupo é a média dos pontos ponderada pela quantidade de registros.
+ */
+export function clusterFacts(items: PlacedFact[], project: (point: [number, number]) => [number, number], cell = 56) {
+  const cells = new Map<string, PlacedFact[]>()
+  for (const item of items) {
+    const [x, y] = project(item.point)
+    const id = `${Math.floor(x / cell)}:${Math.floor(y / cell)}`
+    const list = cells.get(id)
+    if (list) list.push(item)
+    else cells.set(id, [item])
+  }
+  const singles: PlacedFact[] = [], clusters: MapCluster[] = []
+  for (const list of cells.values()) {
+    if (list.length === 1) { singles.push(list[0]); continue }
+    let count = 0, lat = 0, lon = 0
+    const byLayer: Partial<Record<MapLayerId, number>> = {}
+    for (const item of list) {
+      count += item.count
+      lat += item.point[0] * item.count
+      lon += item.point[1] * item.count
+      byLayer[item.layer] = (byLayer[item.layer] || 0) + item.count
+    }
+    const dominant = (Object.entries(byLayer) as [MapLayerId, number][]).sort((a, b) => b[1] - a[1])[0][0]
+    clusters.push({ point: [lat / count, lon / count], count, items: list, byLayer, dominant })
+  }
+  return { singles, clusters }
+}
+export function clusterText(cluster: MapCluster): string {
+  const parts = mapLayers.filter(layer => cluster.byLayer[layer.id]).map(layer => `${layer.label} ${cluster.byLayer[layer.id]}`)
+  return `${cluster.count} registro(s) · ${parts.join(' · ')} · clique para aproximar`
+}
+/** Registros por camada, para os botões e a legenda. */
+export function layerTotals(facts: MapFact[]): Record<MapLayerId, number> {
+  const totals = Object.fromEntries(mapLayers.map(layer => [layer.id, 0])) as Record<MapLayerId, number>
+  for (const fact of facts) totals[fact.layer] += fact.count
+  return totals
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasExactCoordinates, mapFacts, mapSignal, mapTotals, municipalityPoints, placeFacts } from './crime-map-model'
+import { clusterFacts, clusterText, hasExactCoordinates, layerTotals, mapFacts, mapSignal, mapTotals, municipalityPoints, placeFacts } from './crime-map-model'
 import { publicStreet } from './street-geocode'
 import type { ComparisonFact } from './comparison-model'
 
@@ -84,5 +84,22 @@ describe('mapa criminal', () => {
     const placed = placeFacts(facts, facts)
     expect(placed.map(item => item.precision)).toEqual(['exact', 'street', 'exact', 'municipality'])
     expect(mapTotals(facts)[0].byLayer).toMatchObject({ tco: 1, mandados: 1, drogas: 1, armas: 1, cvp: 0 })
+  })
+
+  it('agrupa pontos próximos na tela e deixa sozinho o ponto isolado', () => {
+    const facts = mapFacts([
+      fact({ indicators: ['CVP'], latitude: -9.5300, longitude: -36.6300, records: 2 }),
+      fact({ latitude: -9.5301, longitude: -36.6301 }),
+      fact({ latitude: -9.5302, longitude: -36.6302 }),
+      fact({ latitude: -9.4100, longitude: -36.6300 }),
+    ])
+    const placed = placeFacts(facts, facts)
+    // Projeção simples: 1 grau = 1000 pixels; os três primeiros caem na mesma célula de 56 px.
+    const { singles, clusters } = clusterFacts(placed, point => [point[1] * 1000, -point[0] * 1000])
+    expect(singles).toHaveLength(1)
+    expect(clusters).toHaveLength(1)
+    expect(clusters[0]).toMatchObject({ count: 4, dominant: 'cvp', byLayer: { cvp: 2, outros: 2 } })
+    expect(clusterText(clusters[0])).toBe('4 registro(s) · CVP 2 · Outras ocorrências 2 · clique para aproximar')
+    expect(layerTotals(facts)).toMatchObject({ cvp: 2, outros: 3, mvi: 0 })
   })
 })
