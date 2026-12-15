@@ -1,5 +1,6 @@
 import { count, filterReportRows, scopeLabel, selectReportRows, type ReportDataset, type ReportScope } from './report-model'
 import { formatNeacImportDate, mviNeacComparison } from './mvi-neac-comparison'
+import { cityPatrolTeams } from './team-areas'
 
 const icon = {
   chart: '\u{1F4CA}', calendar: '\u{1F4C5}', folder: '\u{1F4CB}',
@@ -43,8 +44,11 @@ export function buildMviNeacWhatsapp(data: ReportDataset, scope: ReportScope, is
     annual ? `${icon.months} *MÊS A MÊS · ${annual.year - 1} > ${annual.year}*` : '',
     annual ? annual.months.map(item => `${icon.bullet} ${monthName(item.month)}: ${item.previous} > ${item.current}`).join('\n') : '',
     '',
-    `${icon.pin} *VÍTIMAS POR MUNICÍPIO*`,
-    top(count(rows, row => row.city), Infinity),
+    `${icon.pin} *VÍTIMAS POR MUNICÍPIO · GUARNIÇÃO DA ÁREA*`,
+    count(rows, row => row.city).map(([city, total]) => {
+      const teams = cityPatrolTeams(city)
+      return `${icon.bullet} ${city}: *${total}*${teams.length ? ` · ${teams.join(', ')}` : ''}`
+    }).join('\n') || `${icon.bullet} Sem registros no recorte`,
     '',
     `${icon.tag} *VÍTIMAS POR CLASSIFICAÇÃO*`,
     top(count(rows, row => row.category || row.nature), Infinity),
@@ -52,6 +56,7 @@ export function buildMviNeacWhatsapp(data: ReportDataset, scope: ReportScope, is
     `${icon.clock} Horário informado: ${validHours} de ${rows.length} vítima(s).`,
     rows.length ? '' : 'Sem vítimas no recorte. Confira a importação NEAC e os filtros.',
     divider,
+    `${icon.info} Guarnição da área conforme a escala do batalhão; não indica a equipe que atendeu a ocorrência.`,
     `${icon.info} *Fonte:* NEAC, apenas vítimas elegíveis. CAD e NEAC não devem ser somados. Zero em um mês não confirma cobertura completa da planilha.`,
     '_Resumo agregado, sem nomes de vítimas ou números de ocorrência._',
   ]

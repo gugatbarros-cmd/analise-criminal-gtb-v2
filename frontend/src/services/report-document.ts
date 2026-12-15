@@ -2,6 +2,7 @@ import { ageBand, bpmCities, comparisonScopes, count, filterReportRows, fold, ho
 
 import { mviConferences } from './report-spreadsheet'
 import { formatNeacImportDate, mviNeacComparison } from './mvi-neac-comparison'
+import { cityPatrolTeams, teamAreaTable, teamCity, teamsWithoutFixedCity } from './team-areas'
 
 export const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
 const n = (value: number) => value.toLocaleString('pt-BR', { maximumFractionDigits: 3 })
@@ -80,7 +81,10 @@ function mviNeacCommandContent(data: ReportDataset, scope: ReportScope): string 
     : '<p class="note">Informe datas inicial e final dentro do mesmo ano para comparar períodos equivalentes.</p>')
   const trend = page('3. Evolução e distribuição territorial',
     distribution('Vítimas por mês', months, 'vítimas')
-    + distribution('Vítimas por município', cities, 'vítimas'))
+    + distribution('Vítimas por município', cities, 'vítimas')
+    + '<h3>Vítimas por município · guarnição da área</h3>'
+    + table(['Município', 'Vítimas', 'Guarnição da área'], cities.map(([city, total]) => [city, total, cityPatrolTeams(city).join(', ') || 'Não definida']))
+    + `<p class="note">Guarnição da área conforme a escala do batalhão; não indica a equipe que atendeu a ocorrência. ${teamsWithoutFixedCity.join(', ')} atuam sem cidade fixa.</p>`)
   const profile = page('4. Perfil e qualidade dos registros',
     distribution('Classificações', count(rows, row => row.category || row.nature), 'vítimas')
     + distribution('Sexo informado', count(rows, row => sexLabel(row.sex)), 'vítimas')
@@ -114,7 +118,10 @@ function moduleContent(data: ReportDataset, id: ReportId, scope: ReportScope, op
       + distribution('Guarnições da escala · pontos', count(roster, row => row.team, row => row.points), 'pontos')
       + distribution('Guarnições da escala · vínculos', count(roster, row => row.team))
       + distribution('Policiais da escala · pontos por vínculo', count(roster.flatMap(row => row.officers.map(officer => ({ ...row, team: `${officer.name} · ${officer.registration}` }))), row => row.team, row => row.points), 'pontos')
+      + distribution('Vínculos por cidade da guarnição', count(rows, row => teamCity(row.team)))
       + '<p>Uma ocorrência pode ter mais de uma equipe. Pontos e vínculos não equivalem a ocorrências únicas. Força-tarefa e outros recursos permanecem fora da soma da escala.</p>'
+      + '<h3>Guarnições por município</h3>' + table(['Município', 'Guarnições'], teamAreaTable())
+      + `<p class="note">Conforme a escala de serviço do batalhão. ${teamsWithoutFixedCity.join(', ')} atuam em todo o 10º BPM e são contados sem cidade fixa.</p>`
   } else {
     content += timeContent(rows) + distribution('Bairros e municípios', count(rows, row => row.neighborhood ? `${row.neighborhood} · ${row.city}` : 'Não informado')) + distribution('Meios empregados informados', count(rows, row => row.instrument)) + distribution('Soluções / encaminhamentos', count(rows, row => row.solution))
   }

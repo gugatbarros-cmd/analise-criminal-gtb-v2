@@ -22,29 +22,7 @@ import {
 } from '../services/crime-map-model'
 import '../crime-map.css'
 
-type Leaflet = any
-let leafletReady: Promise<Leaflet> | undefined
-function loadScript(url: string) {
-  return new Promise<void>((resolve, reject) => {
-    const script = document.createElement('script')
-    script.src = url
-    script.onload = () => resolve()
-    script.onerror = () => reject(new Error('Mapa indisponível'))
-    document.head.appendChild(script)
-  })
-}
-function leaflet(): Promise<Leaflet> {
-  if (leafletReady) return leafletReady
-  const base = `${import.meta.env.BASE_URL}assets/reports/leaflet/`
-  const css = document.createElement('link')
-  css.rel = 'stylesheet'
-  css.href = `${base}leaflet.min.css`
-  document.head.appendChild(css)
-  leafletReady = loadScript(`${base}leaflet.min.js`)
-    .then(() => loadScript(`${base}leaflet-heat.min.js`))
-    .then(() => (window as unknown as { L: Leaflet }).L)
-  return leafletReady
-}
+import { leaflet, type Leaflet } from '../services/leaflet-loader'
 
 const LIVE_COLOR = '#ff2d55'
 const foldText = (value: string) =>

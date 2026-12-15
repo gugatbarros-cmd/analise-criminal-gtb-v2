@@ -30,6 +30,7 @@ const menuGroups: MenuGroup[] = [
     { label: 'Análise de armas', target: 'armas' },
     { label: 'Estimativa de drogas', target: 'drogas' },
     { label: 'Produtividade das guarnições', target: 'guarnicoes' },
+    { label: 'Cartão-programa das guarnições', target: 'cartao-programa', icon: 'compass' },
     { label: 'Materiais apreendidos 10º BPM', target: 'materiais-apreendidos' },
     { label: 'CAD ao vivo', target: 'cad-ao-vivo', icon: 'chart' },
     { label: 'Processos eSAJ (incineração)', target: 'esaj', icon: 'report' },

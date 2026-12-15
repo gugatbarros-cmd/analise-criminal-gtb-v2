@@ -127,6 +127,7 @@ function DeferredRegion({ id, children }: { id: string; children: React.ReactNod
   )
 }
 const CrimeMap = lazy(() => import('./components/CrimeMap').then(module => ({ default: module.CrimeMap })))
+const PatrolCard = lazy(() => import('./components/PatrolCard').then(module => ({ default: module.PatrolCard })))
 const EsajProcesses = lazy(() => import('./components/EsajProcesses').then(module => ({ default: module.EsajProcesses })))
 const SeizedMaterials = lazy(() => import('./components/SeizedMaterials').then(module => ({ default: module.SeizedMaterials })))
 
@@ -737,6 +738,17 @@ function App() {
             </Suspense>
             {!isCloud && !demo && auth.data?.role === 'admin' && <LocationReview />}
           </div>
+        </Page>
+        <Page show={page === 'cartao-programa'}>
+          <Suspense
+            fallback={
+              <section className="panel" role="status">
+                Preparando cartão-programa…
+              </section>
+            }
+          >
+            {page === 'cartao-programa' && <PatrolCard />}
+          </Suspense>
         </Page>
         <Page show={page === 'esaj'}>
           <div id="esaj" className="panel">
