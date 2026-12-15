@@ -296,7 +296,7 @@ export function planNumbers(rows: PlanRow[]): Map<string, number> {
   return numbers
 }
 
-export const patrolTeams = [...teamAreas.filter(area => /^RP \d{2}$|^PELOPES/.test(area.team)).map(area => area.team), ...teamsWithoutFixedCity]
+export const patrolTeams = [...teamAreas.filter(area => /^RP \d{2}$/.test(area.team)).map(area => area.team), ...teamsWithoutFixedCity]
 export function teamDefaultCities(team: string): string[] {
   const area = teamAreas.find(item => item.team === team)
   return area ? area.cities : [...bpmCities]

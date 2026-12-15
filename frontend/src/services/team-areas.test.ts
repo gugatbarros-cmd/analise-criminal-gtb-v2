@@ -9,12 +9,14 @@ describe('guarnições por município', () => {
     expect(cityPatrolTeams("Tanque D'arca")).toEqual(['RP 04'])
     expect(cityPatrolTeams('Palmeira dos Indios')).toEqual(['RP 01', 'RP 02'])
     expect(cityPatrolTeams('Minador do Negrão')).toEqual(['RP 08'])
-    expect(cityTeams('Palmeira dos Índios')).toContain('PELOPES 01')
+    expect(cityTeams('Palmeira dos Índios')).toContain('RONDA COMUNITÁRIA')
+    expect(cityTeams('Palmeira dos Índios')).not.toContain('PELOPES 01')
   })
   it('todo município do 10º BPM tem guarnição de área', () => {
     for (const city of bpmCities) expect(cityPatrolTeams(city).length).toBeGreaterThan(0)
   })
-  it('táticos e nomes fora da escala ficam sem cidade fixa', () => {
+  it('PELOPES, táticos e nomes fora da escala ficam sem cidade fixa', () => {
+    expect(teamCity('PELOPES 01')).toBe(noFixedCity)
     expect(teamCity('TÁTICO RURAL 01')).toBe(noFixedCity)
     expect(teamCity('TÁTICO URBANO')).toBe(noFixedCity)
     expect(teamCity('GERAL — FORÇA-TAREFA')).toBe(noFixedCity)
@@ -24,6 +26,6 @@ describe('guarnições por município', () => {
   it('quadro termina com a linha sem cidade fixa', () => {
     const table = teamAreaTable()
     expect(table).toHaveLength(bpmCities.length + 1)
-    expect(table.at(-1)).toEqual([noFixedCity, 'TÁTICO RURAL 01, TÁTICO RURAL 02, TÁTICO URBANO'])
+    expect(table.at(-1)).toEqual([noFixedCity, 'PELOPES 01, TÁTICO RURAL 01, TÁTICO RURAL 02, TÁTICO URBANO'])
   })
 })

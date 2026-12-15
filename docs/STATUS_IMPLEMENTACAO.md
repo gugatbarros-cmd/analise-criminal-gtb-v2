@@ -1,7 +1,15 @@
 # Andamento da implantação — 15/12/2026
 
-> **Resumo atual (0.1.165).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.166).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## PELOPES sem cidade fixa — 0.1.166
+
+**Pedido.** O PELOPES não pertence a Palmeira dos Índios: atua sem cidade fixa, como os táticos.
+
+**O que mudou.** O PELOPES 01 saiu da sede (Palmeira dos Índios) e passou para a linha “Sem cidade fixa”, junto com Tático Rural 01 e 02 e Tático Urbano. Isso vale para a tela de municípios, o quadro “Guarnições por município” do relatório de guarnições, as notas do informe e do PDF do MVI NEAC e o cartão-programa, em que o PELOPES aparece como “PELOPES 01 · Sem cidade fixa” e começa com todas as cidades do 10º BPM marcadas. Em Palmeira dos Índios continuam RP 01, RP 02, Patrulha Maria da Penha, Ronda Comunitária, Ronda Escolar e PROERD.
+
+**Validação.** Testes do frontend aprovados (45 arquivos, 191 testes), incluindo o PELOPES sem cidade fixa no cadastro de guarnições e no cartão-programa. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## Cartão-programa: refeições, limite de horas na rua, cores de necessidade e fotos das áreas — 0.1.165
 

@@ -109,6 +109,7 @@ describe('cartão-programa: guarnições', () => {
   it('lista RPs e táticos, com as cidades da escala', () => {
     expect(patrolTeams).toContain('RP 07')
     expect(patrolTeams).toContain('TÁTICO RURAL 01')
+    expect(teamDefaultCities('PELOPES 01')).toHaveLength(11)
     expect(teamDefaultCities('RP 04')).toEqual(['Belém', "Tanque d'Arca"])
     expect(teamDefaultCities('TÁTICO URBANO')).toHaveLength(11)
   })
