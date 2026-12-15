@@ -37,4 +37,14 @@ describe('resumo MVI NEAC para WhatsApp', () => {
     expect(message).toContain('Variação: *sem base percentual*')
     expect(message).toContain('- MAR: 0 > 1')
   })
+  it('lista todos os municípios e todas as classificações, sem corte', () => {
+    const cities = ['Maribondo', 'Belém', 'Cacimbinhas', 'Estrela de Alagoas', 'Igaci', 'Minador do Negrão', 'Palmeira dos Índios']
+    const natures = ['Homicídio doloso', 'Feminicídio', 'Latrocínio', 'Lesão seguida de morte', 'Morte por intervenção']
+    const rows = cities.map((city, index) => row({ city, category: natures[index % natures.length], nature: natures[index % natures.length] }))
+    const message = buildMviNeacWhatsapp({ rows, updatedAt: null, batches: 1, quarantined: 0 }, { year: 2026 })
+    expect(message).toContain('*VÍTIMAS POR MUNICÍPIO*')
+    expect(message).toContain('*VÍTIMAS POR CLASSIFICAÇÃO*')
+    for (const city of cities) expect(message).toContain(`- ${city}: *1*`)
+    for (const nature of natures) expect(message).toContain(`- ${nature}:`)
+  })
 })

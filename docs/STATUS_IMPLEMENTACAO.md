@@ -1,7 +1,15 @@
-# Andamento da implantação — 13/12/2026
+# Andamento da implantação — 15/12/2026
 
-> **Resumo atual (0.1.162).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.163).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Informe MVI NEAC ao comando completo — 0.1.163
+
+**Pedido.** No informe MVI NEAC ao comando (WhatsApp), listar todos os municípios com MVI e o número de vítimas de cada um, em vez dos 5 primeiros, e também todas as classificações, em vez das 3 primeiras.
+
+**O que mudou.** A seção “Municípios com mais vítimas” virou “Vítimas por município” e traz todos os municípios do recorte com vítimas elegíveis, do maior para o menor total. A seção “Classificações mais frequentes” virou “Vítimas por classificação” e traz todas as classificações do recorte, na mesma ordem.
+
+**Validação.** Testes do frontend (novo teste com 7 municípios e 5 classificações, todos presentes no informe) e do backend aprovados. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## Mapa criminal mais claro: grupos, legenda e só locais confirmados — 0.1.162
 
