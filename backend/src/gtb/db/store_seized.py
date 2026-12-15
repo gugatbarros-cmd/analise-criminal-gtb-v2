@@ -38,3 +38,18 @@ class StoreSeizedMixin:
                           "description": description or "Não informado", "quantity": quantity,
                           "situation": situation})
         return items
+
+    def esaj_occurrence_processes(self) -> list[tuple]:
+        """Ocorrências com número de processo no campo "E-SAJ" (TCOs elaborados pela PM).
+
+        Só sai o necessário para o acompanhamento: ocorrência, data, município, processo,
+        tipificação, natureza e unidade. Nomes e demais dados da ocorrência não são lidos.
+        """
+        paths = ['$."E-SAJ"', '$."Tipificação Geral"', '$."Natureza Geral"', '$."Unidade"']
+        with self.lock, self._connect() as db:
+            return db.execute("""SELECT occurrence, event_date, municipality,
+                json_extract_string(raw_json, ?), json_extract_string(raw_json, ?),
+                json_extract_string(raw_json, ?), json_extract_string(raw_json, ?)
+                FROM record_versions WHERE is_current AND source = 'ocorrencias'
+                AND COALESCE(json_extract_string(raw_json, ?), '') <> ''
+                ORDER BY event_date DESC""", [*paths, paths[0]]).fetchall()

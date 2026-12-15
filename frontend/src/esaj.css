@@ -69,3 +69,25 @@
 .esaj-login-cpf summary { cursor: pointer; font-weight: 700; font-size: .86rem; }
 .esaj-steps { margin: 8px 0 10px; padding-left: 20px; display: grid; gap: 4px; font-size: .86rem; }
 .esaj-steps code, .esaj-session code { word-break: break-all; }
+
+/* Acompanhamento automático dos processos do 10º BPM. */
+.esaj-tracking .esaj-card { margin: 14px 0; }
+.esaj-chip { display: inline-block; margin: 0 4px 4px 0; padding: 1px 8px; border-radius: 10px; font-size: .74rem; font-weight: 700; background: #eef3f8; color: var(--legacy-blue, #0a3d75); }
+.esaj-chip-drogas { background: #f3ecfb; color: #5b2a8c; }
+.esaj-chip-armas { background: #fdecea; color: #9b2c22; }
+.esaj-chip-veiculos { background: #eaf4ff; color: #1d5a96; }
+.esaj-chip-som { background: #fff6df; color: #8a5a00; }
+.esaj-status { display: inline-block; padding: 2px 9px; border-radius: 10px; font-size: .78rem; font-weight: 800; }
+.esaj-status-closed { background: #e7f5ee; color: #1f6e49; }
+.esaj-status-decisive { background: #fff3d6; color: #7a5200; }
+.esaj-status-active { background: #e8f0fb; color: #0a3d75; }
+.esaj-status-muted { background: #eef1f4; color: #5b6673; }
+.esaj-badge-new { background: #2f9e6b; color: #fff; }
+.esaj-row-new td:first-child { box-shadow: inset 4px 0 0 #2f9e6b; }
+.esaj-board-new strong { color: #2f9e6b; }
+.esaj-stale { color: #c0392b; font-weight: 700; }
+.esaj-track-table td small { display: block; }
+.esaj-track-table td:first-child { white-space: nowrap; }
+.esaj-origins { margin: 4px 0 10px; padding-left: 18px; font-size: .84rem; }
+.esaj-track-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.esaj-moves li.esaj-new { background: #e7f5ee; border-radius: 6px; }

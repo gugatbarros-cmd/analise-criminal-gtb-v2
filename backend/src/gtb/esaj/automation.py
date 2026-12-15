@@ -251,6 +251,8 @@ class EsajManager:
         self.total = 0
         self.current = ""
         self.list_name = ""
+        # Chamado quando a sessão fica pronta; devolve (lista, números, nome) para ler em seguida.
+        self.on_ready = None
 
     def status(self) -> dict:
         with self.lock:
@@ -388,6 +390,7 @@ class EsajManager:
     def _serve(self, page, message: str) -> None:
         """Sessão pronta: atende às consultas até o usuário encerrar ou fechar a janela."""
         self._set("ready", message)
+        self._auto_consult(page)
         while not self.stop.is_set() and not page.is_closed():
             try:
                 command, value = self.commands.get(timeout=1)
@@ -397,6 +400,27 @@ class EsajManager:
                 break
             if command == "consult":
                 self._consult(page, *value)
+
+    def _auto_consult(self, page) -> None:
+        """Logo após a entrada: atualiza o acompanhamento dos processos sem o usuário pedir."""
+        if not self.on_ready or self.stop.is_set():
+            return
+        self._set("ready", "Sessão pronta. Montando o acompanhamento dos processos…")
+        try:
+            job = self.on_ready(self.owner)
+        except (OSError, ValueError) as error:
+            self._set("ready", f"Sessão pronta, mas o acompanhamento não foi montado: {error}")
+            return
+        if not job or not job[1]:
+            self._set("ready", "Sessão pronta. Acompanhamento em dia: nenhum processo com leitura vencida.")
+            return
+        store, numbers, name = job
+        self.cancel_requested.clear()
+        self._set("reading", f"Acompanhamento: lendo {len(numbers)} processos no eSAJ…", done=0,
+                  total=len(numbers), current="", list_name=name)
+        if self.on_consult:
+            self.on_consult(self.owner, len(numbers))
+        self._consult(page, store, numbers)
 
     def _take_recheck(self) -> bool:
         asked = False

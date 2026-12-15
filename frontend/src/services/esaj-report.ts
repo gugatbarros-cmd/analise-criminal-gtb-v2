@@ -12,6 +12,7 @@ export type EsajReport = {
 export const listTitles: Record<EsajListName, string> = {
   principal: 'Processos com pedido de incineração ou destruição',
   tco: 'Situação dos processos de TCO da unidade',
+  acompanhamento: 'Acompanhamento dos processos do 10º BPM (TCO, drogas e materiais apreendidos)',
 }
 
 function countBy(items: EsajProcess[], key: (item: EsajProcess) => string): Count[] {

@@ -215,6 +215,10 @@ class EsajStore:
                 "tipos": [], "materiais": [], "movimentos_destruicao": [], "documentos": [],
                 "consultado_em": None, "erro": ""}
 
+    def all_numbers(self) -> list[str]:
+        with self.lock:
+            return [item["numero"] for item in self._load()["items"]]
+
     def numbers(self, only_pending: bool) -> list[str]:
         with self.lock:
             return [item["numero"] for item in self._load()["items"]

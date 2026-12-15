@@ -26,6 +26,7 @@ from gtb.ai.ollama import OllamaClient, OllamaError, OllamaUnavailable, suggeste
 from gtb.ai.similar import EmbeddingJob, suggested_embedding_model
 from gtb.cad.automation import CadImportManager
 from gtb.db.store import MAX_UPLOAD_BYTES, Store
+from gtb.esaj import tracking as esaj_tracking
 from gtb.esaj.automation import EsajManager, open_extension_setup
 from gtb.esaj.cases import LISTS, MAX_LIST_BYTES, EsajStore, read_table
 from gtb.ingestion.adapters.normalize import SOURCES
@@ -42,7 +43,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.166"
+APP_VERSION = "0.1.167"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -54,6 +55,22 @@ esaj_stores = {name: EsajStore(DATA_DIR, file) for name, file in LISTS.items()}
 esaj_store = esaj_stores["principal"]
 esaj = EsajManager(esaj_store, DATA_DIR, lambda username, count: auth_manager.log_activity(
     username, "esaj_consulta", f"{count} processos enviados para consulta"), APP_VERSION)
+tracking_store = esaj_tracking.TrackingStore(DATA_DIR)
+esaj_stores[esaj_tracking.TRACKING_LIST] = tracking_store
+
+
+def sync_tracking() -> dict:
+    """Reúne os processos do CAD (TCO), da planilha de materiais apreendidos e das listas do eSAJ."""
+    origins, report = esaj_tracking.collect(store, {name: esaj_stores[name] for name in LISTS})
+    return tracking_store.sync(origins, report)
+
+
+def tracking_job(_owner: str) -> tuple:
+    sync_tracking()
+    return tracking_store, tracking_store.numbers(True), esaj_tracking.TRACKING_LIST
+
+
+esaj.on_ready = tracking_job
 if esaj.bridge.folder.exists():
     try:  # extensão já instalada: atualiza as leituras para esta versão do GTB
         esaj.install_extension()
@@ -878,6 +895,8 @@ def esaj_close(request: Request) -> dict:
 @app.post("/esaj/list", dependencies=ESAJ_OPERATORS)
 async def esaj_import_list(request: Request, name: ListName = "principal") -> dict:
     store = esaj_list(name)
+    if name == esaj_tracking.TRACKING_LIST:
+        raise HTTPException(422, "O acompanhamento é montado sozinho a partir do CAD, da planilha e das listas.")
     status = esaj.status()
     if status["phase"] in {"reading", "cancelling"} and status["list"] == name:
         raise HTTPException(409, "Aguarde a consulta em andamento terminar antes de trocar a lista.")
@@ -920,6 +939,29 @@ def esaj_processes(name: ListName = "principal", filter: str = Query("todos", ma
         return esaj_list(name).query(filter, situacao, term)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
+
+
+@app.get("/esaj/tracking")
+def esaj_tracking_list(filter: str = Query("todos", max_length=20), source: str = Query("", max_length=30),
+                       material: str = Query("", max_length=30), status: str = Query("", max_length=30),
+                       term: str = Query("", max_length=120), order: str = Query("movimentacao", max_length=20)) -> dict:
+    try:
+        return tracking_store.tracking(filter, source, material, status, term, order)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.post("/esaj/tracking/sync", dependencies=ESAJ_OPERATORS)
+def esaj_tracking_sync(request: Request) -> dict:
+    result = sync_tracking()
+    auth_manager.log_activity(request_username(request), "esaj_acompanhamento",
+                              f"{result['total']} processos no acompanhamento")
+    return result
+
+
+@app.post("/esaj/tracking/seen", dependencies=ESAJ_OPERATORS)
+def esaj_tracking_seen() -> dict:
+    return tracking_store.mark_seen()
 
 
 @app.get("/esaj/export")

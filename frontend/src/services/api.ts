@@ -448,7 +448,7 @@ export async function draftText(kind: 'alert' | 'bulletin', facts: string): Prom
 }
 
 export type EsajPhase = 'idle' | 'opening' | 'certificate' | 'verifying' | 'token' | 'ready' | 'reading' | 'cancelling' | 'error'
-export type EsajListName = 'principal' | 'tco'
+export type EsajListName = 'principal' | 'tco' | 'acompanhamento'
 export type EsajStatus = { phase: EsajPhase; message: string; done: number; total: number; current: string; owner: string; list: EsajListName | ''; diagnostic?: string; extension?: boolean; session_active: boolean }
 export type EsajMovement = { data: string; descricao: string; tipos?: string[]; link?: string }
 export type EsajDocument = { id: string; data: string; descricao: string; origem: 'pdf' | 'captura'; tamanho: number }
@@ -514,6 +514,30 @@ export async function openEsajDiagnostic(stage: string): Promise<void> {
 }
 export async function getEsajExport(list: EsajListName): Promise<EsajExport> {
   return json(await apiFetch(`${baseUrl}/esaj/export?list=${list}`))
+}
+export type EsajTrackingFilter = 'todos' | 'novidades' | 'em_curso' | 'encerrados' | 'parados' | 'com_pedido' | 'pendentes'
+export type EsajOrigin = { fonte: string; ocorrencia: string; data: string; cidade: string; descricao: string; materiais: string[]; situacao_material: string }
+export type EsajRealStatus = { codigo: string; rotulo: string; data: string; detalhe: string }
+export type EsajHistory = { em: string; tipo: 'primeira_leitura' | 'situacao' | 'movimentacao' | 'status'; data?: string; descricao: string }
+export type EsajTracked = EsajProcess & {
+  origens: EsajOrigin[]; fontes: string[]; materiais_origem: string[]; novidades: EsajMovement[]; novidades_em: string | null
+  status_real: EsajRealStatus; data_referencia: string; data_ultima_movimentacao: string; dias_sem_movimentacao: number | null
+}
+export type EsajSyncReport = Record<string, { ok: boolean; processos?: number; erro?: string } | string | number>
+export type EsajTracking = EsajSummary & {
+  items: EsajTracked[]; novidades: number; por_status: Record<string, number>; por_fonte: Record<string, number>
+  por_material: Record<string, number>; fontes_sync: EsajSyncReport
+  rotulos_status: Record<string, string>; rotulos_fonte: Record<string, string>; rotulos_material: Record<string, string>
+}
+export type EsajTrackingQuery = { filter: EsajTrackingFilter; source: string; material: string; status: string; term: string; order: 'movimentacao' | 'fato' }
+/** Acompanhamento automático: processos do CAD (TCO), da planilha de materiais apreendidos e das listas. */
+export async function getEsajTracking(query: EsajTrackingQuery): Promise<EsajTracking> {
+  return json(await apiFetch(`${baseUrl}/esaj/tracking?${new URLSearchParams(query)}`))
+}
+export const syncEsajTracking = () => esajPost<EsajSummary>('tracking/sync')
+export const markEsajTrackingSeen = () => esajPost<EsajSummary>('tracking/seen')
+export async function getEsajTracked(numero: string): Promise<EsajTracked & { movimentos: EsajMovement[]; historico: EsajHistory[] }> {
+  return json(await apiFetch(`${baseUrl}/esaj/processes/${encodeURIComponent(numero)}?list=acompanhamento`))
 }
 /** Abre a folha guardada (PDF) numa nova aba; a sessão vai no cabeçalho, não no endereço. */
 export async function openEsajDocument(list: EsajListName, numero: string, id: string): Promise<void> {

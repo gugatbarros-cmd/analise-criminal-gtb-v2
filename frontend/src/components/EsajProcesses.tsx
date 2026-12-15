@@ -10,11 +10,12 @@ import { esajReport, esajReportHtml, esajWorkbookSheets, listTitles, type Count 
 import { printReport } from '../services/report-document'
 import { loadXlsx } from '../services/report-spreadsheet'
 import { APP_VERSION } from '../services/version-update'
+import { EsajTracking } from './EsajTracking'
 import '../esaj.css'
 
-type Tab = 'processos' | 'tco' | 'relatorios' | 'exportar'
+type Tab = 'acompanhamento' | 'processos' | 'tco' | 'relatorios' | 'exportar'
 const tabs: { id: Tab; label: string }[] = [
-  { id: 'processos', label: 'Processos' }, { id: 'tco', label: 'Painel TCO' },
+  { id: 'acompanhamento', label: 'Acompanhamento' }, { id: 'processos', label: 'Processos' }, { id: 'tco', label: 'Painel TCO' },
   { id: 'relatorios', label: 'Relatórios' }, { id: 'exportar', label: 'Exportar Excel e PDF' },
 ]
 const busyPhases = ['opening', 'certificate', 'verifying', 'token', 'reading', 'cancelling']
@@ -259,7 +260,7 @@ function EsajRow({ list, item, term, checked, onToggle, open, onOpen }: { list: 
 
 function ListChooser({ value, onChange }: { value: EsajListName; onChange: (list: EsajListName) => void }) {
   return <label>Lista<select value={value} onChange={event => onChange(event.target.value as EsajListName)}>
-    <option value="principal">Processos (incineração e destruição)</option><option value="tco">Processos de TCO</option>
+    <option value="acompanhamento">Acompanhamento (TCO, drogas e materiais)</option><option value="principal">Processos (incineração e destruição)</option><option value="tco">Processos de TCO</option>
   </select></label>
 }
 
@@ -358,19 +359,20 @@ function ExportPanel({ status, username }: { status?: EsajStatus; username?: str
 }
 
 export function EsajProcesses({ canOperate, username }: { canOperate: boolean; username?: string }) {
-  const [tab, setTab] = useState<Tab>('processos')
+  const [tab, setTab] = useState<Tab>('acompanhamento')
   const status = useQuery({
     queryKey: ['esaj-status'], queryFn: getEsajStatus,
     refetchInterval: query => (busyPhases.includes(query.state.data?.phase || '') ? 1500 : 8000),
   })
   return <section className="esaj" aria-label="Processos do eSAJ">
     <div className="section-head"><div><p className="eyebrow">Módulo eSAJ · dados somente neste computador</p>
-      <h2>Processos do eSAJ: incineração, destruição e TCO</h2></div></div>
+      <h2>Processos do eSAJ: acompanhamento, incineração, destruição e TCO</h2></div></div>
     {!canOperate && <p className="notice">Modo consulta: o login no eSAJ, a importação da lista e a leitura dos processos são feitos no computador onde o GTB está instalado.</p>}
     <SessionCard status={status.data} canOperate={canOperate} />
     <nav className="esaj-tabs" role="tablist">
       {tabs.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}>{item.label}</button>)}
     </nav>
+    {tab === 'acompanhamento' && <EsajTracking canOperate={canOperate} status={status.data} />}
     {tab === 'processos' && <ListPanel list="principal" canOperate={canOperate} status={status.data} />}
     {tab === 'tco' && <><TcoBoard status={status.data} /><ListPanel list="tco" canOperate={canOperate} status={status.data} /></>}
     {tab === 'relatorios' && <ReportsPanel status={status.data} />}
