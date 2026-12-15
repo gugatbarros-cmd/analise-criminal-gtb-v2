@@ -39,3 +39,11 @@ export function satelliteLayer(L: Leaflet) {
     attribution: 'Imagens &copy; Esri, Maxar, Earthstar Geographics',
   })
 }
+/** Nomes de ruas, estradas e localidades para sobrepor à foto de satélite (fundo transparente). */
+export function labelLayers(L: Leaflet) {
+  const reference = (name: string) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Reference/${name}/MapServer/tile/{z}/{y}/{x}`, {
+    maxZoom: 19,
+    attribution: 'Rótulos &copy; Esri',
+  })
+  return L.layerGroup([reference('World_Transportation'), reference('World_Boundaries_and_Places')])
+}

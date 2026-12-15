@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { InsightFact } from './insights-model'
 import {
-  blockScores, buildPlan, cardFacts, defaultWeights, factCategory, hourProfile, hourSlot, patrolTeams, planNumbers, rankPlaces,
-  shiftDate, slotHour, slotRangeText, suggestRest, teamDefaultCities,
+  buildPlan, cardFacts, defaultRules, defaultWeights, factCategory, hourProfile, hourSlot, needLevel, patrolTeams, placeIdOf, planNumbers, rankPlaces,
+  longStreetRuns, minuteText, rangeText, shiftBreaks, shiftDate, shiftMinute, slotHour, slotNatures, slotRangeText, movePlanRow, teamDefaultCities, type PlanRow,
 } from './patrol-card-model'
 
 const fact = (values: Partial<InsightFact>): InsightFact => ({ source: 'ocorrencias', date: '2026-12-01', hour: 22, city: 'Igaci', neighborhood: 'Centro Fictício', street: 'Rua Um',
@@ -63,24 +63,45 @@ describe('cartão-programa: sugestão', () => {
     expect(places[0].point).not.toBeNull()
     expect(places[2].point).toBeNull()
   })
-  it('põe o descanso nos blocos de menor peso, nunca no primeiro, e o local mais crítico de cada bloco', () => {
+  it('põe almoço, lanche e jantar nos horários do menu e o local mais crítico de cada bloco', () => {
     const profile = hourProfile(facts)
-    const scores = blockScores(profile, 2)
-    expect(scores).toHaveLength(12)
-    const rest = suggestRest(scores, 2)
-    expect(rest).not.toContain(0)
-    expect(rest.every(block => scores[block] === 0)).toBe(true)
-    const plan = buildPlan(rankPlaces(facts), profile, 2, 2)
-    expect(plan.filter(row => row.activity === 'descanso')).toHaveLength(2)
-    const night = plan.find(row => row.start === hourSlot(22))!
+    const plan = buildPlan(rankPlaces(facts), profile, defaultRules)
+    const meals = plan.filter(row => ['almoco', 'lanche', 'jantar'].includes(row.activity)).map(row => [row.activity, rangeText(row.start, row.size)])
+    expect(meals).toEqual([['almoco', '12:00 – 13:00'], ['lanche', '16:00 – 16:30'], ['jantar', '19:00 – 20:00']])
+    expect(plan.reduce((sum, row) => sum + row.size, 0)).toBe(1440)
+    const night = plan.find(row => row.activity === 'patrulha' && row.start <= shiftMinute('22:00') && row.start + row.size > shiftMinute('22:00'))!
     expect(night.placeId).toContain('vilaalta')
-    const morning = plan.find(row => row.start === hourSlot(10))!
+    const morning = plan.find(row => row.start <= shiftMinute('10:00') && row.start + row.size > shiftMinute('10:00'))!
     expect(morning.placeId).toContain('centroficticio')
     expect(planNumbers(plan).size).toBeGreaterThan(0)
+  })
+  it('nunca deixa a guarnição mais que o máximo seguido na rua e põe o descanso na hora de menor necessidade', () => {
+    const profile = hourProfile(facts)
+    for (const rules of [defaultRules, { ...defaultRules, maxStreet: 240, restSize: 30 }, { ...defaultRules, meals: [] }]) {
+      const plan = buildPlan(rankPlaces(facts), profile, rules)
+      expect(longStreetRuns(plan, rules.maxStreet)).toEqual([])
+      expect(plan.filter(row => row.activity === 'descanso').every(row => row.size === rules.restSize)).toBe(true)
+    }
+    const rests = shiftBreaks(profile, defaultRules).filter(item => item.activity === 'descanso')
+    expect(rests.length).toBeGreaterThan(0)
+    expect(rests.every(item => !(item.start < shiftMinute('00:00') && item.start + item.size > shiftMinute('22:00')))).toBe(true)
+  })
+  it('acrescenta o descanso extra e aponta trechos longos depois de edições', () => {
+    const plan = buildPlan(rankPlaces(facts), hourProfile(facts), { ...defaultRules, nightRest: 120 })
+    expect(plan.some(row => row.activity === 'descanso' && row.size === 120)).toBe(true)
+    const street = plan.map(row => ({ ...row, activity: 'patrulha' as const }))
+    expect(longStreetRuns(street, 360)).toEqual([{ start: 0, size: 1440 }])
+    expect(minuteText(0)).toBe('08:00')
+    expect(minuteText(990)).toBe('00:30')
   })
   it('filtra pelo mesmo dia da semana do serviço', () => {
     expect(cardFacts(rows, defaultWeights, { ...filter, weekday: 2 })).toHaveLength(5)
     expect(cardFacts(rows, defaultWeights, { ...filter, weekday: 3 })).toHaveLength(0)
+  })
+  it('mostra as ocorrências frequentes do horário, na área ou no local escolhido', () => {
+    expect(slotNatures(facts, hourSlot(22), 2)).toEqual([{ name: 'ROUBO', count: 2 }])
+    expect(slotNatures(facts, hourSlot(10), 2, placeIdOf({ city: 'Igaci', neighborhood: 'Centro Fictício' })).map(item => item.name)).toEqual(['AMEAÇA', 'FURTO'])
+    expect(slotNatures(facts, hourSlot(22), 2, placeIdOf({ city: 'Igaci', neighborhood: 'Centro Fictício' }))).toEqual([])
   })
 })
 
@@ -90,5 +111,24 @@ describe('cartão-programa: guarnições', () => {
     expect(patrolTeams).toContain('TÁTICO RURAL 01')
     expect(teamDefaultCities('RP 04')).toEqual(['Belém', "Tanque d'Arca"])
     expect(teamDefaultCities('TÁTICO URBANO')).toHaveLength(11)
+  })
+})
+
+describe('cartão-programa: edição', () => {
+  it('classifica a necessidade de patrulhamento em quatro níveis', () => {
+    expect([0, 0.3, 0.6, 1].map(needLevel)).toEqual(['Baixa', 'Média', 'Alta', 'Muito alta'])
+  })
+  it('move uma atividade na sequência mantendo a duração e recalculando os horários', () => {
+    const rows: PlanRow[] = [
+      { start: 0, size: 120, activity: 'patrulha', placeId: 'a', custom: '', note: 'x' },
+      { start: 120, size: 60, activity: 'almoco', placeId: '', custom: '', note: '' },
+      { start: 180, size: 120, activity: 'patrulha', placeId: 'b', custom: '', note: '' },
+    ]
+    const moved = movePlanRow(rows, 1, 0)
+    expect(moved.map(row => [rangeText(row.start, row.size), row.activity, row.placeId])).toEqual([
+      ['08:00 – 09:00', 'almoco', ''], ['09:00 – 11:00', 'patrulha', 'a'], ['11:00 – 13:00', 'patrulha', 'b']])
+    expect(movePlanRow(rows, 0, 2).map(row => row.placeId)).toEqual(['', 'b', 'a'])
+    expect(rows[0].start).toBe(0)
+    expect(movePlanRow(rows, 0, 5)).toBe(rows)
   })
 })
