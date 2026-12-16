@@ -10,7 +10,14 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 from gtb.api import main
-from gtb.esaj.automation import EXTRACT_SCRIPT, EsajManager, choose_link, search_urls
+from gtb.esaj.automation import (
+    DOCUMENT_SHAPE_SCRIPT,
+    EXTRACT_SCRIPT,
+    PDF_SOURCE_SCRIPT,
+    EsajManager,
+    choose_link,
+    search_urls,
+)
 from gtb.esaj.cases import (
     EsajStore,
     classify,
@@ -142,6 +149,46 @@ def test_extract_script_reads_synthetic_process_page():
     assert [move["data"] for move in data["movimentos"]] == ["03/03/2024", "01/03/2024"]
     assert result_from_page(data)["pedido_destruicao"] is True
 
+
+
+def test_pdf_source_script_finds_pdf_in_document_viewers():
+    """Visualizador da pasta digital: PDF no iframe, no parâmetro file do PDF.js, em script ou campo."""
+    origin = "https://www2.tjal.jus.br"
+    pdf = origin + "/pastadigital/getPDF.do?cdDocumento=1&nuSeqRecurso=2"
+    encoded = pdf.replace(":", "%3A").replace("/", "%2F").replace("?", "%3F").replace("&", "%26").replace("=", "%3D")
+    pages = {
+        "iframe": '<iframe id="documento" src="/pastadigital/getPDF.do?cdDocumento=1&amp;nuSeqRecurso=2"></iframe>',
+        "pdfjs": f'<iframe src="/pastadigital/pg/viewer.html?file={encoded}"></iframe>',
+        "script": '<div id="visualizador"></div><script>var urlDocumento = "/pastadigital/getPDF.do?cdDocumento=1&nuSeqRecurso=2";</script>',
+        "campo": f'<input type="hidden" id="urlPdf" value="{pdf}">',
+    }
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch(channel="chrome", headless=True)
+        except PlaywrightError:
+            try:
+                browser = playwright.chromium.launch(channel="msedge", headless=True)
+            except PlaywrightError:
+                pytest.skip("Chrome ou Edge necessário para testar a leitura da página")
+        try:
+            page = browser.new_page()
+            current: dict = {}
+            page.route(origin + "/**", lambda route: route.fulfill(
+                status=200, content_type="text/html; charset=utf-8", body=current["body"]))
+            found, shapes = {}, {}
+            for name, body in pages.items():
+                current["body"] = body
+                page.goto(origin + "/pastadigital/abrirDocumentoVinculadoMovimentacao.do?cdDocumento=1")
+                found[name] = page.evaluate(PDF_SOURCE_SCRIPT)
+                shapes[name] = page.evaluate(DOCUMENT_SHAPE_SCRIPT)
+        finally:
+            browser.close()
+    for name, sources in found.items():
+        assert sources[0] == pdf, name
+    # O retrato para diagnóstico não leva os valores dos parâmetros.
+    assert shapes["iframe"]["frames"][0]["src"] == origin + "/pastadigital/getPDF.do?cdDocumento&nuSeqRecurso"
+    assert shapes["script"]["scriptsWithGetPdf"] == 1
+    assert "cdDocumento=1" not in str(shapes)
 
 class Accounts:
     def __init__(self, role: str):

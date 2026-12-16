@@ -31,6 +31,8 @@ MAX_NEWS = 30
 # Releitura: processos em curso a cada 24 horas; encerrados uma vez por semana.
 REFRESH_ACTIVE = timedelta(hours=24)
 REFRESH_CLOSED = timedelta(days=7)
+# Pedido de incineração com link da folha, mas sem a folha guardada: nova tentativa depois deste prazo.
+RETRY_DOCUMENT = timedelta(hours=6)
 
 SOURCES = {
     "tco_cad": "TCO do CAD (10º BPM)",
@@ -216,6 +218,12 @@ def real_status(item: dict) -> dict:
             "detalhe": str(move.get("descricao", ""))[:300]}
 
 
+def missing_document(item: dict) -> bool:
+    """Pedido de incineração ou destruição com link da folha no eSAJ, mas sem nenhuma folha guardada."""
+    return (bool(item.get("pedido_destruicao")) and not item.get("documentos")
+            and any(move.get("link") for move in item.get("movimentos_destruicao") or []))
+
+
 def _move_key(move: dict) -> tuple[str, str]:
     return (str(move.get("data", "")).strip(), fold(move.get("descricao", "")).strip()[:300])
 
@@ -281,6 +289,9 @@ class TrackingStore(EsajStore):
                 first.append(item["numero"])
                 continue
             checked = _parse_time(item.get("consultado_em"))
+            if missing_document(item) and (not checked or moment - checked >= RETRY_DOCUMENT):
+                first.append(item["numero"])
+                continue
             closed = (item.get("status_real") or {}).get("codigo") in CLOSED
             if not checked or moment - checked >= (REFRESH_CLOSED if closed else REFRESH_ACTIVE):
                 later.append(item["numero"])

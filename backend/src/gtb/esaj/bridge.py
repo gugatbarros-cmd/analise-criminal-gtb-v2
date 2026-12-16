@@ -66,10 +66,10 @@ class EsajBridge:
             while self.pending is None or self.taken:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    return {"op": "idle"}
+                    return {"op": "idle", "gtb": self.version}
                 self.condition.wait(remaining)
             self.taken = True
-            return dict(self.pending)
+            return {**self.pending, "gtb": self.version}
 
     def submit_result(self, payload: dict) -> bool:
         self.last_seen = time.monotonic()
@@ -206,6 +206,14 @@ async function run(command) {
   throw new Error('Pedido desconhecido.')
 }
 
+// No máximo uma recarga a cada 10 minutos, para não repetir se os arquivos não forem regravados.
+async function mayReload() {
+  const last = (await chrome.storage.local.get('reloadedAt')).reloadedAt || 0
+  if (Date.now() - last < 10 * 60 * 1000) return false
+  await chrome.storage.local.set({ reloadedAt: Date.now() })
+  return true
+}
+
 async function loop() {
   if (running) return
   running = true
@@ -218,6 +226,10 @@ async function loop() {
         if (!response.ok) { await sleep(5000); continue }
         command = await response.json()
       } catch { await sleep(5000); continue }
+      if (command && command.op === 'idle' && command.gtb && command.gtb !== chrome.runtime.getManifest().version && await mayReload()) {
+        chrome.runtime.reload()  // o GTB mudou de versão e regravou a extensão: passa a usar os arquivos novos
+        return
+      }
       if (!command || command.op === 'idle') continue
       let result
       try { result = { ok: true, ...(await run(command)) } } catch (error) { result = { ok: false, error: String((error && error.message) || error) } }

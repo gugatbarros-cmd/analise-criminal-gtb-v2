@@ -151,9 +151,57 @@ EXTRACT_SCRIPT = """() => {
 }"""
 
 # Endereço do PDF dentro do visualizador de documentos do eSAJ, quando houver.
-PDF_SOURCE_SCRIPT = """() => [...document.querySelectorAll('iframe[src], embed[src], object[data], a[href]')]
-  .map(el => el.src || el.data || el.href || '')
-  .filter(url => /getPDF|\\.pdf(\\?|$)|abrirDocumento/i.test(url))"""
+# O link da movimentação abre o visualizador da pasta digital: o PDF (getPDF.do) pode estar no
+# iframe, no parâmetro "file" do visualizador PDF.js, num campo escondido ou no texto dos scripts,
+# e às vezes dentro de um iframe da mesma origem. Os endereços com getPDF vêm primeiro.
+PDF_SOURCE_SCRIPT = r"""() => {
+  const found = [];
+  const add = raw => {
+    if (!raw || typeof raw !== 'string') return;
+    let url;
+    try { url = new URL(raw.replace(/&amp;/g, '&'), location.href); } catch (error) { return; }
+    const file = url.searchParams.get('file');
+    if (file) add(file);
+    found.push(url.href);
+  };
+  const scan = doc => {
+    doc.querySelectorAll('iframe[src], frame[src], embed[src], object[data], a[href]')
+      .forEach(el => add(el.getAttribute('src') || el.getAttribute('data') || el.getAttribute('href')));
+    doc.querySelectorAll('input[value*="getPDF" i]').forEach(el => add(el.value));
+    for (const script of doc.querySelectorAll('script')) {
+      for (const match of (script.textContent || '').matchAll(/["']([^"'\s]*getPDF\.do[^"'\s]*)["']/gi)) add(match[1]);
+    }
+    doc.querySelectorAll('iframe, frame').forEach(frame => {
+      try { if (frame.contentDocument) scan(frame.contentDocument); } catch (error) { /* outra origem */ }
+    });
+  };
+  scan(document);
+  add(location.href);
+  const unique = [...new Set(found)].filter(url => /getPDF|\.pdf(\?|$)|abrirDocumento|pastadigital/i.test(url));
+  return unique.sort((a, b) => Number(/getPDF/i.test(b)) - Number(/getPDF/i.test(a)));
+}"""
+
+# Retrato do visualizador de documento quando a folha não é encontrada: endereços sem os valores
+# dos parâmetros e sem texto do processo, só para ajustar a busca do PDF.
+DOCUMENT_SHAPE_SCRIPT = r"""() => {
+  const strip = raw => {
+    try {
+      const url = new URL(raw, location.href);
+      return url.origin + url.pathname + (url.search ? '?' + [...url.searchParams.keys()].join('&') : '');
+    } catch (error) { return ''; }
+  };
+  const frames = [...document.querySelectorAll('iframe, frame, embed, object')].map(el => ({
+    tag: el.tagName.toLowerCase(), id: el.id || '',
+    src: strip(el.getAttribute('src') || el.getAttribute('data') || '') }));
+  const scripts = [...document.querySelectorAll('script')];
+  return {
+    path: strip(location.href), title: document.title.slice(0, 120), frames,
+    scriptsWithGetPdf: scripts.filter(script => /getPDF/i.test(script.textContent || '')).length,
+    scriptSources: scripts.map(script => strip(script.getAttribute('src') || '')).filter(Boolean).slice(0, 20),
+    messages: [...document.querySelectorAll('.mensagemErro, #mensagemRetorno, .alert, .erro, #spwTabelaMensagem, h1, h2')]
+      .map(el => (el.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 160)).filter(Boolean).slice(0, 5),
+  };
+}"""
 
 USERNAME_SELECTORS = ("#usernameForm", "input[name='username']", "input[name='login']",
                       "input[name*='cpf' i]", "input[type='text']")
@@ -628,6 +676,17 @@ class EsajManager:
         except (PlaywrightError, OSError, ValueError):
             pass
 
+    def _diagnose_document(self, page) -> None:
+        """Folha não encontrada: guarda neste computador a estrutura do visualizador (sem dados)."""
+        try:
+            shape = page.evaluate(DOCUMENT_SHAPE_SCRIPT) or {}
+            self.diagnostics_dir.mkdir(parents=True, exist_ok=True)
+            (self.diagnostics_dir / "documento-nao-encontrado.json").write_text(json.dumps(
+                {"etapa": "documento-nao-encontrado", "em": time.strftime("%Y-%m-%d %H:%M:%S"), **shape},
+                ensure_ascii=False, indent=2), encoding="utf-8")
+        except (PlaywrightError, OSError, ValueError):
+            pass
+
     def _consult(self, page, store: EsajStore, numbers: list[str]) -> None:
         for index, number in enumerate(numbers):
             if self.stop.is_set():
@@ -704,9 +763,17 @@ class EsajManager:
             return "pdf"
         if isinstance(page, BridgePage):  # Chrome do usuário: abre o visualizador na aba do eSAJ
             page.goto(link)
-            for source in (page.evaluate(PDF_SOURCE_SCRIPT) or [])[:5]:
-                if esaj_url(source) and self._save_pdf(page, source, target):
-                    return "pdf"
+            tried: set[str] = set()
+            for attempt in range(2):  # o visualizador pode montar o iframe do PDF depois de carregar
+                if attempt:
+                    time.sleep(2)
+                for source in (page.evaluate(PDF_SOURCE_SCRIPT) or [])[:6]:
+                    if source in tried or not esaj_url(source):
+                        continue
+                    tried.add(source)
+                    if self._save_pdf(page, source, target):
+                        return "pdf"
+            self._diagnose_document(page)
             return ""
         viewer = page.context.new_page()
         try:
@@ -737,7 +804,8 @@ class EsajManager:
 
 
 # Leituras que a extensão conhece pelo nome (o Chrome não executa código enviado como texto).
-BRIDGE_SCRIPTS = {EXTRACT_SCRIPT: "extract", LOGIN_STATE_SCRIPT: "state", PDF_SOURCE_SCRIPT: "pdf"}
+BRIDGE_SCRIPTS = {EXTRACT_SCRIPT: "extract", LOGIN_STATE_SCRIPT: "state", PDF_SOURCE_SCRIPT: "pdf",
+                  DOCUMENT_SHAPE_SCRIPT: "document"}
 
 
 class BridgePage:

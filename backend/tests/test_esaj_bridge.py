@@ -61,8 +61,8 @@ def test_bridge_delivers_command_and_result_in_order(tmp_path):
     worker.start()
     assert channel.call("goto", url="https://www2.tjal.jus.br/x", timeout=5)["url"].endswith("/x")
     worker.join(2)
-    assert replies[0]["op"] == "goto"
-    assert channel.next_command(wait=0.05) == {"op": "idle"} and channel.connected()
+    assert replies[0]["op"] == "goto" and replies[0]["gtb"] == "0.0.0"  # versão para a extensão se recarregar
+    assert channel.next_command(wait=0.05) == {"op": "idle", "gtb": "0.0.0"} and channel.connected()
     assert channel.submit_result({"id": "outro", "ok": True}) is False
 
 
@@ -166,7 +166,7 @@ def test_bridge_endpoints_need_secret_and_this_computer(monkeypatch, tmp_path):
     assert client.get("/esaj/bridge/next").status_code == 403
     assert client.get("/esaj/bridge/next", headers={"X-GTB-Bridge": "errado"}).status_code == 403
     allowed = client.get("/esaj/bridge/next", headers={"X-GTB-Bridge": secret, "Origin": "chrome-extension://sintetica"})
-    assert allowed.status_code == 200 and allowed.json() == {"op": "idle"}
+    assert allowed.status_code == 200 and allowed.json() == {"op": "idle", "gtb": "1.2.3"}
     posted = client.post("/esaj/bridge/result", headers={"X-GTB-Bridge": secret}, json={"id": "x", "ok": True})
     assert posted.json() == {"accepted": False}
     assert client.post("/esaj/bridge/result", headers={"X-GTB-Bridge": secret}, content=b"[").status_code == 422
@@ -187,7 +187,9 @@ def test_extension_files_are_written_for_this_computer(monkeypatch, tmp_path):
     assert manifest["host_permissions"] == ["https://www2.tjal.jus.br/*", "http://127.0.0.1/*"]
     assert main.esaj.bridge.secret in (folder / "config.js").read_text(encoding="utf-8")
     scripts = (folder / "scripts.js").read_text(encoding="utf-8")
-    assert '"extract"' in scripts and '"state"' in scripts and '"pdf"' in scripts
+    assert '"extract"' in scripts and '"state"' in scripts and '"pdf"' in scripts and '"document"' in scripts
+    background = (folder / "background.js").read_text(encoding="utf-8")
+    assert "chrome.runtime.reload()" in background and "command.op === 'idle'" in background
     node = shutil.which("node")
     if node:
         for name in ("background.js", "scripts.js", "config.js"):
@@ -202,6 +204,9 @@ PROCESS_PAGE = f"""<span id="numeroProcesso">{A}</span><span id="labelSituacaoPr
   <span id="classeProcesso">Ação Penal</span><span id="varaProcesso">1ª Vara</span>
   <table id="tabelaTodasMovimentacoes"><tr><td class="dataMovimentacao">03/03/2024</td><td></td>
     <td class="descricaoMovimentacao"><a href="{DOCUMENT}">Decisão: incineração da droga apreendida</a></td></tr></table>"""
+
+VIEWER = ('<div id="visualizador"></div>'
+          '<script>var urlDocumento = "/pastadigital/getPDF.do?cdDocumento=1&nuSeqRecurso=2";</script>')
 
 
 def free_port() -> int:
@@ -226,7 +231,9 @@ def test_real_extension_in_chromium_reads_synthetic_esaj(monkeypatch, tmp_path):
 
     def fake_esaj(route):
         url = route.request.url
-        if url.startswith(DOCUMENT):
+        if url.startswith(DOCUMENT):  # como no eSAJ: o link abre o visualizador, não o PDF
+            route.fulfill(status=200, content_type="text/html; charset=utf-8", body=VIEWER)
+        elif "/pastadigital/getPDF.do" in url:
             route.fulfill(status=200, content_type="application/pdf", body=PDF)
         elif "/cpopg/search.do" in url:
             route.fulfill(status=200, content_type="text/html; charset=utf-8", body=PROCESS_PAGE)

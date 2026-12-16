@@ -180,3 +180,20 @@ def test_tracking_api_lists_syncs_and_refuses_import(monkeypatch, tmp_path):
     assert client.get(f"/esaj/processes/{T2}", params={"list": "acompanhamento"}).json()["fontes"] == ["materiais", "tco_cad"]
     refused = client.post("/esaj/list?list=acompanhamento", content=b"x", headers={"x-filename": "a.csv"})
     assert refused.status_code == 422
+
+
+def test_request_without_saved_document_is_read_again_after_six_hours(tmp_path):
+    store = TrackingStore(tmp_path)
+    store.sync(cad_origins(CAD_ROWS), {})
+    link = "https://www2.tjal.jus.br/cpopg/abrirDocumentoVinculadoMovimentacao.do?processo.codigo=sintetico"
+    result = consulted("Em andamento", ("05/09/2025", "Determinada a incineração da droga"))
+    result.update(pedido_destruicao=True, tipos=["incineracao"],
+                  movimentos_destruicao=[{"data": "05/09/2025", "descricao": "Determinada a incineração", "link": link}])
+    store.save_result(T1, result)
+    assert T1 not in store.numbers(True)
+    assert T1 in store.numbers(True, datetime.now(UTC) + timedelta(hours=7))
+    store.save_result(T1, {**result, "documentos": [{"id": "1", "origem": "pdf"}]})
+    assert T1 not in store.numbers(True, datetime.now(UTC) + timedelta(hours=7))
+    # Sem link da folha não há o que baixar: segue o prazo normal de releitura.
+    store.save_result(T1, {**result, "movimentos_destruicao": [{**result["movimentos_destruicao"][0], "link": ""}]})
+    assert T1 not in store.numbers(True, datetime.now(UTC) + timedelta(hours=7))
