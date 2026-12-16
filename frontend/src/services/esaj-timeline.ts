@@ -9,7 +9,8 @@ import { escapeHtml } from './report-document'
 
 type SpanCode = keyof EsajSpans
 export type StageStats = { code: SpanCode; label: string; n: number; median: number | null; mean: number | null; min: number | null; max: number | null }
-export type TimelineOptions = { author: string; unit: string; version: string; filterLabel: string }
+export type TimelineOptions = { author: string; unit: string; version: string; filterLabel: string; demo?: boolean }
+const DEMO_MARK = 'DEMONSTRAÇÃO · DADOS FICTÍCIOS · NENHUM PROCESSO É REAL'
 
 /** Etapas em sequência, na ordem da linha do tempo, cada uma com a sua cor (paleta categórica validada). */
 export const sequenceStages: { code: SpanCode; label: string; short: string; color: string; from: keyof EsajMilestones; to: keyof EsajMilestones }[] = [
@@ -99,7 +100,7 @@ const statsHeader = ['Etapa', 'Processos com as duas datas', 'Mediana (dias)', '
 export function timelineSheets(items: EsajTracked[], options: TimelineOptions): [string, unknown[][]][] {
   const summary = timelineSummary(items)
   const emitted = new Date().toLocaleString('pt-BR')
-  const title = [[`POLÍCIA MILITAR DE ALAGOAS · ${options.unit}`], ['Prazos dos processos do eSAJ: do fato à destinação do material'],
+  const title = [...(options.demo ? [[DEMO_MARK]] : []), [`POLÍCIA MILITAR DE ALAGOAS · ${options.unit}`], ['Prazos dos processos do eSAJ: do fato à destinação do material'],
     [`Emissão: ${emitted} · Responsável: ${options.author || 'Não informado'} · Recorte: ${options.filterLabel}`], []]
   return [
     ['Linha do tempo', [...title, timelineColumns, ...timelineRows(items).map(timelineValues)]],
@@ -227,16 +228,17 @@ table.meta th{width:12%}table.wide{font-size:9px}td small{display:block;color:#6
 table.timeline td{vertical-align:middle}table.timeline td.d,table.timeline td.proc strong{white-space:nowrap}table.timeline td.d small{white-space:normal}th.barcol{width:20%}td.barcol{padding:4px 8px}
 .pbar{position:relative;height:12px;background:#f3f6fa;border-radius:4px}.pbar .seg{position:absolute;top:2px;height:8px;border-radius:3px}
 .pbar .seg.open{background:repeating-linear-gradient(45deg,#c9d3de 0 3px,#eef2f6 3px 6px)}.pbar .mark{position:absolute;top:-1px;width:3px;height:14px;margin-left:-1px;border-radius:1px;background:#17324d;box-shadow:0 0 0 1px #fff}
+.demo-mark{margin:0 0 14px;padding:6px 10px;border:2px dashed #b7791f;color:#7a4d00;background:#fff8e6;font-weight:700;letter-spacing:.06em;text-align:center}
 .empty,.note{color:#637789;font-size:10px}.notes{columns:2;column-gap:24px;font-size:10px}.notes p{margin:0 0 8px;break-inside:avoid}
 footer{max-width:1100px;margin:0 auto 20px;color:#637789;font-size:10px;text-align:center}
 @media print{body{background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}.report-page,.cover{margin:0;padding:0 0 8mm;max-width:none;box-shadow:none}.report-page{break-before:page}footer{position:fixed;bottom:0;left:0;right:0}}
 </style></head><body>
-<section class="cover">${header}<p class="eyebrow">Módulo eSAJ · Tribunal de Justiça de Alagoas</p><h1>Prazos dos processos: do fato à destinação do material</h1>${meta}${kpis}
+<section class="cover">${options.demo ? `<p class="demo-mark">${DEMO_MARK}</p>` : ''}${header}<p class="eyebrow">Módulo eSAJ · Tribunal de Justiça de Alagoas</p><h1>Prazos dos processos: do fato à destinação do material</h1>${meta}${kpis}
 <h3>Linha do tempo mediana de um processo</h3>${medianStrip(summary.sequence)}
 <p class="note">Cada trecho é a mediana da etapa entre os processos que já têm as duas datas; por isso o total é uma aproximação, não a soma de um processo real.</p></section>
 ${section(1, 'Tempo de cada etapa', `<h3>Etapas em sequência</h3>${statsTable(summary.sequence)}<h3>Tempos acumulados desde o peticionamento</h3>${statsTable(summary.totals)}`)}
 ${section(2, `Linha do tempo de cada processo (${rows.length})`, `${legend}${processTable}`)}
 ${section(3, 'Como as datas foram identificadas', `<div class="notes">${methodNotes.map(([name, text]) => `<p><strong>${escapeHtml(name)}.</strong> ${escapeHtml(text)}</p>`).join('')}</div>`)}
-<footer>GTB 2.0 v${escapeHtml(options.version)} · ${escapeHtml(options.unit)} · documento de uso interno</footer>
+<footer>${options.demo ? `${DEMO_MARK} · ` : ''}GTB 2.0 v${escapeHtml(options.version)} · ${escapeHtml(options.unit)} · documento de uso interno</footer>
 </body></html>`
 }

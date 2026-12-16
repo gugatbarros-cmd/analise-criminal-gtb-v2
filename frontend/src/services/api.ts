@@ -122,7 +122,13 @@ const baseUrl = localApiBase()
 export async function getReportDataset(): Promise<import('./report-model').ReportDataset> {
   return json(await apiFetch(`${baseUrl}/reports/dataset`))
 }
+// Páginas à parte (como a demonstração do eSAJ) respondem às chamadas da API com os próprios dados.
+let apiOverride: typeof fetch | undefined
+export function setApiOverride(handler: typeof fetch | undefined): void {
+  apiOverride = handler
+}
 const apiFetch: typeof fetch = (input, init) => {
+  if (apiOverride) return apiOverride(input, init)
   if (isCloud) return cloudFetch(String(input), init)
   if (import.meta.env.VITE_STATIC_DEMO === '1') return demoFetch(String(input), init)
   const token = getSessionToken()
@@ -569,4 +575,25 @@ export async function getLanStatus(): Promise<LanStatus> {
 export async function setLanAccess(enabled: boolean): Promise<LanStatus> {
   return json(await apiFetch(`${baseUrl}/system/lan`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ enabled }) }))
+}
+
+/** Conta individual da demonstração do eSAJ (dados fictícios), criada no Firebase pelo administrador. */
+export type EsajDemoAccount = {
+  uid: string; login: string; nome: string; criada_em: string; criada_por: string; validade: string; ativa: boolean; ultimo_acesso: string
+}
+export type EsajDemoCredential = { conta: EsajDemoAccount; senha: string }
+/** Endereço público da demonstração (GitHub Pages), com dados fictícios. */
+export const ESAJ_DEMO_URL = 'https://gugatbarros-cmd.github.io/analise-criminal-gtb-v2/esaj-demo/'
+export async function listEsajDemoAccounts(): Promise<{ items: EsajDemoAccount[] }> {
+  return json(await apiFetch(`${baseUrl}/esaj-demo/accounts`))
+}
+export async function createEsajDemoAccount(nome: string, login: string, dias: number): Promise<EsajDemoCredential> {
+  return json(await apiFetch(`${baseUrl}/esaj-demo/accounts`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nome, login, dias }) }))
+}
+export async function resetEsajDemoAccount(uid: string): Promise<EsajDemoCredential> {
+  return json(await apiFetch(`${baseUrl}/esaj-demo/accounts/${encodeURIComponent(uid)}/password`, { method: 'POST' }))
+}
+export async function removeEsajDemoAccount(uid: string): Promise<void> {
+  await json(await apiFetch(`${baseUrl}/esaj-demo/accounts/${encodeURIComponent(uid)}`, { method: 'DELETE' }))
 }

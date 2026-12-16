@@ -26,14 +26,14 @@ function MilestoneStrip({ item }: { item: EsajTracked }) {
   const steps: [string, string, string, number | null][] = [
     ['Fato', brDate(marks.fato), '', null],
     ['Peticionado', brDate(marks.entrada), '', spans.fato_entrada],
-    ['Audiência', hearing, '', spans.entrada_audiencia],
+    ['Audiência', hearing, marks.audiencia ? '' : 'ainda não realizada', spans.entrada_audiencia],
     ['Julgado', brDate(marks.julgamento), marks.julgamento_tipo, spans.audiencia_julgamento],
     ['Destinação do material', brDate(marks.destinacao), marks.destinacao_tipo, spans.entrada_destinacao],
     ['Arquivado', brDate(marks.arquivamento || marks.transito), !marks.arquivamento && marks.transito ? 'trânsito em julgado' : '', spans.julgamento_arquivamento],
   ]
   return <div className="esaj-milestones">
     <h4>Linha do tempo {spans.total !== null && <small>{spans.em_aberto !== null ? `em curso há ${daysLabel(spans.em_aberto)}` : `concluído em ${daysLabel(spans.total)}`} desde o peticionamento</small>}</h4>
-    <ol>{steps.map(([label, day, note, gap], index) => <li key={label} className={day ? 'done' : ''}>
+    <ol>{steps.map(([label, day, note, gap], index) => <li key={label} className={day && !(label === 'Audiência' && !marks.audiencia) ? 'done' : ''}>
       {index > 0 && gap !== null && <span className="esaj-gap">+{gap} d</span>}
       <strong>{label}</strong><time>{day || '—'}</time>{note && <small title={note}>{note}</small>}</li>)}</ol>
   </div>
@@ -95,7 +95,7 @@ function TrackedRow({ item, open, onOpen }: { item: EsajTracked; open: boolean; 
  * com o status real pela movimentação mais recente, em ordem de data. Ao entrar no eSAJ, o GTB lê sozinho os processos
  * novos e os com leitura vencida (24 horas em curso; 7 dias encerrados).
  */
-export function EsajTracking({ canOperate, status, username }: { canOperate: boolean; status?: EsajStatus; username?: string }) {
+export function EsajTracking({ canOperate, status, username, demo = false }: { canOperate: boolean; status?: EsajStatus; username?: string; demo?: boolean }) {
   const client = useQueryClient()
   const [query, setQuery] = useState<EsajTrackingQuery>({ filter: 'todos', source: '', material: '', status: '', term: '', order: 'movimentacao' })
   const [termInput, setTermInput] = useState('')
@@ -131,7 +131,7 @@ export function EsajTracking({ canOperate, status, username }: { canOperate: boo
   const filterLabel = () => [trackingFilters.find(option => option.value === query.filter)?.label,
     query.source && `origem: ${sourceLabels[query.source]}`, query.material && `material: ${materialLabels[query.material]}`,
     query.status && `status: ${summary?.rotulos_status[query.status]}`, query.term && `busca: “${query.term}”`].filter(Boolean).join(' · ')
-  const reportOptions = () => ({ author: username || '', unit: '10º Batalhão de Polícia Militar', version: APP_VERSION, filterLabel: filterLabel() })
+  const reportOptions = () => ({ author: username || '', unit: '10º Batalhão de Polícia Militar', version: APP_VERSION, filterLabel: filterLabel(), demo })
   const timelinePdf = useMutation({
     mutationFn: async () => {
       await printReport(timelineReportHtml(items, reportOptions()))
@@ -151,7 +151,7 @@ export function EsajTracking({ canOperate, status, username }: { canOperate: boo
   const error = data.error || sync.error || consult.error || cancel.error || seen.error || timelinePdf.error || timelineExcel.error
 
   return <div className="esaj-tracking">
-    <p className="muted">Reúne todo processo do eSAJ ligado ao 10º BPM: TCOs elaborados pela PM (campo E-SAJ das ocorrências do CAD), materiais apreendidos (coluna ESAJ da planilha, com drogas e armas) e as listas importadas. Ao entrar no eSAJ, o GTB lê sozinho os processos novos e os com leitura vencida e mostra o status real pela movimentação mais recente. Os dados ficam só neste computador.</p>
+    {!demo && <p className="muted">Reúne todo processo do eSAJ ligado ao 10º BPM: TCOs elaborados pela PM (campo E-SAJ das ocorrências do CAD), materiais apreendidos (coluna ESAJ da planilha, com drogas e armas) e as listas importadas. Ao entrar no eSAJ, o GTB lê sozinho os processos novos e os com leitura vencida e mostra o status real pela movimentação mais recente. Os dados ficam só neste computador.</p>}
     <div className="esaj-board">
       <article><span>Processos acompanhados</span><strong>{summary?.total ?? '—'}</strong></article>
       <article><span>TCO do CAD</span><strong>{summary?.por_fonte.tco_cad ?? '—'}</strong></article>

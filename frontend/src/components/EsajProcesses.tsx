@@ -11,9 +11,10 @@ import { printReport } from '../services/report-document'
 import { loadXlsx } from '../services/report-spreadsheet'
 import { APP_VERSION } from '../services/version-update'
 import { EsajTracking } from './EsajTracking'
+import { EsajDemoAccounts } from './EsajDemoAccounts'
 import '../esaj.css'
 
-type Tab = 'acompanhamento' | 'processos' | 'tco' | 'relatorios' | 'exportar'
+type Tab = 'acompanhamento' | 'processos' | 'tco' | 'relatorios' | 'exportar' | 'demonstracao'
 const tabs: { id: Tab; label: string }[] = [
   { id: 'acompanhamento', label: 'Acompanhamento' }, { id: 'processos', label: 'Processos' }, { id: 'tco', label: 'Painel TCO' },
   { id: 'relatorios', label: 'Relatórios' }, { id: 'exportar', label: 'Exportar Excel e PDF' },
@@ -358,7 +359,7 @@ function ExportPanel({ status, username }: { status?: EsajStatus; username?: str
   </div>
 }
 
-export function EsajProcesses({ canOperate, username }: { canOperate: boolean; username?: string }) {
+export function EsajProcesses({ canOperate, username, isAdmin = false }: { canOperate: boolean; username?: string; isAdmin?: boolean }) {
   const [tab, setTab] = useState<Tab>('acompanhamento')
   const status = useQuery({
     queryKey: ['esaj-status'], queryFn: getEsajStatus,
@@ -370,12 +371,13 @@ export function EsajProcesses({ canOperate, username }: { canOperate: boolean; u
     {!canOperate && <p className="notice">Modo consulta: o login no eSAJ, a importação da lista e a leitura dos processos são feitos no computador onde o GTB está instalado.</p>}
     <SessionCard status={status.data} canOperate={canOperate} />
     <nav className="esaj-tabs" role="tablist">
-      {tabs.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}>{item.label}</button>)}
+      {[...tabs, ...(isAdmin ? [{ id: 'demonstracao' as Tab, label: 'Demonstração' }] : [])].map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}>{item.label}</button>)}
     </nav>
     {tab === 'acompanhamento' && <EsajTracking canOperate={canOperate} status={status.data} username={username} />}
     {tab === 'processos' && <ListPanel list="principal" canOperate={canOperate} status={status.data} />}
     {tab === 'tco' && <><TcoBoard status={status.data} /><ListPanel list="tco" canOperate={canOperate} status={status.data} /></>}
     {tab === 'relatorios' && <ReportsPanel status={status.data} />}
     {tab === 'exportar' && <ExportPanel status={status.data} username={username} />}
+    {tab === 'demonstracao' && isAdmin && <EsajDemoAccounts />}
   </section>
 }

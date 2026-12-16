@@ -97,7 +97,7 @@
 .esaj-board-times article small { display: block; font-size: .72rem; color: var(--legacy-muted, #657b90); }
 .esaj-milestones { margin: 0 0 12px; }
 .esaj-milestones h4 small { font-weight: 400; color: var(--legacy-muted, #657b90); margin-left: 8px; }
-.esaj-milestones ol { list-style: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 6px 0 0; padding: 0; }
+.esaj-milestones ol { list-style: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 22px 0 0; padding: 0; }
 .esaj-milestones li { position: relative; border-top: 4px solid #d8e2ec; padding: 6px 4px 0; font-size: .8rem; }
 .esaj-milestones li.done { border-top-color: #257de0; }
 .esaj-milestones li strong, .esaj-milestones li time, .esaj-milestones li small { display: block; }

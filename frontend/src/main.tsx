@@ -754,7 +754,11 @@ function App() {
           <div id="esaj" className="panel">
             {!demo && !isCloud ? (
               <Suspense fallback={<p role="status">Carregando módulo eSAJ…</p>}>
-                <EsajProcesses canOperate={auth.data?.role !== 'viewer'} username={auth.data?.username} />
+                <EsajProcesses
+                  canOperate={auth.data?.role !== 'viewer'}
+                  username={auth.data?.username}
+                  isAdmin={auth.data?.role === 'admin'}
+                />
               </Suspense>
             ) : (
               <p className="muted">
