@@ -110,7 +110,7 @@ def test_expired_accounts_are_deleted_and_missing_ones_leave_the_list(tmp_path, 
     store.remove(gone)
     later = demo_accounts.now() + timedelta(days=3)
     monkeypatch.setattr(demo_accounts, "now", lambda: later)
-    assert [row["ativa"] for row in store.list(False)] == [True, False]
+    assert {row["login"]: row["ativa"] for row in store.list(False)} == {"nova": True, "antiga": False}
     assert store.expire() == ["antiga"]
     assert old not in fake.users and [row["login"] for row in store.list(False)] == ["nova"]
 
