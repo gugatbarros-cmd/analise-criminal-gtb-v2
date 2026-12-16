@@ -91,3 +91,16 @@
 .esaj-origins { margin: 4px 0 10px; padding-left: 18px; font-size: .84rem; }
 .esaj-track-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
 .esaj-moves li.esaj-new { background: #e7f5ee; border-radius: 6px; }
+
+/* Prazos medianos do filtro e linha do tempo do processo (marcos do eSAJ). */
+.esaj-board-times article strong { font-size: 1.05rem; }
+.esaj-board-times article small { display: block; font-size: .72rem; color: var(--legacy-muted, #657b90); }
+.esaj-milestones { margin: 0 0 12px; }
+.esaj-milestones h4 small { font-weight: 400; color: var(--legacy-muted, #657b90); margin-left: 8px; }
+.esaj-milestones ol { list-style: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 6px 0 0; padding: 0; }
+.esaj-milestones li { position: relative; border-top: 4px solid #d8e2ec; padding: 6px 4px 0; font-size: .8rem; }
+.esaj-milestones li.done { border-top-color: #257de0; }
+.esaj-milestones li strong, .esaj-milestones li time, .esaj-milestones li small { display: block; }
+.esaj-milestones li small { color: var(--legacy-muted, #657b90); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.esaj-milestones .esaj-gap { position: absolute; top: -22px; left: -14px; font-size: .7rem; color: var(--legacy-muted, #657b90); background: #fff; padding: 0 3px; }
+@media (max-width: 900px) { .esaj-milestones ol { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

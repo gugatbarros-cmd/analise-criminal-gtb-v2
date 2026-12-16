@@ -218,6 +218,72 @@ def real_status(item: dict) -> dict:
             "detalhe": str(move.get("descricao", ""))[:300]}
 
 
+# Marcos do processo para a linha do tempo, pelo início do texto da movimentação (sem acento).
+MILESTONE_RULES = {
+    # Entrada no Judiciário: o TCO peticionado pela PM vira processo distribuído no mesmo dia.
+    "entrada": re.compile(r"^(?:re)?distribuid|^recebimento de processo|^recebidos os autos|^processo (?:recebido|cadastrado)"),
+    "audiencia": re.compile(r"^audiencia (?:preliminar |de instrucao[a-z ]* |de conciliacao )?realizada"),
+    "audiencia_designada": re.compile(r"^audiencia (?:designada|redesignada)"),
+    "julgamento": re.compile(
+        r"^(?:homologacao de transacao|homologad[oa] (?:a |o )?(?:transacao|renuncia|acordo)|julgad[oa] (?:procedente"
+        r"|improcedente|parcialmente)|extint[oa] (?:o processo|a punibilidade)|declarada extinta|composicao civil"
+        r"|suspensao condicional do processo|sentenca|proferida sentenca)"),
+    "transito": re.compile(r"^transitad[oa] em julgado"),
+    "arquivamento": re.compile(r"^(?:arquivado definitivamente|baixa definitiva)"),
+}
+# Etapas da linha do tempo: (código, início, fim).
+STAGES = [("fato_entrada", "fato", "entrada"), ("entrada_audiencia", "entrada", "audiencia"),
+          ("audiencia_julgamento", "audiencia", "julgamento"), ("julgamento_arquivamento", "julgamento", "arquivamento"),
+          ("entrada_julgamento", "entrada", "julgamento"), ("entrada_destinacao", "entrada", "destinacao"),
+          ("entrada_arquivamento", "entrada", "arquivamento")]
+
+
+def _days(start: str, end: str) -> int | None:
+    if not start or not end:
+        return None
+    days = (date.fromisoformat(end) - date.fromisoformat(start)).days
+    return days if days >= 0 else None  # fora de ordem (decisão antes da audiência): não entra na conta
+
+
+def milestones(item: dict, today: date | None = None) -> dict:
+    """Datas de cada etapa (fato, entrada, audiência, julgamento, trânsito, destinação do material e
+    arquivamento) e os dias entre elas. Sem leitura no eSAJ, só a data do fato."""
+    marks = {"fato": item.get("data_referencia") or "", "entrada": "", "audiencia": "", "audiencia_designada": "",
+             "audiencia_designada_para": "", "julgamento": "", "julgamento_tipo": "", "transito": "",
+             "destinacao": "", "destinacao_tipo": "", "arquivamento": ""}
+    moves = sorted(((iso_date(move.get("data")), move.get("descricao") or "") for move in item.get("movimentos") or []),
+                   key=lambda pair: pair[0])
+    moves = [(day, text) for day, text in moves if day]
+    for day, text in moves:  # da mais antiga para a mais recente: vale a primeira de cada marco
+        folded = fold(text).strip()
+        for name, pattern in MILESTONE_RULES.items():
+            if not marks[name] and pattern.search(folded):
+                marks[name] = day
+                if name == "julgamento":
+                    marks["julgamento_tipo"] = re.sub(r"\s+", " ", text).strip()[:80]
+                if name == "audiencia_designada":
+                    scheduled = re.search(r"data:\s*(\d{2}/\d{2}/\d{4})", folded)
+                    marks["audiencia_designada_para"] = iso_date(scheduled.group(1)) if scheduled else ""
+    if moves and not marks["entrada"]:
+        marks["entrada"] = moves[0][0]
+    # Transação homologada "aberta a audiência": a audiência aconteceu no mesmo dia.
+    if not marks["audiencia"] and marks["julgamento"] and "audiencia" in fold(marks["julgamento_tipo"]):
+        marks["audiencia"] = marks["julgamento"]
+    hits = sorted((iso_date(move.get("data")), move.get("tipos") or []) for move in item.get("movimentos_destruicao") or []
+                  if iso_date(move.get("data")))
+    if hits:
+        marks["destinacao"] = hits[0][0]
+        kinds = sorted({kind for _day, found in hits for kind in found}) or list(item.get("tipos") or [])
+        marks["destinacao_tipo"] = " e ".join({"incineracao": "Incineração", "destruicao": "Destruição"}.get(kind, kind)
+                                              for kind in kinds)
+    spans = {code: _days(marks[start], marks[end]) for code, start, end in STAGES}
+    today = today or date.today()
+    end = marks["arquivamento"] or marks["transito"]
+    spans["em_aberto"] = None if end or not marks["entrada"] else _days(marks["entrada"], today.isoformat())
+    spans["total"] = _days(marks["entrada"], end) if end else spans["em_aberto"]
+    return {"marcos": marks, "prazos": spans}
+
+
 def missing_document(item: dict) -> bool:
     """Pedido de incineração ou destruição com link da folha no eSAJ, mas sem nenhuma folha guardada."""
     return (bool(item.get("pedido_destruicao")) and not item.get("documentos")
@@ -384,7 +450,8 @@ class TrackingStore(EsajStore):
                 continue
             row = {key: value for key, value in item.items() if key not in {"movimentos", "historico"}}
             row.update({"status_real": status_real, "data_ultima_movimentacao": last, "dias_sem_movimentacao": idle,
-                        "total_movimentos": len(item.get("movimentos") or []), "movimentos_termo": []})
+                        "total_movimentos": len(item.get("movimentos") or []), "movimentos_termo": [],
+                        **milestones(item, today)})
             rows.append(row)
         key: Callable[[dict], tuple]
         if order == "fato":

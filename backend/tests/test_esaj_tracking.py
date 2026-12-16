@@ -15,6 +15,7 @@ from gtb.esaj.tracking import (
     cad_origins,
     collect,
     material_tags,
+    milestones,
     real_status,
     sheet_origins,
 )
@@ -197,3 +198,40 @@ def test_request_without_saved_document_is_read_again_after_six_hours(tmp_path):
     # Sem link da folha não há o que baixar: segue o prazo normal de releitura.
     store.save_result(T1, {**result, "movimentos_destruicao": [{**result["movimentos_destruicao"][0], "link": ""}]})
     assert T1 not in store.numbers(True, datetime.now(UTC) + timedelta(hours=7))
+
+
+def test_milestones_build_the_process_timeline():
+    item = {"data_referencia": "2025-01-10", "estado": "consultado", **consulted(
+        "Baixado",
+        ("20/06/2025", "Arquivado Definitivamente"),
+        ("02/05/2025", "Transitado em Julgado Certidão"),
+        ("10/04/2025", "Determinada a incineração da droga apreendida"),
+        ("15/03/2025", "Homologação de Transação Penal ABERTA A AUDIÊNCIA"),
+        ("15/03/2025", "Audiência Realizada ABERTA A AUDIÊNCIA"),
+        ("01/02/2025", "Audiência Designada Preliminar Data: 15/03/2025 Hora 09:00"),
+        ("23/01/2025", "Distribuído por Sorteio"))}
+    item["movimentos_destruicao"] = [{"data": "10/04/2025", "descricao": "Determinada a incineração", "tipos": ["incineracao"]}]
+    result = milestones(item, date(2025, 12, 31))
+    marks, spans = result["marcos"], result["prazos"]
+    assert (marks["fato"], marks["entrada"], marks["audiencia"], marks["julgamento"]) == (
+        "2025-01-10", "2025-01-23", "2025-03-15", "2025-03-15")
+    assert marks["audiencia_designada_para"] == "2025-03-15" and marks["julgamento_tipo"].startswith("Homologação")
+    assert (marks["destinacao"], marks["destinacao_tipo"], marks["transito"], marks["arquivamento"]) == (
+        "2025-04-10", "Incineração", "2025-05-02", "2025-06-20")
+    assert spans["fato_entrada"] == 13 and spans["entrada_audiencia"] == 51 and spans["audiencia_julgamento"] == 0
+    assert spans["entrada_destinacao"] == 77 and spans["entrada_arquivamento"] == 148
+    assert spans["total"] == 148 and spans["em_aberto"] is None
+
+
+def test_open_process_counts_days_until_today_and_ignores_out_of_order_dates():
+    item = {"data_referencia": "2025-03-01", "estado": "consultado", **consulted(
+        "Em andamento",
+        ("10/05/2025", "Audiência Realizada Assentada"),
+        ("01/04/2025", "Extinto o processo por ausência de representação"),
+        ("05/03/2025", "Concluso para Despacho"))}
+    result = milestones(item, date(2025, 6, 4))
+    assert result["marcos"]["entrada"] == "2025-03-05"  # sem distribuição: a primeira movimentação
+    assert result["prazos"]["audiencia_julgamento"] is None  # decisão antes da audiência
+    assert result["prazos"]["em_aberto"] == 91 and result["prazos"]["total"] == 91
+    pending = milestones({"data_referencia": "2025-03-01", "estado": "pendente", "movimentos": []})
+    assert pending["marcos"]["fato"] == "2025-03-01" and pending["prazos"]["total"] is None

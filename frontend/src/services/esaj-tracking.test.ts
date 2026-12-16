@@ -9,7 +9,11 @@ const item = (values: Partial<EsajTracked>): EsajTracked => ({
   origens: [{ fonte: 'tco_cad', ocorrencia: '000000001/01/2025', data: '2025-03-01', cidade: 'Cidade', descricao: 'USUÁRIO DE ENTORPECENTE', materiais: ['drogas'], situacao_material: '' }],
   fontes: ['tco_cad'], materiais_origem: ['drogas'], novidades: [], novidades_em: null,
   status_real: { codigo: 'audiencia', rotulo: 'Audiência', data: '2025-09-05', detalhe: 'Audiência "Designada"' },
-  data_referencia: '2025-03-01', data_ultima_movimentacao: '2025-09-05', dias_sem_movimentacao: 26, ...values,
+  data_referencia: '2025-03-01', data_ultima_movimentacao: '2025-09-05', dias_sem_movimentacao: 26,
+  marcos: { fato: '2025-03-01', entrada: '', audiencia: '', audiencia_designada: '', audiencia_designada_para: '', julgamento: '', julgamento_tipo: '',
+    transito: '', destinacao: '', destinacao_tipo: '', arquivamento: '' },
+  prazos: { fato_entrada: null, entrada_audiencia: null, audiencia_julgamento: null, julgamento_arquivamento: null, entrada_julgamento: null,
+    entrada_destinacao: null, entrada_arquivamento: null, em_aberto: null, total: null }, ...values,
 })
 
 describe('acompanhamento eSAJ', () => {

@@ -372,7 +372,7 @@ export function EsajProcesses({ canOperate, username }: { canOperate: boolean; u
     <nav className="esaj-tabs" role="tablist">
       {tabs.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}>{item.label}</button>)}
     </nav>
-    {tab === 'acompanhamento' && <EsajTracking canOperate={canOperate} status={status.data} />}
+    {tab === 'acompanhamento' && <EsajTracking canOperate={canOperate} status={status.data} username={username} />}
     {tab === 'processos' && <ListPanel list="principal" canOperate={canOperate} status={status.data} />}
     {tab === 'tco' && <><TcoBoard status={status.data} /><ListPanel list="tco" canOperate={canOperate} status={status.data} /></>}
     {tab === 'relatorios' && <ReportsPanel status={status.data} />}

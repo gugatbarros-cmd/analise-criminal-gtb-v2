@@ -6,6 +6,10 @@ import {
 } from '../services/api'
 import { progressPercent } from '../services/esaj'
 import { brDate, idleLabel, materialLabels, originText, sourceLabels, statusTone, trackingCsv, trackingFilters } from '../services/esaj-tracking'
+import { daysLabel, timelineReportHtml, timelineSheets, timelineSummary } from '../services/esaj-timeline'
+import { printReport } from '../services/report-document'
+import { loadXlsx } from '../services/report-spreadsheet'
+import { APP_VERSION } from '../services/version-update'
 
 const PAGE = 150
 const LIST = 'acompanhamento'
@@ -13,13 +17,36 @@ const historyLabels: Record<string, string> = {
   primeira_leitura: 'Primeira leitura', situacao: 'Situação', movimentacao: 'Nova movimentação', status: 'Status',
 }
 
-function TrackedDetail({ numero }: { numero: string }) {
+/** Datas de cada etapa do processo e os dias entre elas. */
+function MilestoneStrip({ item }: { item: EsajTracked }) {
+  const marks = item.marcos
+  const spans = item.prazos
+  if (!marks) return null
+  const hearing = marks.audiencia ? brDate(marks.audiencia) : marks.audiencia_designada_para ? `designada p/ ${brDate(marks.audiencia_designada_para)}` : ''
+  const steps: [string, string, string, number | null][] = [
+    ['Fato', brDate(marks.fato), '', null],
+    ['Peticionado', brDate(marks.entrada), '', spans.fato_entrada],
+    ['Audiência', hearing, '', spans.entrada_audiencia],
+    ['Julgado', brDate(marks.julgamento), marks.julgamento_tipo, spans.audiencia_julgamento],
+    ['Destinação do material', brDate(marks.destinacao), marks.destinacao_tipo, spans.entrada_destinacao],
+    ['Arquivado', brDate(marks.arquivamento || marks.transito), !marks.arquivamento && marks.transito ? 'trânsito em julgado' : '', spans.julgamento_arquivamento],
+  ]
+  return <div className="esaj-milestones">
+    <h4>Linha do tempo {spans.total !== null && <small>{spans.em_aberto !== null ? `em curso há ${daysLabel(spans.em_aberto)}` : `concluído em ${daysLabel(spans.total)}`} desde o peticionamento</small>}</h4>
+    <ol>{steps.map(([label, day, note, gap], index) => <li key={label} className={day ? 'done' : ''}>
+      {index > 0 && gap !== null && <span className="esaj-gap">+{gap} d</span>}
+      <strong>{label}</strong><time>{day || '—'}</time>{note && <small title={note}>{note}</small>}</li>)}</ol>
+  </div>
+}
+
+function TrackedDetail({ numero, item }: { numero: string; item: EsajTracked }) {
   const detail = useQuery({ queryKey: ['esaj-tracked', numero], queryFn: () => getEsajTracked(numero) })
   if (detail.isPending) return <p className="muted">Carregando movimentações…</p>
   if (detail.error) return <p className="error">{detail.error.message}</p>
   const data = detail.data
   const news = new Set(data.novidades.map(move => `${move.data}|${move.descricao}`))
   return <div className="esaj-detail esaj-track-detail">
+    <MilestoneStrip item={item} />
     <p><strong>Classe:</strong> {data.classe || '—'} · <strong>Assunto:</strong> {data.assunto || '—'} · <strong>Foro/vara:</strong> {[data.foro, data.vara].filter(Boolean).join(' · ') || '—'}</p>
     <h4>Origem no 10º BPM</h4>
     <ul className="esaj-origins">{data.origens.map((origin, index) => <li key={index}><strong>{originText(origin)}</strong>
@@ -59,7 +86,7 @@ function TrackedRow({ item, open, onOpen }: { item: EsajTracked; open: boolean; 
       <td>{item.ultima_movimentacao ? <small>{item.ultima_movimentacao.descricao}</small> : '—'}</td>
       <td><button type="button" className="secondary" onClick={onOpen} aria-expanded={open}>{open ? 'Fechar' : 'Detalhes'}</button></td>
     </tr>
-    {open && <tr className="esaj-detail-row"><td colSpan={7}><TrackedDetail numero={item.numero} /></td></tr>}
+    {open && <tr className="esaj-detail-row"><td colSpan={7}><TrackedDetail numero={item.numero} item={item} /></td></tr>}
   </>
 }
 
@@ -68,7 +95,7 @@ function TrackedRow({ item, open, onOpen }: { item: EsajTracked; open: boolean; 
  * com o status real pela movimentação mais recente, em ordem de data. Ao entrar no eSAJ, o GTB lê sozinho os processos
  * novos e os com leitura vencida (24 horas em curso; 7 dias encerrados).
  */
-export function EsajTracking({ canOperate, status }: { canOperate: boolean; status?: EsajStatus }) {
+export function EsajTracking({ canOperate, status, username }: { canOperate: boolean; status?: EsajStatus; username?: string }) {
   const client = useQueryClient()
   const [query, setQuery] = useState<EsajTrackingQuery>({ filter: 'todos', source: '', material: '', status: '', term: '', order: 'movimentacao' })
   const [termInput, setTermInput] = useState('')
@@ -101,7 +128,27 @@ export function EsajTracking({ canOperate, status }: { canOperate: boolean; stat
     URL.revokeObjectURL(link.href)
     logActivity('csv_exported', `eSAJ (acompanhamento): ${items.length} processos`)
   }
-  const error = data.error || sync.error || consult.error || cancel.error || seen.error
+  const filterLabel = () => [trackingFilters.find(option => option.value === query.filter)?.label,
+    query.source && `origem: ${sourceLabels[query.source]}`, query.material && `material: ${materialLabels[query.material]}`,
+    query.status && `status: ${summary?.rotulos_status[query.status]}`, query.term && `busca: “${query.term}”`].filter(Boolean).join(' · ')
+  const reportOptions = () => ({ author: username || '', unit: '10º Batalhão de Polícia Militar', version: APP_VERSION, filterLabel: filterLabel() })
+  const timelinePdf = useMutation({
+    mutationFn: async () => {
+      await printReport(timelineReportHtml(items, reportOptions()))
+      logActivity('report_printed', `eSAJ (prazos): ${items.length} processos`)
+    },
+  })
+  const timelineExcel = useMutation({
+    mutationFn: async () => {
+      const library = await loadXlsx()
+      const book = library.utils.book_new()
+      for (const [name, rows] of timelineSheets(items, reportOptions())) library.utils.book_append_sheet(book, library.utils.aoa_to_sheet(rows), name)
+      library.writeFile(book, `prazos-esaj-${new Date().toISOString().slice(0, 10)}.xlsx`)
+      logActivity('xlsx_exported', `eSAJ (prazos): ${items.length} processos`)
+    },
+  })
+  const timeline = useMemo(() => timelineSummary(items), [items])
+  const error = data.error || sync.error || consult.error || cancel.error || seen.error || timelinePdf.error || timelineExcel.error
 
   return <div className="esaj-tracking">
     <p className="muted">Reúne todo processo do eSAJ ligado ao 10º BPM: TCOs elaborados pela PM (campo E-SAJ das ocorrências do CAD), materiais apreendidos (coluna ESAJ da planilha, com drogas e armas) e as listas importadas. Ao entrar no eSAJ, o GTB lê sozinho os processos novos e os com leitura vencida e mostra o status real pela movimentação mais recente. Os dados ficam só neste computador.</p>
@@ -157,7 +204,13 @@ export function EsajTracking({ canOperate, status }: { canOperate: boolean; stat
     <div className="import-actions esaj-selection">
       <span>{items.length} processos no filtro</span>
       <button type="button" onClick={exportCsv} disabled={!items.length}>Exportar filtro (CSV)</button>
+      <button type="button" onClick={() => timelinePdf.mutate()} disabled={!timeline.lidos || timelinePdf.isPending}>Relatório de prazos (PDF)</button>
+      <button type="button" className="secondary" onClick={() => timelineExcel.mutate()} disabled={!timeline.lidos || timelineExcel.isPending}>Prazos em Excel</button>
     </div>
+    {timeline.lidos > 0 && <div className="esaj-board esaj-board-times" aria-label="Prazos medianos do filtro">
+      {timeline.totals.slice(0, 3).map(stats => <article key={stats.code}><span>{stats.label}</span><strong>{daysLabel(stats.median)}</strong><small>mediana de {stats.n} processos</small></article>)}
+      <article><span>Em curso desde o peticionamento</span><strong>{daysLabel(timeline.totals[3].median)}</strong><small>mediana de {timeline.totals[3].n} processos</small></article>
+    </div>}
     {error && <p className="error" role="alert">{error.message}</p>}
     {data.isPending ? <p className="muted">Carregando acompanhamento…</p> : !items.length ? <p className="empty">{summary?.total ? 'Nenhum processo neste filtro.' : 'Clique em “Atualizar fontes” ou entre no eSAJ para montar o acompanhamento.'}</p> : <>
       <div className="table-wrap"><table className="esaj-table esaj-track-table">

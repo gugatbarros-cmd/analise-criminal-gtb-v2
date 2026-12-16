@@ -519,9 +519,18 @@ export type EsajTrackingFilter = 'todos' | 'novidades' | 'em_curso' | 'encerrado
 export type EsajOrigin = { fonte: string; ocorrencia: string; data: string; cidade: string; descricao: string; materiais: string[]; situacao_material: string }
 export type EsajRealStatus = { codigo: string; rotulo: string; data: string; detalhe: string }
 export type EsajHistory = { em: string; tipo: 'primeira_leitura' | 'situacao' | 'movimentacao' | 'status'; data?: string; descricao: string }
+/** Datas (AAAA-MM-DD) de cada etapa do processo; vazio quando a etapa ainda não aconteceu. */
+export type EsajMilestones = {
+  fato: string; entrada: string; audiencia: string; audiencia_designada: string; audiencia_designada_para: string
+  julgamento: string; julgamento_tipo: string; transito: string; destinacao: string; destinacao_tipo: string; arquivamento: string
+}
+/** Dias entre as etapas; null quando falta uma das datas. */
+export type EsajSpans = Record<'fato_entrada' | 'entrada_audiencia' | 'audiencia_julgamento' | 'julgamento_arquivamento'
+  | 'entrada_julgamento' | 'entrada_destinacao' | 'entrada_arquivamento' | 'em_aberto' | 'total', number | null>
 export type EsajTracked = EsajProcess & {
   origens: EsajOrigin[]; fontes: string[]; materiais_origem: string[]; novidades: EsajMovement[]; novidades_em: string | null
   status_real: EsajRealStatus; data_referencia: string; data_ultima_movimentacao: string; dias_sem_movimentacao: number | null
+  marcos: EsajMilestones; prazos: EsajSpans
 }
 export type EsajSyncReport = Record<string, { ok: boolean; processos?: number; erro?: string } | string | number>
 export type EsajTracking = EsajSummary & {
