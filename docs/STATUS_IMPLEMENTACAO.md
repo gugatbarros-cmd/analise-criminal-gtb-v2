@@ -1,7 +1,15 @@
 # Andamento da implantação — 16/12/2026
 
-> **Resumo atual (0.1.171).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.172).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## eSAJ: demonstração aberta, sem login — 0.1.172
+
+**Pedido.** Que a pessoa abra a demonstração sem senha; na 0.1.171, ao criar o acesso, a senha e a mensagem para copiar não apareciam na tela.
+
+**Como ficou.** O site **Acompanhamento Judicial · 10º BPM** (`https://gugatbarros-cmd.github.io/analise-criminal-gtb-v2/esaj-demo/`) abre direto na aba de acompanhamento, sem tela de login, com a mesma faixa de dados fictícios. No GTB, a aba **Demonstração** do módulo eSAJ mostra o link com os botões **Copiar mensagem com o link**, **Copiar só o link** e **Abrir demonstração**. As contas individuais, a criação no Firebase Authentication e a rotina de vencimento foram retiradas; a conta de teste criada na 0.1.171 foi apagada do Firebase. A demonstração continua só com dados fictícios e não toca o Firebase nem o Firestore.
+
+**Validação.** Testes do frontend (dados da demonstração, filtros, busca, ordem, recusa de alterações e mensagem com o link, sem login nem senha) e do backend (rotas de contas retiradas); site compilado conferido abrindo direto, sem login. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## eSAJ: demonstração à parte com login individual e dados fictícios — 0.1.171
 
