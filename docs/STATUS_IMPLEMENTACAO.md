@@ -1,6 +1,17 @@
-# Andamento da implantação — 15/12/2026
+# Andamento da implantação — 16/12/2026
 
-> **Resumo atual (0.1.167).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial e do primeiro teste do módulo eSAJ com o token na sessão oficial do TJAL e do acesso ao módulo a partir de outro computador da rede. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.168).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+
+
+## eSAJ: entrada com o certificado validada na sessão oficial e atualização que espera a leitura — 0.1.168
+
+**Pedido.** Testar na prática a entrada no eSAJ com o token do certificado digital e registrar o resultado.
+
+**Teste real (16/12/2026).** A extensão GTB eSAJ foi instalada pelo usuário no perfil do Chrome usado para o eSAJ (com o Web Signer) e se ligou ao GTB. Em “Entrar com certificado”, o GTB abriu a aba do eSAJ, o usuário entrou com o certificado e a senha do token, e o GTB reconheceu a entrada sozinho. Em seguida montou o acompanhamento com 2.814 processos (2.774 dos TCOs do CAD, 611 da planilha de materiais e 344 da lista principal, com processos em mais de uma fonte) e começou a lê-los sem nenhum clique. Nos primeiros 11 minutos, 169 processos foram lidos sem nenhuma falha, todos com movimentações (de 2 a 73), e todos receberam o status real (audiência, extinta a punibilidade, concluso ao juiz, arquivado, aguardando providência, transação penal/suspensão, com o Ministério Público, suspenso e outros). O ritmo é de cerca de 4 segundos por processo; a primeira leitura completa leva umas 3 horas e as seguintes só releem os processos novos ou com leitura vencida. Muitos processos em curso não trazem etiqueta de situação no eSAJ; para eles vale o status real, tirado das movimentações. A senha do token não passou pelo GTB.
+
+**Correção.** A atualização automática esperava importações, a sessão do CAD e a IA, mas não a leitura do eSAJ: com o GTB parado 3 minutos, ela poderia reiniciar o sistema no meio da leitura e exigir nova entrada com o certificado. Agora a leitura do eSAJ (inclusive o cancelamento em curso) também segura a instalação, que acontece quando a leitura termina.
+
+**Validação.** Teste do backend para a leitura do eSAJ segurando a atualização (e liberando com a sessão pronta, aguardando o certificado, fechada ou com erro); testes da atualização automática aprovados. Pendentes no eSAJ: o fim da primeira leitura completa, a conferência das folhas de incineração nos processos da planilha de materiais e o acesso pela rede local. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 
 ## eSAJ: acompanhamento automático dos processos do 10º BPM — 0.1.167

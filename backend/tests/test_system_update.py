@@ -47,3 +47,17 @@ def test_updater_environment_drops_pyinstaller_state(monkeypatch):
     assert not [key for key in environment if key.upper().startswith("_PYI_")]
     assert environment["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
     assert environment["GTB_DATA_DIR"] == r"C:\dados-sinteticos"
+
+
+def test_esaj_reading_keeps_system_busy_for_auto_update(monkeypatch):
+    monkeypatch.setattr(main, "active_data_operations", 0)
+    monkeypatch.setattr(main, "update_process", None)
+    monkeypatch.setattr(main, "cad_busy", lambda: False)
+    phase = {"value": "reading"}
+    monkeypatch.setattr(main.esaj, "status", lambda: {"phase": phase["value"]})
+    assert main.system_busy()
+    phase["value"] = "cancelling"
+    assert main.system_busy()
+    for idle in ("ready", "certificate", "idle", "error"):
+        phase["value"] = idle
+        assert not main.system_busy()

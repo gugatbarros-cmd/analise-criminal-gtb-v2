@@ -43,7 +43,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.167"
+APP_VERSION = "0.1.168"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -414,11 +414,16 @@ def cad_busy() -> bool:
         return cad_import.worker is not None and cad_import.worker.is_alive()
 
 
+def esaj_busy() -> bool:
+    """Leitura de processos no eSAJ em andamento: reiniciar o GTB a cortaria e exigiria nova entrada."""
+    return esaj.status()["phase"] in {"reading", "cancelling"}
+
+
 def system_busy() -> bool:
-    """Importação, sessão CAD em execução ou atualização já em andamento."""
+    """Importação, sessão CAD ou leitura do eSAJ em execução, ou atualização já em andamento."""
     with update_lock:
         running = end_if_stuck(update_process, update_started_at)
-    return (running or bool(active_data_operations) or cad_busy() or narrative_job.running()
+    return (running or bool(active_data_operations) or cad_busy() or esaj_busy() or narrative_job.running()
             or embedding_job.running())
 
 
