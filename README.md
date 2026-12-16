@@ -60,7 +60,7 @@ Para gerar a prévia estática com as mesmas planilhas fictícias, execute `.ven
 
 A prévia privada anterior, versão 0.1.55, está em `https://gtb-analise-criminal-v2-demo.gugatbarros628864.chatgpt.site`. Ela contém apenas a interface estática e 31 registros sintéticos. Para a distribuição atual, utilize o pacote da página Releases e a demonstração do GitHub Pages.
 
-A demonstração do acompanhamento do eSAJ fica em `https://gugatbarros-cmd.github.io/analise-criminal-gtb-v2/esaj-demo/`, aberta, sem login (o link pode ser copiado no GTB, em módulo eSAJ → Demonstração), e com somente dados fictícios; para refazer os dados, execute `python scripts/gerar-demo-esaj.py`.
+A demonstração do acompanhamento do eSAJ fica em `https://gugatbarros-cmd.github.io/analise-criminal-gtb-v2/esaj-demo/`, com login individual criado pelo administrador no GTB (módulo eSAJ → Demonstração) e somente dados fictícios; para refazer os dados, execute `python scripts/gerar-demo-esaj.py`.
 
 O código está em `https://github.com/gugatbarros-cmd/analise-criminal-gtb-v2`. Ao concluir uma alteração, execute `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publicar-atualizacao.ps1`: o script detecta as mudanças, atualiza a versão, executa os testes, gera o instalador, publica a interface no GitHub Pages e confirma a release. Se a publicação for interrompida depois do envio, executar o script novamente cria a release que faltou. O endereço principal exige autenticação para consultar as bases sincronizadas no Firestore; `?demo=1` abre exclusivamente `frontend/public/demo-data.json`, com exemplos fictícios. Os arquivos públicos nunca contêm dados reais.
 

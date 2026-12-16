@@ -1,7 +1,17 @@
 # Andamento da implantação — 16/12/2026
 
-> **Resumo atual (0.1.172).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.173).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## eSAJ: volta o login individual da demonstração, com a senha aparecendo — 0.1.173
+
+**Pedido.** Manter o controle de acesso da demonstração (login e senha individuais e validade), para limitar quem vê e por quanto tempo.
+
+**Causa do defeito da 0.1.171.** A conta era criada no Firebase, mas o registro de atividades do GTB recusava a ação “esaj_demo_conta”, que não estava na lista de ações conhecidas; a resposta saía com erro e a senha não chegava à tela. A ação entrou na lista e o teste passou a usar a mesma regra do registro real (o teste falha sem a correção).
+
+**Como ficou.** Volta tudo o que a 0.1.171 trouxe: tela de login no site da demonstração, aba **Demonstração** no GTB com nome, login, validade de 1 a 365 dias, senha mostrada uma vez com a mensagem pronta para copiar, último acesso, **Nova senha**, **Desativar** e vencimento automático. A 0.1.172, sem login, foi desfeita.
+
+**Validação.** Testes do backend e do frontend das contas e do login; ensaio pelo próprio GTB com o Firebase real usando conta temporária: criação com a senha devolvida, entrada no site com essa senha, registro de atividade e exclusão. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## eSAJ: demonstração aberta, sem login — 0.1.172
 

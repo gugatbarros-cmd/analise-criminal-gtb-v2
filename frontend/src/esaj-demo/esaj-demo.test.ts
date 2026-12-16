@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { ESAJ_DEMO_URL, type EsajMilestones, type EsajSpans, type EsajTracked, type EsajTracking } from '../services/api'
-import { invitation } from '../components/EsajDemoAccounts'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { EsajMilestones, EsajSpans, EsajTracked, EsajTracking } from '../services/api'
+import { invitation, suggestLogin } from '../components/EsajDemoAccounts'
+import { currentSession, login, loginEmail, parseProfile } from './demo-auth'
 import { demoTracking, esajDemoFetch, refreshDays, type EsajDemoData } from './demo-data'
 
 const marks: EsajMilestones = { fato: '2026-01-02', entrada: '2026-01-10', audiencia: '', audiencia_designada: '', audiencia_designada_para: '',
@@ -55,12 +56,40 @@ describe('dados da demonstração', () => {
   })
 })
 
-describe('link da demonstração', () => {
-  it('monta a mensagem com o link, sem login nem senha', () => {
-    const text = invitation()
-    expect(text).toContain(ESAJ_DEMO_URL)
-    expect(text).toContain('não precisa de login')
+describe('login da demonstração', () => {
+  const stored = new Map<string, string>()
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value),
+    removeItem: (key: string) => void stored.delete(key), clear: () => stored.clear(),
+  })
+  afterEach(() => stored.clear())
+
+  it('transforma o login curto no e-mail técnico e lê nome e validade', () => {
+    expect(loginEmail(' Maria.Silva ')).toBe('maria.silva@demo-esaj.gtb2.invalid')
+    expect(loginEmail('alguem@exemplo.com')).toBe('alguem@exemplo.com')
+    expect(parseProfile('Maria da Silva|2027-01-15')).toEqual({ nome: 'Maria da Silva', validade: '2027-01-15' })
+    expect(parseProfile('Conta do GTB')).toBeNull()
+    expect(parseProfile(undefined)).toBeNull()
+  })
+
+  it('entra com conta válida e recusa conta vencida, de fora da demonstração ou senha errada', async () => {
+    const answer = (body: unknown, status = 200) => vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch
+    const session = await login('maria', 'segredo', answer({ email: 'maria@demo-esaj.gtb2.invalid', displayName: 'Maria da Silva|2999-01-01' }))
+    expect(session).toMatchObject({ login: 'maria', nome: 'Maria da Silva', validade: '2999-01-01' })
+    expect(currentSession()?.nome).toBe('Maria da Silva')
+    await expect(login('ana', 'x', answer({ displayName: 'Ana|2000-01-01' }))).rejects.toThrow('venceu')
+    await expect(login('ana', 'x', answer({ displayName: 'Conta real' }))).rejects.toThrow('não tem acesso')
+    await expect(login('ana', 'x', answer({}, 400))).rejects.toThrow('incorretos')
+    await expect(login('', '', answer({}))).rejects.toThrow('Informe')
+  })
+
+  it('sugere o login e monta a mensagem de convite', () => {
+    expect(suggestLogin('João da Silva Araújo')).toBe('joao.araujo')
+    expect(suggestLogin('Ana')).toBe('ana')
+    const text = invitation({ conta: { uid: 'u', login: 'joao.araujo', nome: 'João Araújo', criada_em: '', criada_por: '', validade: '2027-01-15', ativa: true, ultimo_acesso: '' }, senha: 'Ab3defGh9k' })
+    expect(text).toContain('Login: joao.araujo')
+    expect(text).toContain('Senha: Ab3defGh9k')
+    expect(text).toContain('15/01/2027')
     expect(text).toContain('dados são fictícios')
-    expect(text).not.toMatch(/senha/i)
   })
 })

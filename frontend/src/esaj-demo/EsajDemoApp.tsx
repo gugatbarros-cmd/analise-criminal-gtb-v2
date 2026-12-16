@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { EsajTracking } from '../components/EsajTracking'
 import { setApiOverride, type EsajStatus } from '../services/api'
+import { brDate } from '../services/esaj-tracking'
+import { currentSession, login, logout, type DemoSession } from './demo-auth'
 import { esajDemoFetch, type EsajDemoData } from './demo-data'
 
 const asset = (name: string) => `${import.meta.env.BASE_URL}${name}`
@@ -14,8 +16,38 @@ function Brand() {
   </div>
 }
 
-/** Demonstração aberta, sem login: só dados fictícios, gerados por scripts/gerar-demo-esaj.py. */
-export function EsajDemoApp() {
+function LoginScreen({ onLogin }: { onLogin: (session: DemoSession) => void }) {
+  const [user, setUser] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      onLogin(await login(user, password))
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Não foi possível entrar.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <main className="demo-login">
+    <form className="demo-login-card" onSubmit={event => void submit(event)}>
+      <Brand />
+      <h1>Entrar na demonstração</h1>
+      <p className="muted">Acompanhamento dos processos do eSAJ ligados às ocorrências da unidade: status real, prazos de cada etapa e linha do tempo.</p>
+      <label>Login<input value={user} autoComplete="username" autoFocus onChange={event => setUser(event.target.value)} /></label>
+      <label>Senha<input type="password" value={password} autoComplete="current-password" onChange={event => setPassword(event.target.value)} /></label>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button type="submit" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
+      <p className="demo-login-note">Acesso individual fornecido pelo 10º BPM. Esta demonstração usa somente <strong>dados fictícios</strong>.</p>
+    </form>
+  </main>
+}
+
+function Workspace({ session, onLogout }: { session: DemoSession; onLogout: () => void }) {
   const data = useQuery({
     queryKey: ['esaj-demo-data'], staleTime: Infinity,
     queryFn: async () => {
@@ -32,7 +64,11 @@ export function EsajDemoApp() {
     return () => setApiOverride(undefined)
   }, [data.data])
   return <div className="demo-shell">
-    <header className="demo-header"><Brand /></header>
+    <header className="demo-header">
+      <Brand />
+      <div className="demo-user"><span>{session.nome}</span><small>acesso válido até {brDate(session.validade)}</small>
+        <button type="button" className="secondary" onClick={onLogout}>Sair</button></div>
+    </header>
     <p className="demo-banner" role="note"><strong>Demonstração com dados fictícios.</strong> Nenhum processo, pessoa ou ocorrência mostrado aqui é real.</p>
     <main className="demo-main">
       <section className="demo-intro">
@@ -42,8 +78,19 @@ export function EsajDemoApp() {
       </section>
       {data.error && <p className="error" role="alert">{data.error.message}</p>}
       {!ready ? <p className="muted" role="status">Carregando os processos da demonstração…</p>
-        : <section className="esaj demo-panel"><EsajTracking canOperate={false} status={idle} username="Demonstração" demo /></section>}
+        : <section className="esaj demo-panel"><EsajTracking canOperate={false} status={idle} username={session.nome} demo /></section>}
     </main>
     <footer className="demo-footer">Polícia Militar de Alagoas · 10º BPM · Análise Criminal · demonstração com dados fictícios</footer>
   </div>
+}
+
+export function EsajDemoApp() {
+  const [session, setSession] = useState<DemoSession | null>(() => currentSession())
+  useEffect(() => {
+    if (!session) return
+    const timer = window.setInterval(() => { if (!currentSession()) setSession(null) }, 60000)
+    return () => window.clearInterval(timer)
+  }, [session])
+  if (!session) return <LoginScreen onLogin={setSession} />
+  return <Workspace session={session} onLogout={() => { logout(); setSession(null) }} />
 }

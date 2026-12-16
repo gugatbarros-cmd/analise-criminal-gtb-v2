@@ -29,6 +29,7 @@ from gtb.db.store import MAX_UPLOAD_BYTES, Store
 from gtb.esaj import tracking as esaj_tracking
 from gtb.esaj.automation import EsajManager, open_extension_setup
 from gtb.esaj.cases import LISTS, MAX_LIST_BYTES, EsajStore, read_table
+from gtb.esaj.demo_accounts import DemoAccountError, DemoAccounts
 from gtb.ingestion.adapters.normalize import SOURCES
 from gtb.ops.auto_update import AutoUpdater, latest_release_version
 from gtb.ops.lan import (
@@ -43,7 +44,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.172"
+APP_VERSION = "0.1.173"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -822,6 +823,79 @@ def esaj_list(name: str) -> EsajStore:
 
 
 ListName = Annotated[str, Query(alias="list", max_length=20)]
+
+
+demo_accounts = DemoAccounts(DATA_DIR)
+DEMO_PAGE_PATH = "esaj-demo/"
+demo_expiry_stop = threading.Event()
+
+
+class DemoAccountRequest(BaseModel):
+    nome: str
+    login: str
+    dias: int = 30
+
+
+def require_demo_admin(request: Request) -> None:
+    """Contas da demonstração do eSAJ: só o administrador, no computador do GTB (não pela rede nem na demonstração)."""
+    if demo_mode():
+        raise HTTPException(403, "Indisponível na demonstração")
+    require_admin(request)
+
+
+DEMO_ADMIN = [Depends(require_demo_admin)]
+
+
+def demo_account_call(action, *args):
+    try:
+        return action(*args)
+    except DemoAccountError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@app.get("/esaj-demo/accounts", dependencies=DEMO_ADMIN)
+def list_demo_accounts() -> dict:
+    return {"items": demo_account_call(demo_accounts.list), "page": DEMO_PAGE_PATH}
+
+
+@app.post("/esaj-demo/accounts", dependencies=DEMO_ADMIN)
+def create_demo_account(body: DemoAccountRequest, request: Request) -> dict:
+    result = demo_account_call(demo_accounts.create, body.nome, body.login, body.dias, request_username(request))
+    auth_manager.log_activity(request_username(request), "esaj_demo_conta", f"conta de demonstração criada: {result['conta']['login']}")
+    return result
+
+
+@app.post("/esaj-demo/accounts/{uid}/password", dependencies=DEMO_ADMIN)
+def reset_demo_account(uid: str, request: Request) -> dict:
+    result = demo_account_call(demo_accounts.reset_password, uid)
+    auth_manager.log_activity(request_username(request), "esaj_demo_conta", f"nova senha da demonstração: {result['conta']['login']}")
+    return result
+
+
+@app.delete("/esaj-demo/accounts/{uid}", dependencies=DEMO_ADMIN)
+def remove_demo_account(uid: str, request: Request) -> dict:
+    demo_account_call(demo_accounts.remove, uid)
+    auth_manager.log_activity(request_username(request), "esaj_demo_conta", "conta de demonstração desativada")
+    return {"removed": uid}
+
+
+def expire_demo_accounts_forever(stop: threading.Event) -> None:
+    """Apaga no Firebase as contas da demonstração vencidas: ao abrir o GTB e a cada 6 horas."""
+    while True:
+        try:
+            demo_accounts.expire()
+        except (DemoAccountError, OSError):
+            pass
+        if stop.wait(6 * 3600):
+            return
+
+
+@app.on_event("startup")
+def start_demo_expiry() -> None:
+    if demo_mode() or installed_updater_path() is None:
+        return  # só no aplicativo instalado, que é quem cria as contas
+    threading.Thread(target=expire_demo_accounts_forever, args=(demo_expiry_stop,),
+                     name="gtb-esaj-demo-expiry", daemon=True).start()
 
 
 @app.get("/esaj/status")
