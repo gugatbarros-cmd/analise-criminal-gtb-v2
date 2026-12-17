@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EsajProcess } from './api'
-import { esajCsv, progressPercent, requestLabel } from './esaj'
+import { esajCsv, esajSearchUrl, progressPercent, requestLabel, restitutionText } from './esaj'
 
 const item = (values: Partial<EsajProcess>): EsajProcess => ({
   numero: '0000001-54.2024.8.02.0001', estado: 'consultado', situacao: 'Em andamento', classe: 'Ação Penal', assunto: '',
@@ -10,6 +10,16 @@ const item = (values: Partial<EsajProcess>): EsajProcess => ({
 })
 
 describe('módulo eSAJ', () => {
+  it('mostra o termo de restituição e o endereço do processo no eSAJ', () => {
+    const returned = item({ restituicao: true, movimentos_restituicao: [{ data: '05/05/2024', descricao: 'Termo de Restituição' }] })
+    expect(restitutionText(returned)).toBe('05/05/2024 · Termo de Restituição')
+    expect(restitutionText(item({}))).toBe('')
+    expect(esajCsv([returned])).toContain('Termo de restituição ou devolução')
+    const url = new URL(esajSearchUrl('0000001-54.2024.8.02.0001'))
+    expect(url.origin).toBe('https://www2.tjal.jus.br')
+    expect(url.searchParams.get('numeroDigitoAnoUnificado')).toBe('0000001-54.2024')
+    expect(url.searchParams.get('foroNumeroUnificado')).toBe('0001')
+  })
   it('descreve o pedido encontrado', () => {
     expect(requestLabel(item({}))).toBe('Incineração · Drogas')
     expect(requestLabel(item({ tipos: ['destruicao', 'incineracao'], materiais: [] }))).toBe('Destruição e Incineração')

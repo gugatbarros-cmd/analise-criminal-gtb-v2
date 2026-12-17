@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   cancelEsaj, closeEsaj, consultEsaj, getEsajExport, getEsajProcess, getEsajProcesses, getEsajStatus,
-  importEsajList, installEsajExtension, logActivity, openEsaj, openEsajChrome, openEsajDiagnostic, recheckEsaj, openEsajDocument, submitEsajToken,
-  type EsajFilter, type EsajListName, type EsajProcess, type EsajStatus,
+  importEsajList, installEsajExtension, logActivity, openEsaj, openEsajChrome, openEsajDiagnostic, recheckEsaj, submitEsajToken,
+  type EsajFilter, type EsajListName, type EsajMovement, type EsajProcess, type EsajStatus,
 } from '../services/api'
+import { DocumentButtons, EsajAiAsk, EsajAiSearch, EsajLinks, MovementList, RestitutionBadge } from './EsajProcessFiles'
 import { esajCsv, esajFilters, esajStateLabels, progressPercent, requestLabel } from '../services/esaj'
 import { esajReport, esajReportHtml, esajWorkbookSheets, listTitles, type Count } from '../services/esaj-report'
 import { printReport } from '../services/report-document'
@@ -86,32 +87,21 @@ function SessionCard({ status, canOperate }: { status?: EsajStatus; canOperate: 
   </div>
 }
 
-function DocumentButtons({ list, item }: { list: EsajListName; item: Pick<EsajProcess, 'numero' | 'pedido_destruicao' | 'documentos'> }) {
-  const [error, setError] = useState('')
-  const docs = item.documentos || []
-  if (!item.pedido_destruicao) return null
-  if (!docs.length) return <small className="muted">Sem folha vinculada no eSAJ</small>
-  return <span className="esaj-docs">
-    {docs.map(doc => <button key={doc.id} type="button" className="secondary" title={doc.descricao}
-      onClick={() => { setError(''); void openEsajDocument(list, item.numero, doc.id).catch(failure => setError(failure.message)) }}>
-      Folha {doc.data || doc.id}{doc.origem === 'captura' ? ' (captura)' : ''}</button>)}
-    {error && <small className="error">{error}</small>}
-  </span>
-}
-
-function ProcessDetail({ list, numero }: { list: EsajListName; numero: string }) {
+function ProcessDetail({ list, numero, canOperate }: { list: EsajListName; numero: string; canOperate: boolean }) {
   const detail = useQuery({ queryKey: ['esaj-process', list, numero], queryFn: () => getEsajProcess(list, numero) })
   if (detail.isPending) return <p className="muted">Carregando movimentações…</p>
   if (detail.error) return <p className="error">{detail.error.message}</p>
-  const moves = detail.data.movimentos
+  const data = detail.data
+  const same = (found: EsajMovement[] | undefined, move: EsajMovement) => (found || []).some(item => item.data === move.data && item.descricao === move.descricao)
   return <div className="esaj-detail">
-    <p><strong>Classe:</strong> {detail.data.classe || '—'} · <strong>Assunto:</strong> {detail.data.assunto || '—'} · <strong>Foro/vara:</strong> {[detail.data.foro, detail.data.vara].filter(Boolean).join(' · ') || '—'}</p>
-    <DocumentButtons list={list} item={detail.data} />
-    {detail.data.erro && <p className="error">{detail.data.erro}</p>}
-    {moves.length ? <ul className="esaj-moves">{moves.map((move, index) => {
-      const hit = detail.data.movimentos_destruicao.some(found => found.data === move.data && found.descricao === move.descricao)
-      return <li key={index} className={hit ? 'esaj-hit' : ''}><time>{move.data}</time> {move.descricao}</li>
-    })}</ul> : <p className="muted">Sem movimentações lidas.</p>}
+    <p><strong>Classe:</strong> {data.classe || '—'} · <strong>Assunto:</strong> {data.assunto || '—'} · <strong>Foro/vara:</strong> {[data.foro, data.vara].filter(Boolean).join(' · ') || '—'}</p>
+    <EsajLinks item={data} />
+    <RestitutionBadge item={data} />
+    <DocumentButtons list={list} item={data} />
+    {data.erro && <p className="error">{data.erro}</p>}
+    <EsajAiAsk list={list} numero={numero} documents={data.documentos} canOperate={canOperate} />
+    <MovementList list={list} numero={numero} moves={data.movimentos} documents={data.documentos} canOperate={canOperate}
+      className={move => same(data.movimentos_restituicao, move) ? 'esaj-return' : same(data.movimentos_destruicao, move) ? 'esaj-hit' : ''} />
   </div>
 }
 
@@ -195,7 +185,7 @@ function ListPanel({ list, canOperate, status }: { list: EsajListName; canOperat
       <div className="esaj-card">
         <p className="eyebrow">Leitura no eSAJ</p>
         <h3>{summary ? `${summary.consultados} de ${summary.total} consultados` : '—'}</h3>
-        {summary && <p className="muted">{list === 'tco' ? `${summary.situacoes.length} situações diferentes` : `${summary.com_pedido} com pedido de incineração ou destruição`} · {summary.pendentes} aguardando consulta</p>}
+        {summary && <p className="muted">{list === 'tco' ? `${summary.situacoes.length} situações diferentes` : `${summary.com_pedido} com pedido de incineração ou destruição`} · {summary.com_restituicao ?? 0} com termo de restituição ou devolução · {summary.pendentes} aguardando consulta</p>}
         {reading && <div className="esaj-progress" role="progressbar" aria-valuenow={progressPercent(status!.done, status!.total)} aria-valuemin={0} aria-valuemax={100}>
           <span style={{ width: `${progressPercent(status!.done, status!.total)}%` }} /></div>}
         {canOperate && <div className="import-actions">
@@ -224,6 +214,8 @@ function ListPanel({ list, canOperate, status }: { list: EsajListName; canOperat
       {term && <button type="button" className="secondary" onClick={() => { setTerm(''); setTermInput('') }}>Limpar busca</button>}
     </form>
 
+    <EsajAiSearch list={list} canOperate={canOperate} />
+
     <div className="import-actions esaj-selection">
       <span>{items.length} processos no filtro · {selected.size} selecionados</span>
       <button type="button" className="secondary" onClick={() => setSelected(new Set(withRequest.map(item => item.numero)))} disabled={!withRequest.length}>Selecionar os com pedido ({withRequest.length})</button>
@@ -235,13 +227,13 @@ function ListPanel({ list, canOperate, status }: { list: EsajListName; canOperat
     {listQuery.isPending ? <p className="muted">Carregando lista…</p> : !items.length ? <p className="empty">Nenhum processo neste filtro.</p> :
       <div className="table-wrap"><table className="esaj-table">
         <thead><tr><th aria-label="Selecionar" /><th>Processo</th><th>Status do processo</th><th>Pedido e folha</th><th>Última movimentação</th><th /></tr></thead>
-        <tbody>{items.map(item => <EsajRow key={item.numero} list={list} item={item} term={term} checked={selected.has(item.numero)}
+        <tbody>{items.map(item => <EsajRow key={item.numero} list={list} item={item} term={term} canOperate={canOperate} checked={selected.has(item.numero)}
           onToggle={() => toggle(item.numero)} open={expanded === item.numero} onOpen={() => setExpanded(expanded === item.numero ? '' : item.numero)} />)}</tbody>
       </table></div>}
   </>
 }
 
-function EsajRow({ list, item, term, checked, onToggle, open, onOpen }: { list: EsajListName; item: EsajProcess; term: string; checked: boolean; onToggle: () => void; open: boolean; onOpen: () => void }) {
+function EsajRow({ list, item, term, canOperate, checked, onToggle, open, onOpen }: { list: EsajListName; item: EsajProcess; term: string; canOperate: boolean; checked: boolean; onToggle: () => void; open: boolean; onOpen: () => void }) {
   const hit = item.movimentos_destruicao[0]
   return <>
     <tr className={item.pedido_destruicao ? 'esaj-row-hit' : ''}>
@@ -249,13 +241,14 @@ function EsajRow({ list, item, term, checked, onToggle, open, onOpen }: { list: 
       <td><strong>{item.numero}</strong>{item.classe && <small>{item.classe}</small>}</td>
       <td>{item.estado === 'consultado' ? item.situacao : <span className={`esaj-state esaj-state-${item.estado}`}>{esajStateLabels[item.estado]}</span>}
         {item.erro && <small title={item.erro}>{item.erro}</small>}</td>
-      <td>{item.pedido_destruicao ? <><span className="esaj-badge">{requestLabel(item)}</span>{hit && <small>{hit.data} · {hit.descricao}</small>}
-        <DocumentButtons list={list} item={item} /></> : item.estado === 'consultado' ? 'Não identificado' : '—'}</td>
+      <td>{item.pedido_destruicao && <><span className="esaj-badge">{requestLabel(item)}</span>{hit && <small>{hit.data} · {hit.descricao}</small>}</>}
+        <RestitutionBadge item={item} />
+        {item.pedido_destruicao || item.restituicao ? <DocumentButtons list={list} item={item} /> : item.estado === 'consultado' ? 'Não identificado' : '—'}</td>
       <td>{item.ultima_movimentacao ? <><time>{item.ultima_movimentacao.data}</time><small>{item.ultima_movimentacao.descricao}</small></> : '—'}
         {term && item.movimentos_termo.length > 0 && <small className="esaj-term">“{term}”: {item.movimentos_termo.length} movimentação(ões)</small>}</td>
       <td><button type="button" className="secondary" onClick={onOpen} disabled={!item.total_movimentos && !item.erro} aria-expanded={open}>{open ? 'Fechar' : 'Movimentações'}</button></td>
     </tr>
-    {open && <tr className="esaj-detail-row"><td colSpan={6}><ProcessDetail list={list} numero={item.numero} /></td></tr>}
+    {open && <tr className="esaj-detail-row"><td colSpan={6}><ProcessDetail list={list} numero={item.numero} canOperate={canOperate} /></td></tr>}
   </>
 }
 

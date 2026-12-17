@@ -1,7 +1,17 @@
-# Andamento da implantação — 16/12/2026
+# Andamento da implantação — 17/12/2026
 
-> **Resumo atual (0.1.173).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.174).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## eSAJ: termo de restituição ou devolução, qualquer folha do processo e IA local — 0.1.174
+
+**Pedido.** Na aba eSAJ, ao abrir o processo, ver se há termo de restituição ou de devolução de material, identificar quais processos já têm esse termo e poder abrir qualquer parte do processo; usar também a IA local para pesquisar.
+
+**Como ficou.** A leitura de cada processo marca as movimentações com termo de restituição, devolução ou entrega de material (sem confundir com “devolução de mandado/autos” ou “restituição de prazo”) e baixa a folha vinculada, como já fazia com a incineração. Na lista, o selo **Termo de restituição/devolução** e o filtro **Com termo de restituição ou devolução** (em Processos, TCO e Acompanhamento) mostram quais processos já têm o termo; a contagem aparece no cartão da leitura e a coluna entra no CSV. Ao abrir um processo: links **Abrir processo no eSAJ** e **Abrir autos (pasta digital)**, e cada movimentação com documento tem **Abrir folha** (ou **Baixar e abrir folha**, que baixa pela sessão aberta e guarda neste computador) e **no eSAJ**; a opção “Só movimentações com documento” enxuga a lista. Folhas baixadas sob demanda continuam guardadas nas leituras seguintes. A extensão do Chrome recebe a nova leitura sozinha ao mudar de versão.
+
+**IA local (Ollama).** No processo aberto, **Perguntar à IA local** responde só com base nas movimentações lidas e mostra as movimentações citadas, com a folha de cada uma; citações inexistentes são descartadas. Na lista, **Pesquisar com a IA local** transforma a pergunta em termos de busca e o GTB procura em todas as movimentações. O texto vai apenas para o Ollama deste computador; as folhas em PDF não são lidas pela IA. Disponível no computador do GTB (pela rede local o módulo segue só para consulta).
+
+**Validação.** Testes do backend com dados sintéticos (identificação do termo, folhas sob demanda pela sessão, permanência das folhas avulsas, IA com cliente simulado, rotas e registro de atividades) e do frontend; a leitura real no TJAL e a resposta do modelo instalado ficam para a primeira consulta na sessão oficial. Implementação funcional: 100% concluída no escopo validado; validação operacional: 90% concluída e 10% restante.
 
 ## eSAJ: volta o login individual da demonstração, com a senha aparecendo — 0.1.173
 

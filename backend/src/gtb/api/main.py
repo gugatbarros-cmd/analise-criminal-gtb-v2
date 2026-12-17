@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from gtb.ai.assistant import draft as ai_draft
 from gtb.ai.assistant import interpret as ai_interpret
@@ -26,9 +26,10 @@ from gtb.ai.ollama import OllamaClient, OllamaError, OllamaUnavailable, suggeste
 from gtb.ai.similar import EmbeddingJob, suggested_embedding_model
 from gtb.cad.automation import CadImportManager
 from gtb.db.store import MAX_UPLOAD_BYTES, Store
+from gtb.esaj import ask as esaj_ask
 from gtb.esaj import tracking as esaj_tracking
 from gtb.esaj.automation import EsajManager, open_extension_setup
-from gtb.esaj.cases import LISTS, MAX_LIST_BYTES, EsajStore, read_table
+from gtb.esaj.cases import LISTS, MAX_LIST_BYTES, EsajStore, movement_key, read_table
 from gtb.esaj.demo_accounts import DemoAccountError, DemoAccounts
 from gtb.ingestion.adapters.normalize import SOURCES
 from gtb.ops.auto_update import AutoUpdater, latest_release_version
@@ -44,7 +45,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.173"
+APP_VERSION = "0.1.174"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -1053,7 +1054,8 @@ def esaj_process(number: str, name: ListName = "principal") -> dict:
     item = esaj_list(name).detail(number)
     if not item:
         raise HTTPException(404, "Processo fora da lista importada.")
-    return item
+    # Cada movimentação leva a chave usada para pedir a folha dela sob demanda.
+    return {**item, "movimentos": [{**move, "chave": movement_key(move)} for move in item.get("movimentos") or []]}
 
 
 def require_esaj_admin(request: Request) -> None:
@@ -1081,6 +1083,61 @@ def esaj_diagnostic_image(stage: str) -> FileResponse:
     if not re.fullmatch(r"[a-z-]{3,40}", stage) or not path.is_file():
         raise HTTPException(404, "Tela não encontrada.")
     return FileResponse(path, media_type="image/png")
+
+
+class EsajMovementRequest(BaseModel):
+    key: str = Field(pattern=r"^m[0-9a-f]{12}$")
+
+
+@app.post("/esaj/processes/{number}/movements/document", dependencies=ESAJ_OPERATORS)
+def esaj_movement_document(number: str, body: EsajMovementRequest, request: Request,
+                           name: ListName = "principal") -> dict:
+    """Baixa do eSAJ a folha de qualquer movimentação do processo, quando o usuário pede."""
+    try:
+        document = esaj.fetch_movement(request_username(request), esaj_list(name), number, body.key)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    except (ValueError, TimeoutError) as error:
+        raise HTTPException(409, str(error)) from error
+    auth_manager.log_activity(request_username(request), "esaj_folha", f"folha baixada do processo {number}")
+    return document
+
+
+class EsajAskRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=esaj_ask.MAX_QUESTION)
+
+
+@app.post("/esaj/processes/{number}/ask", dependencies=ESAJ_OPERATORS)
+def esaj_ask_process(number: str, body: EsajAskRequest, request: Request, name: ListName = "principal") -> dict:
+    """Pergunta à IA local sobre as movimentações do processo (Ollama neste computador)."""
+    item = esaj_list(name).detail(number)
+    if not item:
+        raise HTTPException(404, "Processo fora da lista.")
+    model = assistant_model()
+    try:
+        result = esaj_ask.ask_process(ollama_client(), model, item, body.question)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except (OllamaUnavailable, OllamaError) as error:
+        raise HTTPException(503, str(error)) from error
+    auth_manager.log_activity(request_username(request), "esaj_ia", f"pergunta à IA sobre o processo {number}")
+    return result
+
+
+@app.post("/esaj/ai-search", dependencies=ESAJ_OPERATORS)
+def esaj_ai_search(body: EsajAskRequest, request: Request, name: ListName = "principal") -> dict:
+    """A IA local sugere os termos; o GTB procura nas movimentações de todos os processos da lista."""
+    store = esaj_list(name)
+    model = assistant_model()
+    try:
+        terms = esaj_ask.search_terms(ollama_client(), model, body.question)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except (OllamaUnavailable, OllamaError) as error:
+        raise HTTPException(503, str(error)) from error
+    items = esaj_ask.search_items(store.all_items(), terms)
+    auth_manager.log_activity(request_username(request), "esaj_ia", f"busca com IA na lista {name}")
+    return {"termos": terms, "items": items, "modelo": model}
 
 
 @app.get("/esaj/processes/{number}/documents/{document_id}")

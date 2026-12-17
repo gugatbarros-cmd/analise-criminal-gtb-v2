@@ -4,7 +4,8 @@ Duas formas de entrar: pelo Chrome do próprio usuário, onde ele entra no eSAJ 
 digital, Web Signer e senha do token) e a extensão "GTB eSAJ" lê os processos pedidos pelo GTB; ou
 com CPF e senha informados no GTB, num navegador em segundo plano. Nenhuma credencial é gravada. A
 leitura de cada processo guarda a situação, as movimentações e a folha (documento) vinculada à
-movimentação de incineração ou destruição.
+movimentação de incineração ou destruição e ao termo de restituição ou devolução de material; a folha de
+qualquer outra movimentação é baixada quando o usuário pede.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 from gtb.esaj.bridge import BridgeUnavailable, EsajBridge
-from gtb.esaj.cases import EsajStore, result_from_page
+from gtb.esaj.cases import EsajStore, movement_key, result_from_page
 
 ESAJ_ORIGIN = "https://www2.tjal.jus.br"
 # Página de login (CAS) do eSAJ; o portal /esaj não mostra CPF e senha antes de "Identificar-se".
@@ -59,6 +60,7 @@ def find_browser() -> str | None:
     return None
 PAUSE_BETWEEN_PROCESSES = 1.5
 MAX_DOCUMENTS_PER_PROCESS = 5
+DOCUMENT_TIMEOUT_SECONDS = 180
 MAX_DOCUMENT_BYTES = 30 * 1024 * 1024
 
 # Situação da tela de entrada: formulário de senha, pedido de token, sessão aberta ou erro.
@@ -142,6 +144,11 @@ EXTRACT_SCRIPT = """() => {
     foro: pick('#foroProcesso', '#orgaoJulgadorProcesso'),
     vara: pick('#varaProcesso', '#secaoProcesso'),
     movimentos: all.length ? all : rows('#tabelaUltimasMovimentacoes'),
+    url: /show\\.do/i.test(location.pathname) ? location.href : '',
+    pasta: (() => {
+      const link = document.querySelector('#linkPasta, a[href*="abrirPastaDigital"], a[href*="abrirPastaProcessoDigital"]');
+      return link ? link.href : '';
+    })(),
     lista: [...document.querySelectorAll('a.linkProcesso, #listagemDeProcessos a[href*="show.do"]')]
       .map(link => ({ numero: text(link), href: link.href })),
     naoEncontrado: /n[aã]o existem informa[cç][oõ]es dispon[ií]veis|n[aã]o foi poss[ií]vel encontrar/i.test(body),
@@ -448,6 +455,8 @@ class EsajManager:
                 break
             if command == "consult":
                 self._consult(page, *value)
+            elif command == "document":
+                self._serve_document(page, value)
 
     def _auto_consult(self, page) -> None:
         """Logo após a entrada: atualiza o acompanhamento dos processos sem o usuário pedir."""
@@ -708,8 +717,11 @@ class EsajManager:
                                  "para continuar de onde parou.")
             result = (result_from_page(data) if data else
                       {"estado": "erro", "erro": "O eSAJ não respondeu a tempo para este processo."})
-            if result.get("pedido_destruicao"):
-                result["documentos"] = self._save_documents(page, number, result["movimentos_destruicao"])
+            if result.get("pedido_destruicao") or result.get("restituicao"):
+                result["documentos"] = (
+                    self._save_documents(page, number, result.get("movimentos_destruicao") or [])
+                    + self._save_documents(page, number, result.get("movimentos_restituicao") or [],
+                                           prefix="r", kind="restituicao"))
             store.save_result(number, result)
             time.sleep(PAUSE_BETWEEN_PROCESSES)
         self._set("ready", f"Consulta concluída: {len(numbers)} processos lidos.", done=len(numbers),
@@ -738,24 +750,72 @@ class EsajManager:
         self._settle(page)
         return page.evaluate(EXTRACT_SCRIPT)
 
-    def _save_documents(self, page, number: str, hits: list[dict]) -> list[dict]:
-        """Baixa a folha vinculada a cada movimentação de incineração ou destruição."""
-        folder = self.documents_dir / "".join(char for char in number if char.isdigit())
+    def _save_documents(self, page, number: str, hits: list[dict], prefix: str = "",
+                        kind: str = "destruicao") -> list[dict]:
+        """Baixa a folha vinculada a cada movimentação de incineração ou destruição (ou, com
+        ``kind="restituicao"``, de termo de restituição ou devolução de material)."""
         saved = []
         for index, hit in enumerate(hits[:MAX_DOCUMENTS_PER_PROCESS], start=1):
-            link = hit.get("link", "")
-            if not esaj_url(link):
-                continue
-            target = folder / f"{index}.pdf"
-            try:
-                origin = self._fetch_document(page, link, target)
-            except (PlaywrightError, OSError):
-                origin = ""
-            if origin:
-                saved.append({"id": str(index), "data": hit.get("data", ""),
-                              "descricao": hit.get("descricao", "")[:300], "origem": origin,
-                              "tamanho": target.stat().st_size})
+            document = self._save_one(page, number, hit, f"{prefix}{index}", kind)
+            if document:
+                saved.append(document)
         return saved
+
+    def _save_one(self, page, number: str, move: dict, document_id: str, kind: str) -> dict | None:
+        link = move.get("link", "")
+        if not esaj_url(link):
+            return None
+        target = self.documents_dir / "".join(char for char in number if char.isdigit()) / f"{document_id}.pdf"
+        try:
+            origin = self._fetch_document(page, link, target)
+        except (PlaywrightError, OSError):
+            origin = ""
+        if not origin:
+            return None
+        return {"id": document_id, "tipo": kind, "data": move.get("data", ""),
+                "descricao": move.get("descricao", "")[:300], "origem": origin,
+                "tamanho": target.stat().st_size}
+
+    def fetch_movement(self, owner: str, store: EsajStore, number: str, key: str) -> dict:
+        """Baixa, a pedido do usuário, a folha de qualquer movimentação do processo e a guarda."""
+        self._check_owner(owner)
+        item = store.detail(number)
+        if not item:
+            raise LookupError("Processo fora da lista.")
+        move = next((move for move in item.get("movimentos") or [] if movement_key(move) == key), None)
+        if not move:
+            raise LookupError("Movimentação não encontrada. Atualize a leitura do processo.")
+        known = next((doc for doc in item.get("documentos") or []
+                      if doc.get("id") == key or (doc.get("data") == move.get("data")
+                                                  and doc.get("descricao") == move.get("descricao", "")[:300])), None)
+        if known and store.document_path(number, known["id"]):
+            return known
+        if not esaj_url(move.get("link", "")):
+            raise ValueError("Esta movimentação não tem documento vinculado no eSAJ.")
+        with self.lock:
+            if not (self.worker and self.worker.is_alive()) or self.phase != "ready":
+                raise ValueError("Entre no eSAJ (e aguarde terminar a leitura em andamento) para baixar a folha.")
+        done = threading.Event()
+        answer: dict = {}
+        self.commands.put(("document", (number, move, key, done, answer)))
+        if not done.wait(DOCUMENT_TIMEOUT_SECONDS):
+            raise TimeoutError("O eSAJ não entregou a folha a tempo. Tente de novo.")
+        if answer.get("error"):
+            raise ValueError(answer["error"])
+        document = answer.get("document")
+        if not document:
+            raise ValueError("O eSAJ não entregou o documento desta movimentação (pode ser sigiloso).")
+        store.add_document(number, document)
+        return document
+
+    def _serve_document(self, page, value: tuple) -> None:
+        number, move, key, done, answer = value
+        try:
+            answer["document"] = self._save_one(page, number, move, key, "avulso")
+        except PlaywrightError as error:
+            answer["error"] = f"Falha ao abrir a folha no eSAJ: {error}"[:300]
+        finally:
+            done.set()
 
     def _fetch_document(self, page, link: str, target: Path) -> str:
         target.parent.mkdir(parents=True, exist_ok=True)

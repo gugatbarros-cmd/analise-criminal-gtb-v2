@@ -456,19 +456,20 @@ export async function draftText(kind: 'alert' | 'bulletin', facts: string): Prom
 export type EsajPhase = 'idle' | 'opening' | 'certificate' | 'verifying' | 'token' | 'ready' | 'reading' | 'cancelling' | 'error'
 export type EsajListName = 'principal' | 'tco' | 'acompanhamento'
 export type EsajStatus = { phase: EsajPhase; message: string; done: number; total: number; current: string; owner: string; list: EsajListName | ''; diagnostic?: string; extension?: boolean; session_active: boolean }
-export type EsajMovement = { data: string; descricao: string; tipos?: string[]; link?: string }
-export type EsajDocument = { id: string; data: string; descricao: string; origem: 'pdf' | 'captura'; tamanho: number }
+export type EsajMovement = { data: string; descricao: string; tipos?: string[]; link?: string; chave?: string }
+export type EsajDocument = { id: string; tipo?: 'destruicao' | 'restituicao' | 'avulso'; data: string; descricao: string; origem: 'pdf' | 'captura'; tamanho: number }
 export type EsajState = 'pendente' | 'consultado' | 'nao_encontrado' | 'restrito' | 'fora_tjal' | 'erro'
-export type EsajFilter = 'todos' | 'com_pedido' | 'incineracao' | 'destruicao' | 'sem_pedido' | 'pendentes'
+export type EsajFilter = 'todos' | 'com_pedido' | 'incineracao' | 'destruicao' | 'restituicao' | 'sem_pedido' | 'pendentes'
 export type EsajProcess = {
   numero: string; estado: EsajState; situacao: string; classe: string; assunto: string; foro: string; vara: string
   ultima_movimentacao: EsajMovement | null; pedido_destruicao: boolean; tipos: string[]; materiais: string[]
   movimentos_destruicao: EsajMovement[]; documentos?: EsajDocument[]; consultado_em: string | null; erro: string
+  restituicao?: boolean; movimentos_restituicao?: EsajMovement[]; url?: string; pasta_digital?: string
   total_movimentos: number; movimentos_termo: EsajMovement[]
 }
 type EsajSummary = {
   file_name: string | null; imported_at: string | null; imported_by: string | null; total: number; consultados: number
-  pendentes: number; com_pedido: number; situacoes: string[]
+  pendentes: number; com_pedido: number; com_restituicao?: number; situacoes: string[]
 }
 export type EsajList = EsajSummary & { items: EsajProcess[] }
 export type EsajExport = EsajSummary & {
@@ -521,7 +522,7 @@ export async function openEsajDiagnostic(stage: string): Promise<void> {
 export async function getEsajExport(list: EsajListName): Promise<EsajExport> {
   return json(await apiFetch(`${baseUrl}/esaj/export?list=${list}`))
 }
-export type EsajTrackingFilter = 'todos' | 'novidades' | 'em_curso' | 'encerrados' | 'parados' | 'com_pedido' | 'pendentes'
+export type EsajTrackingFilter = 'todos' | 'novidades' | 'em_curso' | 'encerrados' | 'parados' | 'com_pedido' | 'restituicao' | 'pendentes'
 export type EsajOrigin = { fonte: string; ocorrencia: string; data: string; cidade: string; descricao: string; materiais: string[]; situacao_material: string }
 export type EsajRealStatus = { codigo: string; rotulo: string; data: string; detalhe: string }
 export type EsajHistory = { em: string; tipo: 'primeira_leitura' | 'situacao' | 'movimentacao' | 'status'; data?: string; descricao: string }
@@ -555,8 +556,8 @@ export async function getEsajTracked(numero: string): Promise<EsajTracked & { mo
   return json(await apiFetch(`${baseUrl}/esaj/processes/${encodeURIComponent(numero)}?list=acompanhamento`))
 }
 /** Abre a folha guardada (PDF) numa nova aba; a sessão vai no cabeçalho, não no endereço. */
-export async function openEsajDocument(list: EsajListName, numero: string, id: string): Promise<void> {
-  const target = window.open('', '_blank')
+export async function openEsajDocument(list: EsajListName, numero: string, id: string, opened?: Window | null): Promise<void> {
+  const target = opened === undefined ? window.open('', '_blank') : opened
   const response = await apiFetch(`${baseUrl}/esaj/processes/${encodeURIComponent(numero)}/documents/${encodeURIComponent(id)}?list=${list}`)
   if (!response.ok) {
     target?.close()
@@ -567,6 +568,30 @@ export async function openEsajDocument(list: EsajListName, numero: string, id: s
   if (target) target.location.href = url
   else window.location.assign(url)
   window.setTimeout(() => URL.revokeObjectURL(url), 60000)
+}
+/** Baixa do eSAJ (sessão aberta neste computador) a folha de uma movimentação qualquer e a guarda no GTB. */
+export async function fetchEsajMovementDocument(list: EsajListName, numero: string, chave: string): Promise<EsajDocument> {
+  return json(await apiFetch(`${baseUrl}/esaj/processes/${encodeURIComponent(numero)}/movements/document?list=${list}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: chave }),
+  }))
+}
+export type EsajAiCited = EsajMovement & { numero: number }
+export type EsajAiAnswer = { resposta: string; citadas: EsajAiCited[]; enviadas: number; total: number; modelo: string }
+export type EsajAiSearch = {
+  termos: string[]; modelo: string
+  items: { numero: string; situacao: string; classe: string; restituicao: boolean; pedido_destruicao: boolean; total: number; movimentos: (EsajMovement & { termos: string[] })[] }[]
+}
+/** Pergunta à IA local (Ollama neste computador) sobre as movimentações de um processo. */
+export async function askEsajProcess(list: EsajListName, numero: string, question: string): Promise<EsajAiAnswer> {
+  return json(await apiFetch(`${baseUrl}/esaj/processes/${encodeURIComponent(numero)}/ask?list=${list}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question }),
+  }))
+}
+/** A IA local sugere os termos e o GTB procura nas movimentações de todos os processos da lista. */
+export async function searchEsajWithAi(list: EsajListName, question: string): Promise<EsajAiSearch> {
+  return json(await apiFetch(`${baseUrl}/esaj/ai-search?list=${list}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question }),
+  }))
 }
 export type LanStatus = { enabled: boolean; active: boolean; restart_needed: boolean; addresses: string[] }
 export async function getLanStatus(): Promise<LanStatus> {

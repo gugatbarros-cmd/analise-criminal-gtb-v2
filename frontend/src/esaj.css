@@ -104,3 +104,19 @@
 .esaj-milestones li small { color: var(--legacy-muted, #657b90); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .esaj-milestones .esaj-gap { position: absolute; top: -22px; left: -14px; font-size: .7rem; color: var(--legacy-muted, #657b90); background: #fff; padding: 0 3px; }
 @media (max-width: 900px) { .esaj-milestones ol { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Termo de restituição ou devolução de material e abertura de qualquer folha do processo */
+.esaj-badge-return { background: #e6f0fb; color: #1c4f8a; margin: 2px 0; }
+.esaj-moves .esaj-return { background: #e6f0fb; border-radius: 4px; }
+.esaj-links { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; margin: 4px 0 8px; }
+.esaj-links a { font-weight: 600; }
+.esaj-move-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: 8px; }
+.esaj-move-actions button { padding: 2px 8px; font-size: .78rem; }
+.esaj-move-actions a { font-size: .78rem; }
+.esaj-ai { margin: 10px 0; }
+.esaj-ai summary { cursor: pointer; font-weight: 700; }
+.esaj-ai form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 8px 0; }
+.esaj-ai form label { flex: 1 1 320px; display: flex; flex-direction: column; gap: 4px; }
+.esaj-ai-answer { border-left: 3px solid #1c4f8a; padding: 6px 10px; background: #f5f8fc; border-radius: 4px; }
+.esaj-ai-results { list-style: none; padding: 0; display: grid; gap: 10px; }
+.esaj-ai-results > li { border-bottom: 1px solid #e3e7ee; padding-bottom: 8px; }

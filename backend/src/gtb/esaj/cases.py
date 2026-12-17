@@ -6,6 +6,7 @@ Os dados ficam só neste computador (``data/esaj``) e não entram na sincroniza�
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import re
@@ -25,11 +26,20 @@ LISTS = {"principal": "processos", "tco": "tco"}
 CNJ = re.compile(r"(?<!\d)(\d{7})-?(\d{2})\.?(\d{4})\.?(\d)\.?(\d{2})\.?(\d{4})(?!\d)")
 TJAL = ("8", "02")
 STATES = {"pendente", "consultado", "nao_encontrado", "restrito", "fora_tjal", "erro"}
-FILTERS = {"todos", "com_pedido", "incineracao", "destruicao", "sem_pedido", "pendentes"}
+FILTERS = {"todos", "com_pedido", "incineracao", "destruicao", "sem_pedido", "pendentes", "restituicao"}
 KINDS = {
     "incineracao": re.compile(r"\bincinera\w*|\bincinere\w*"),
     "destruicao": re.compile(r"\bdestru\w*"),
 }
+# Termo de restituição ou de devolução de material apreendido (sem acento, minúsculas). "Devolução"
+# sozinha não basta: o eSAJ usa a palavra para mandados, autos e cartas precatórias.
+RESTITUTION = re.compile(
+    r"\btermo de (?:restituicao|devolucao|entrega)"
+    r"|\brestitui\w*"
+    r"|\bdevolu\w*,? (?:d[aoe]s? |de |dos? )?(?:\w+ ){0,2}(?:materia(?:l|is)|objetos?|bens?\b|arma\w*|aparelhos?|celular\w*"
+    r"|veiculos?|valor\w*|fianca|pertences|coisas?|motocicletas?|dinheiro|quantia|apreendid\w*)"
+    r"|\bentrega (?:de |dos? |das? )?(?:bens|objetos?|materia(?:l|is)|coisas?|veiculos?|pertences|apreendid\w*)")
+NOT_RESTITUTION = re.compile(r"\brestitui\w* (?:de |do |dos )?prazo")
 OBJECTS = {
     "drogas": re.compile(r"\bdroga|entorpecente|\bmaconha|\bcocaina|\bcrack\b|substancia"),
     "armas": re.compile(r"\barma\b|\barmas\b|\barmamento|\bmunic(?:ao|oes)|\bespingarda|\brevolver|\bpistola"),
@@ -161,6 +171,32 @@ def classify(movements: list[dict]) -> dict:
             "movimentos_destruicao": hits}
 
 
+def is_restitution(text: str) -> bool:
+    folded = fold(text)
+    return bool(RESTITUTION.search(folded)) and not NOT_RESTITUTION.search(folded)
+
+
+def classify_restitution(movements: list[dict]) -> dict:
+    """Marca as movimentações com termo de restituição ou devolução de material."""
+    hits = [{"data": movement.get("data", ""), "descricao": movement.get("descricao", ""),
+             "link": movement.get("link", "")}
+            for movement in movements if is_restitution(movement.get("descricao", ""))]
+    return {"restituicao": bool(hits), "movimentos_restituicao": hits}
+
+
+def movement_key(movement: dict) -> str:
+    """Identificador estável de uma movimentação (data e texto), para guardar a folha avulsa."""
+    raw = f"{str(movement.get('data', '')).strip()}|{fold(movement.get('descricao', '')).strip()[:300]}"
+    return "m" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+
+
+def keep_extra_documents(previous: list[dict] | None, current: list[dict] | None) -> list[dict]:
+    """Nova leitura: mantém as folhas abertas sob demanda que a leitura automática não baixa."""
+    current = list(current or [])
+    ids = {doc.get("id") for doc in current}
+    return current + [doc for doc in previous or [] if doc.get("tipo") == "avulso" and doc.get("id") not in ids]
+
+
 def in_tjal(number: str) -> bool:
     parts = number.split(".")
     return (parts[2], parts[3]) == TJAL
@@ -213,6 +249,7 @@ class EsajStore:
                 "situacao": "", "classe": "", "assunto": "", "foro": "", "vara": "",
                 "ultima_movimentacao": None, "movimentos": [], "pedido_destruicao": False,
                 "tipos": [], "materiais": [], "movimentos_destruicao": [], "documentos": [],
+                "restituicao": False, "movimentos_restituicao": [], "url": "", "pasta_digital": "",
                 "consultado_em": None, "erro": ""}
 
     def all_numbers(self) -> list[str]:
@@ -230,6 +267,9 @@ class EsajStore:
             data = self._load()
             for index, item in enumerate(data["items"]):
                 if item["numero"] == number:
+                    if "documentos" in result:
+                        result = {**result, "documentos": keep_extra_documents(item.get("documentos"),
+                                                                               result["documentos"])}
                     data["items"][index] = {**item, **result, "numero": number, "consultado_em": now()}
                     self._save(data)
                     return
@@ -242,6 +282,7 @@ class EsajStore:
                 "consultados": sum(item["estado"] == "consultado" for item in items),
                 "pendentes": sum(item["estado"] in {"pendente", "erro"} for item in items),
                 "com_pedido": sum(item["pedido_destruicao"] for item in items),
+                "com_restituicao": sum(bool(item.get("restituicao")) for item in items),
                 "situacoes": sorted({item["situacao"] for item in items if item["situacao"]})}
 
     def query(self, filter_name: str = "todos", situacao: str = "", term: str = "") -> dict:
@@ -265,6 +306,10 @@ class EsajStore:
             rows.append(row)
         return {**self.summary(data), "items": rows}
 
+    def all_items(self) -> list[dict]:
+        with self.lock:
+            return self._load()["items"]
+
     def detail(self, number: str) -> dict | None:
         with self.lock:
             return next((item for item in self._load()["items"] if item["numero"] == number), None)
@@ -279,6 +324,18 @@ class EsajStore:
         rows = data.get("linhas") or [{"valores": {"Processo": number}, "numero": number}
                                       for number in items]
         return {**self.summary(data), "colunas": columns, "linhas": rows, "processos": items}
+
+    def add_document(self, number: str, document: dict) -> dict | None:
+        """Registra uma folha aberta sob demanda (substitui a anterior com o mesmo id)."""
+        with self.lock:
+            data = self._load()
+            for item in data["items"]:
+                if item["numero"] == number:
+                    docs = [doc for doc in item.get("documentos") or [] if doc.get("id") != document["id"]]
+                    item["documentos"] = docs + [document]
+                    self._save(data)
+                    return item
+        return None
 
     def document_path(self, number: str, document_id: str) -> Path | None:
         item = self.detail(number)
@@ -295,6 +352,8 @@ def _matches(item: dict, filter_name: str, situacao: str) -> bool:
         return item["pedido_destruicao"]
     if filter_name in {"incineracao", "destruicao"}:
         return filter_name in item["tipos"]
+    if filter_name == "restituicao":
+        return bool(item.get("restituicao"))
     if filter_name == "sem_pedido":
         return item["estado"] == "consultado" and not item["pedido_destruicao"]
     if filter_name == "pendentes":
@@ -321,4 +380,11 @@ def result_from_page(page_data: dict) -> dict:
             "assunto": str(page_data.get("assunto", ""))[:200],
             "foro": str(page_data.get("foro", ""))[:200], "vara": str(page_data.get("vara", ""))[:200],
             "ultima_movimentacao": movements[0] if movements else None,
-            "movimentos": movements[:1000], "documentos": [], **classify(movements)}
+            "url": _esaj_link(page_data.get("url")), "pasta_digital": _esaj_link(page_data.get("pasta")),
+            "movimentos": movements[:1000], "documentos": [], **classify(movements),
+            **classify_restitution(movements)}
+
+
+def _esaj_link(value) -> str:
+    value = str(value or "")[:1000]
+    return value if value.startswith("https://www2.tjal.jus.br/") else ""

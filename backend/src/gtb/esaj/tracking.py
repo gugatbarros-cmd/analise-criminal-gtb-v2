@@ -20,7 +20,7 @@ import urllib.request
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 
-from gtb.esaj.cases import EsajStore, extract_numbers, fold, in_tjal, now
+from gtb.esaj.cases import EsajStore, extract_numbers, fold, in_tjal, keep_extra_documents, now
 
 TRACKING_LIST = "acompanhamento"
 SEIZED_SHEET_URL = ("https://docs.google.com/spreadsheets/d/1gjghVFzpHaE4mdcSNdWAu8LNzUEIDYNy1XlPztzL19E"
@@ -67,7 +67,8 @@ STATUS_LABELS = {code: label for code, label, _ in STATUS_RULES} | {
     "andamento": "Em andamento", "suspenso": "Suspenso", "pendente": "Aguardando leitura",
     "sem_acesso": "Sem acesso no eSAJ", "fora_tjal": "Fora do TJAL"}
 CLOSED = {"arquivado", "transitado", "extinto"}
-TRACKING_FILTERS = {"todos", "novidades", "com_pedido", "parados", "pendentes", "encerrados", "em_curso"}
+TRACKING_FILTERS = {"todos", "novidades", "com_pedido", "restituicao", "parados", "pendentes", "encerrados",
+                    "em_curso"}
 STALE_DAYS = 180
 
 
@@ -285,9 +286,15 @@ def milestones(item: dict, today: date | None = None) -> dict:
 
 
 def missing_document(item: dict) -> bool:
-    """Pedido de incineração ou destruição com link da folha no eSAJ, mas sem nenhuma folha guardada."""
-    return (bool(item.get("pedido_destruicao")) and not item.get("documentos")
-            and any(move.get("link") for move in item.get("movimentos_destruicao") or []))
+    """Pedido de incineração ou destruição (ou termo de restituição) com link da folha no eSAJ, mas sem
+    nenhuma folha automática guardada para ele."""
+    docs = [doc for doc in item.get("documentos") or [] if doc.get("tipo") != "avulso"]
+    destruction = any(doc.get("tipo", "destruicao") == "destruicao" for doc in docs)
+    restitution = any(doc.get("tipo") == "restituicao" for doc in docs)
+    return ((bool(item.get("pedido_destruicao")) and not destruction
+             and any(move.get("link") for move in item.get("movimentos_destruicao") or []))
+            or (bool(item.get("restituicao")) and not restitution
+                and any(move.get("link") for move in item.get("movimentos_restituicao") or [])))
 
 
 def _move_key(move: dict) -> tuple[str, str]:
@@ -370,6 +377,8 @@ class TrackingStore(EsajStore):
                 if item["numero"] != number:
                     continue
                 merged = {**self._blank(number), **item, **result, "numero": number, "consultado_em": now()}
+                if "documentos" in result:
+                    merged["documentos"] = keep_extra_documents(item.get("documentos"), result["documentos"])
                 history = list(item.get("historico") or [])
                 news: list[dict] = []
                 if result.get("estado") == "consultado":
@@ -472,6 +481,8 @@ def _tracking_match(item: dict, filter_name: str, status_real: dict, idle: int |
         return bool(item.get("novidades"))
     if filter_name == "com_pedido":
         return bool(item.get("pedido_destruicao"))
+    if filter_name == "restituicao":
+        return bool(item.get("restituicao"))
     if filter_name == "pendentes":
         return item["estado"] != "consultado"
     if filter_name == "encerrados":

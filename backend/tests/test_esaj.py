@@ -135,6 +135,7 @@ def test_extract_script_reads_synthetic_process_page():
             page.set_content(f"""
               <span id="numeroProcesso">{A}</span><span id="labelSituacaoProcesso">Em andamento</span>
               <span id="classeProcesso">Ação Penal</span><span id="varaProcesso">1ª Vara</span>
+              <a id="linkPasta" href="https://www2.tjal.jus.br/cpopg/abrirPastaDigital.do?processo.codigo=X">Visualizar autos</a>
               <table id="tabelaUltimasMovimentacoes"><tr><td class="dataMovimentacao">03/03/2024</td>
                 <td></td><td class="descricaoMovimentacao">Última</td></tr></table>
               <table id="tabelaTodasMovimentacoes" style="display:none">
@@ -148,6 +149,7 @@ def test_extract_script_reads_synthetic_process_page():
     assert data["numero"] == A and data["situacao"] == "Em andamento" and data["vara"] == "1ª Vara"
     assert [move["data"] for move in data["movimentos"]] == ["03/03/2024", "01/03/2024"]
     assert result_from_page(data)["pedido_destruicao"] is True
+    assert result_from_page(data)["pasta_digital"].endswith("abrirPastaDigital.do?processo.codigo=X")
 
 
 

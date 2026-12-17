@@ -27,6 +27,7 @@ function matches(item: EsajTracked, filter: string): boolean {
   const code = item.status_real.codigo
   if (filter === 'novidades') return item.novidades.length > 0
   if (filter === 'com_pedido') return item.pedido_destruicao
+  if (filter === 'restituicao') return !!item.restituicao
   if (filter === 'pendentes') return item.estado !== 'consultado'
   if (filter === 'encerrados') return CLOSED.has(code)
   if (filter === 'em_curso') return item.estado === 'consultado' && !CLOSED.has(code)

@@ -10,6 +10,7 @@ import { daysLabel, timelineReportHtml, timelineSheets, timelineSummary } from '
 import { printReport } from '../services/report-document'
 import { loadXlsx } from '../services/report-spreadsheet'
 import { APP_VERSION } from '../services/version-update'
+import { DocumentButtons, EsajAiAsk, EsajAiSearch, EsajLinks, MovementList, RestitutionBadge } from './EsajProcessFiles'
 
 const PAGE = 150
 const LIST = 'acompanhamento'
@@ -39,7 +40,7 @@ function MilestoneStrip({ item }: { item: EsajTracked }) {
   </div>
 }
 
-function TrackedDetail({ numero, item }: { numero: string; item: EsajTracked }) {
+function TrackedDetail({ numero, item, canOperate, demo }: { numero: string; item: EsajTracked; canOperate: boolean; demo: boolean }) {
   const detail = useQuery({ queryKey: ['esaj-tracked', numero], queryFn: () => getEsajTracked(numero) })
   if (detail.isPending) return <p className="muted">Carregando movimentações…</p>
   if (detail.error) return <p className="error">{detail.error.message}</p>
@@ -48,6 +49,10 @@ function TrackedDetail({ numero, item }: { numero: string; item: EsajTracked }) 
   return <div className="esaj-detail esaj-track-detail">
     <MilestoneStrip item={item} />
     <p><strong>Classe:</strong> {data.classe || '—'} · <strong>Assunto:</strong> {data.assunto || '—'} · <strong>Foro/vara:</strong> {[data.foro, data.vara].filter(Boolean).join(' · ') || '—'}</p>
+    {!demo && <EsajLinks item={data} />}
+    <RestitutionBadge item={data} />
+    {!demo && <DocumentButtons list={LIST} item={data} />}
+    {!demo && <EsajAiAsk list={LIST} numero={numero} documents={data.documentos} canOperate={canOperate} />}
     <h4>Origem no 10º BPM</h4>
     <ul className="esaj-origins">{data.origens.map((origin, index) => <li key={index}><strong>{originText(origin)}</strong>
       {origin.descricao && <> · {origin.descricao}</>}{origin.cidade && <> · {origin.cidade}</>}
@@ -55,9 +60,12 @@ function TrackedDetail({ numero, item }: { numero: string; item: EsajTracked }) 
     {data.erro && <p className="error">{data.erro}</p>}
     <div className="esaj-track-columns">
       <div><h4>Movimentações (mais recente primeiro)</h4>
-        {data.movimentos.length ? <ul className="esaj-moves">{data.movimentos.map((move, index) =>
+        {demo ? data.movimentos.length ? <ul className="esaj-moves">{data.movimentos.map((move, index) =>
           <li key={index} className={news.has(`${move.data}|${move.descricao}`) ? 'esaj-new' : ''}><time>{move.data}</time> {move.descricao}</li>)}</ul>
-          : <p className="muted">Sem movimentações lidas.</p>}</div>
+          : <p className="muted">Sem movimentações lidas.</p>
+          : <MovementList list={LIST} numero={numero} moves={data.movimentos} documents={data.documentos} canOperate={canOperate}
+            className={move => [news.has(`${move.data}|${move.descricao}`) ? 'esaj-new' : '',
+              (data.movimentos_restituicao || []).some(found => found.data === move.data && found.descricao === move.descricao) ? 'esaj-return' : ''].join(' ').trim()} />}</div>
       <div><h4>O que mudou nas leituras do GTB</h4>
         {data.historico.length ? <ul className="esaj-moves">{data.historico.map((entry, index) => <li key={index}>
           <time>{new Date(entry.em).toLocaleDateString('pt-BR')}</time> <strong>{historyLabels[entry.tipo] || entry.tipo}:</strong> {entry.data ? `${entry.data} · ` : ''}{entry.descricao}</li>)}</ul>
@@ -66,7 +74,7 @@ function TrackedDetail({ numero, item }: { numero: string; item: EsajTracked }) 
   </div>
 }
 
-function TrackedRow({ item, open, onOpen }: { item: EsajTracked; open: boolean; onOpen: () => void }) {
+function TrackedRow({ item, open, onOpen, canOperate, demo }: { item: EsajTracked; open: boolean; onOpen: () => void; canOperate: boolean; demo: boolean }) {
   const status = item.status_real
   const stale = item.dias_sem_movimentacao !== null && item.dias_sem_movimentacao >= 180 && statusTone(status.codigo) !== 'closed'
   return <>
@@ -81,12 +89,13 @@ function TrackedRow({ item, open, onOpen }: { item: EsajTracked; open: boolean; 
         {status.data && <small>desde {brDate(status.data)}</small>}
         {status.detalhe && <small title={status.detalhe}>{status.detalhe}</small>}
         {item.pedido_destruicao && <span className="esaj-badge">Pedido de destruição</span>}
+        <RestitutionBadge item={item} detail={false} />
         {item.novidades.length > 0 && <span className="esaj-badge esaj-badge-new">{item.novidades.length} nova(s)</span>}</td>
       <td>{item.situacao || '—'}</td>
       <td>{item.ultima_movimentacao ? <small>{item.ultima_movimentacao.descricao}</small> : '—'}</td>
       <td><button type="button" className="secondary" onClick={onOpen} aria-expanded={open}>{open ? 'Fechar' : 'Detalhes'}</button></td>
     </tr>
-    {open && <tr className="esaj-detail-row"><td colSpan={7}><TrackedDetail numero={item.numero} item={item} /></td></tr>}
+    {open && <tr className="esaj-detail-row"><td colSpan={7}><TrackedDetail numero={item.numero} item={item} canOperate={canOperate} demo={demo} /></td></tr>}
   </>
 }
 
@@ -201,6 +210,8 @@ export function EsajTracking({ canOperate, status, username, demo = false }: { c
       {query.term && <button type="button" className="secondary" onClick={() => { setTermInput(''); set({ term: '' }) }}>Limpar busca</button>}
     </form>
 
+    {!demo && <EsajAiSearch list={LIST} canOperate={canOperate} onOpen={numero => { setTermInput(numero); set({ filter: 'todos', source: '', material: '', status: '', term: numero }); setExpanded(numero) }} />}
+
     <div className="import-actions esaj-selection">
       <span>{items.length} processos no filtro</span>
       <button type="button" onClick={exportCsv} disabled={!items.length}>Exportar filtro (CSV)</button>
@@ -215,7 +226,7 @@ export function EsajTracking({ canOperate, status, username, demo = false }: { c
     {data.isPending ? <p className="muted">Carregando acompanhamento…</p> : !items.length ? <p className="empty">{summary?.total ? 'Nenhum processo neste filtro.' : 'Clique em “Atualizar fontes” ou entre no eSAJ para montar o acompanhamento.'}</p> : <>
       <div className="table-wrap"><table className="esaj-table esaj-track-table">
         <thead><tr><th>Última movimentação</th><th>Processo</th><th>Origem e material</th><th>Status real</th><th>Situação eSAJ</th><th>Movimentação mais recente</th><th /></tr></thead>
-        <tbody>{items.slice(0, limit).map(item => <TrackedRow key={item.numero} item={item} open={expanded === item.numero}
+        <tbody>{items.slice(0, limit).map(item => <TrackedRow key={item.numero} item={item} canOperate={canOperate} demo={demo} open={expanded === item.numero}
           onOpen={() => setExpanded(expanded === item.numero ? '' : item.numero)} />)}</tbody>
       </table></div>
       {items.length > limit && <div className="import-actions"><button type="button" className="secondary" onClick={() => setLimit(limit + PAGE)}>Mostrar mais ({items.length - limit} restantes)</button></div>}
