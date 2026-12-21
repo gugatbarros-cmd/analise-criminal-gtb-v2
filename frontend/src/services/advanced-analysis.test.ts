@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { addDays, type InsightFact } from './insights-model'
 import {
-  distanceMeters, knoxTest, leadingSignals, operationImpact, poissonRegression, populationOf, ratePer100k, riskTerrain, seeded,
+  distanceMeters, knoxTest, leadingSignals, nearRepeatAlerts, reinforcementText, operationImpact, poissonRegression, populationOf, ratePer100k, riskTerrain, seeded,
 } from './advanced-analysis'
 
 const fact = (overrides: Partial<InsightFact>): InsightFact => ({
@@ -98,6 +98,56 @@ describe('repetição próxima', () => {
     expect(result.significant.length).toBeGreaterThan(0)
     expect(result.active.map(item => item.place)).toContain('Rua Recente')
     expect(knoxTest(rows.slice(0, 4), ['tentativas'], '2026-06-30')).toBeNull()
+  })
+})
+
+describe('alertas de reforço por repetição próxima', () => {
+  const tentativa = { indicators: ['Tentativa de homicídio'] }
+  const clustered = () => {
+    const rows: InsightFact[] = []
+    const random = seeded(3)
+    for (let index = 0; index < 20; index++) {
+      const latitude = -9.3 - random() * 0.2, longitude = -36.5 - random() * 0.2, date = addDays('2025-02-01', index * 24)
+      rows.push(fact({ date, latitude, longitude, ...tentativa }))
+      rows.push(fact({ date: addDays(date, 3), latitude: latitude + 0.0009, longitude, ...tentativa }))
+    }
+    return rows
+  }
+  const now = new Date(2026, 5, 30, 10, 0)
+
+  it('gera reforço de 48 h no raio comprovado e agrupa fatos no mesmo raio', () => {
+    const rows = clustered()
+    rows.push(fact({ date: '2026-06-29', hour: 22, latitude: -9.31, longitude: -36.51, street: 'Rua Recente', ...tentativa }))
+    rows.push(fact({ date: '2026-06-30', hour: 2, latitude: -9.3105, longitude: -36.51, street: 'Rua Vizinha', ...tentativa }))
+    rows.push(fact({ date: '2026-06-27', hour: 9, latitude: -9.45, longitude: -36.65, street: 'Rua Antiga', ...tentativa }))
+    rows.push(fact({ source: 'mvi_cad', date: '2026-06-30', hour: 1, latitude: -9.42, longitude: -36.62, street: 'Rua da MVI', indicators: [] }))
+    const result = nearRepeatAlerts(rows, now)
+    expect(result.pattern?.space).toBe(250)
+    expect(result.pattern?.time).toBe(7)
+    const places = result.alerts.map(alert => alert.place)
+    expect(places).not.toContain('Rua Antiga')
+    expect(result.alerts.find(alert => alert.place === 'Rua da MVI')?.indicator).toBe('mvi-cad')
+    const recent = result.alerts.find(alert => alert.events === 2)!
+    expect(recent.place).toBe('Rua Recente')
+    expect(recent.deadline).toBe('2026-07-02T02:00')
+    expect(reinforcementText(recent, result.pattern!)).toContain('reforço no raio de 250 m até 02/07 às 02:00')
+  })
+
+  it('sem hora, conta o fato até o fim do dia; vencido o prazo, some', () => {
+    const rows = clustered()
+    rows.push(fact({ date: '2026-06-28', latitude: -9.31, longitude: -36.51, street: 'Rua Sem Hora', ...tentativa }))
+    expect(nearRepeatAlerts(rows, now).alerts[0].deadline).toBe('2026-06-30T23:59')
+    expect(nearRepeatAlerts(rows, new Date(2026, 6, 1, 0, 30)).alerts).toHaveLength(0)
+  })
+
+  it('sem padrão significativo, não alerta', () => {
+    const rows: InsightFact[] = []
+    const random = seeded(9)
+    for (let index = 0; index < 40; index++) rows.push(fact({ date: addDays('2025-01-01', index * 13), latitude: -9.3 - random() * 0.3, longitude: -36.5 - random() * 0.3, ...tentativa }))
+    rows.push(fact({ date: '2026-06-30', hour: 3, latitude: -9.31, longitude: -36.51, ...tentativa }))
+    const result = nearRepeatAlerts(rows, now)
+    expect(result.pattern).toBeNull()
+    expect(result.alerts).toHaveLength(0)
   })
 })
 

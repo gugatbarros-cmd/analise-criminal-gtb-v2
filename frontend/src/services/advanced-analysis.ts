@@ -245,6 +245,75 @@ export function knoxTest(rows: InsightFact[], ids: string[], reference: string, 
   return { events: used.length, permutations, cells, significant, active }
 }
 
+// ------------------------------- 4b. Alertas de reforço por repetição próxima
+
+export const REINFORCEMENT_HOURS = 48
+export const lethalIndicators = ['mvi-cad', 'tentativas'] as const
+export type ReinforcementAlert = {
+  indicator: string; date: string; hour: number | null; place: string; city: string; latitude: number; longitude: number
+  radius: number; deadline: string; events: number
+}
+export type ReinforcementResult = { pattern: KnoxCell | null; alerts: ReinforcementAlert[]; base: number }
+
+const pad = (value: number) => String(value).padStart(2, '0')
+/** Momento do fato no fuso local; sem hora, considera o fim do dia (a janela nunca termina antes do devido). */
+function factTime(date: string, hour: number | null): Date {
+  const [year, month, day] = date.split('-').map(Number)
+  return new Date(year, month - 1, day, hour ?? 23, hour === null ? 59 : 0)
+}
+const localStamp = (moment: Date) => `${moment.getFullYear()}-${pad(moment.getMonth() + 1)}-${pad(moment.getDate())}T${pad(moment.getHours())}:${pad(moment.getMinutes())}`
+const localDay = (moment: Date) => localStamp(moment).slice(0, 10)
+
+/** Escolhe o padrão de Knox que orienta o reforço: a janela de tempo mais curta e, nela, o menor raio. */
+export function reinforcementPattern(result: KnoxResult | null): KnoxCell | null {
+  if (!result?.significant.length) return null
+  return [...result.significant].sort((a, b) => a.time - b.time || a.space - b.space)[0]
+}
+
+/**
+ * Alertas de reforço: cada homicídio (MVI CAD) ou tentativa das últimas 48 horas gera reforço no raio
+ * em que o teste de Knox comprovou repetição próxima. Sem padrão significativo, não há alerta: a
+ * repetição costuma ser superestimada, por isso o teste vem antes do aviso.
+ */
+export function nearRepeatAlerts(rows: InsightFact[], now: Date, options: { city?: string; hours?: number; knox?: KnoxResult | null } = {}): ReinforcementResult {
+  const hours = options.hours ?? REINFORCEMENT_HOURS
+  const today = localDay(now)
+  const knox = options.knox !== undefined ? options.knox : knoxTest(rows, [...lethalIndicators], today, { city: options.city })
+  const pattern = reinforcementPattern(knox)
+  const base = knox?.events ?? 0
+  if (!pattern) return { pattern: null, alerts: [], base }
+  const alerts: ReinforcementAlert[] = []
+  for (const indicator of lethalIndicators) {
+    for (const row of indicatorRows(rows, indicator, options.city)) {
+      if (row.latitude === null || row.longitude === null || row.date > today) continue
+      const start = factTime(row.date, row.hour)
+      const deadline = new Date(start.getTime() + hours * 3600000)
+      if (deadline <= now) continue
+      // Fatos no mesmo raio formam um só alerta, com o prazo do mais recente.
+      const near = alerts.find(alert => distanceMeters(alert.latitude, alert.longitude, row.latitude!, row.longitude!) <= pattern.space)
+      const stamp = localStamp(deadline)
+      if (near) {
+        near.events += row.records
+        if (stamp > near.deadline) Object.assign(near, { indicator, date: row.date, hour: row.hour, deadline: stamp })
+        continue
+      }
+      alerts.push({ indicator, date: row.date, hour: row.hour, place: row.street || row.neighborhood || 'Local sem rua informada', city: row.city,
+        latitude: row.latitude, longitude: row.longitude, radius: pattern.space, deadline: stamp, events: row.records })
+    }
+  }
+  alerts.sort((a, b) => b.deadline.localeCompare(a.deadline))
+  return { pattern, alerts, base }
+}
+
+/** Texto curto do alerta de reforço. */
+export function reinforcementText(alert: ReinforcementAlert, pattern: KnoxCell): string {
+  const [day, time] = alert.deadline.split('T')
+  const what = alert.indicator === 'mvi-cad' ? 'MVI' : 'Tentativa de homicídio'
+  const more = alert.events > 1 ? ` (${alert.events} fatos no raio)` : ''
+  return `${what} em ${alert.place}, ${alert.city}${more}: reforço no raio de ${alert.radius} m até ${day.split('-').reverse().slice(0, 2).join('/')} às ${time}. `
+    + `Na base, novos fatos até ${pattern.space} m em até ${pattern.time} dias ocorrem ${String(pattern.ratio ?? 0).replace('.', ',')}× mais que o acaso.`
+}
+
 // --------------------------------------------- 6. Sinais antecedentes das MVI
 
 export type Predictor = { id: string; label: string; select: (rows: InsightFact[]) => InsightFact[] }

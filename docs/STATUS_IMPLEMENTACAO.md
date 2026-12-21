@@ -1,7 +1,17 @@
 # Andamento da implantação — 21/12/2026
 
-> **Resumo atual (0.1.176).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.177).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Reforço por repetição próxima e confirmação animada de acesso — 0.1.177
+
+**Pedido.** Ligar a repetição próxima aos alertas (reforço de 48 horas no raio comprovado) e, na tela de login, confirmar a entrada com uma transição animada e leve.
+
+**Como ficou.**
+- **Reforço por repetição próxima.** O teste de Knox roda sobre violência letal e tentativas dos últimos 24 meses (todo o batalhão ou o município escolhido). Quando há padrão significativo, cada MVI CAD ou tentativa de homicídio com coordenadas das últimas 48 horas gera um alerta de reforço no raio do padrão de prazo mais curto, com prazo contado da hora do fato (sem hora, do fim do dia). Fatos no mesmo raio formam um só alerta. Sem padrão significativo não há alerta, porque a repetição próxima costuma ser superestimada. O alerta aparece no topo da faixa de alertas do dashboard, some sozinho ao vencer o prazo e também aparece na aba **Repetição próxima** da central.
+- **Confirmação de acesso.** Com usuário e senha aceitos, o painel de login mostra um anel e um visto desenhados, “Acesso confirmado” e o nome do usuário (no acesso online, a parte do e-mail antes do @), e abre o sistema em cerca de 1,3 segundo. Com movimento reduzido no Windows, a confirmação aparece sem animação e a espera cai para 0,45 segundo.
+
+**Validação.** Testes com dados sintéticos: reforço no raio e no prazo certos, agrupamento de fatos vizinhos, MVI vinda do CAD, fato sem hora, vencimento do prazo, ausência de alerta sem padrão significativo e renderização da confirmação de acesso.
 
 ## Ferramentas de análise criminal: motivação, operações, risco do terreno, repetição próxima, sinais, taxas, vínculos e risco doméstico — 0.1.176
 

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
-  knoxSpace, knoxTest, knoxTime, leadingSignals, operationImpact, riskTargets, riskTerrain,
+  knoxSpace, knoxTest, knoxTime, leadingSignals, nearRepeatAlerts, REINFORCEMENT_HOURS, reinforcementText, operationImpact, riskTargets, riskTerrain,
   type Operation, type RiskTarget,
 } from '../services/advanced-analysis'
 import { bpmCities } from '../services/report-model'
@@ -86,8 +86,9 @@ export function TerrainTab({ data, reference, municipality }: Props) {
 export function NearRepeatTab({ data, reference, municipality }: Props) {
   const [target, setTarget] = useState('letal')
   const result = useMemo(() => knoxTest(data.rows, target === 'letal' ? ['mvi-cad', 'tentativas'] : [target], reference, { city: municipality }), [data, target, reference, municipality])
+  const reinforcement = useMemo(() => target === 'letal' ? nearRepeatAlerts(data.rows, new Date(), { city: municipality }) : null, [data, target, municipality])
   return <>
-    <p className="muted">Teste de Knox: verifica se, depois de um fato, outros acontecem perto (no espaço e no tempo) com mais frequência do que o acaso explicaria. As datas são embaralhadas 99 vezes para obter o esperado. Quando há padrão significativo, fatos recentes geram uma zona de atenção pelo prazo encontrado.</p>
+    <p className="muted">Teste de Knox: verifica se, depois de um fato, outros acontecem perto (no espaço e no tempo) com mais frequência do que o acaso explicaria. As datas são embaralhadas 99 vezes para obter o esperado. Quando há padrão significativo, fatos recentes geram uma zona de atenção pelo prazo encontrado e, para homicídios e tentativas das últimas 48 horas, um alerta de reforço no raio comprovado, também exibido no dashboard.</p>
     <div className="filters"><label>Crime analisado<select value={target} onChange={event => setTarget(event.target.value)}>
       <option value="letal">Violência letal e tentativas</option><option value="cvp">Roubos (CVP)</option><option value="domestica">Violência doméstica</option></select></label></div>
     {!result && <p className="empty">Menos de 10 fatos com coordenadas nos últimos 24 meses.</p>}
@@ -99,6 +100,12 @@ export function NearRepeatTab({ data, reference, municipality }: Props) {
       <p className="muted">Razão observado/esperado de pares de fatos; * significativo (p ≤ 0,05, ao menos 3 pares e 20% acima do acaso). Base: {result.events} fatos com coordenadas{municipality ? ` em ${municipality}` : ''}.</p>
       {!result.significant.length ? <p>Sem padrão de repetição próxima além do acaso neste recorte.</p> : <>
         <p><strong>Padrão encontrado:</strong> {result.significant.map(cell => `até ${cell.space} m em até ${cell.time} dias (${fmt(cell.ratio!, 1)}× o acaso)`).join('; ')}.</p>
+        {reinforcement && <>
+          <h3>Reforço nas próximas {REINFORCEMENT_HOURS} horas</h3>
+          {!reinforcement.pattern ? <p className="muted">Até hoje, a base não mostra repetição próxima significativa para violência letal e tentativas{municipality ? ` em ${municipality}` : ''}: nenhum reforço automático.</p>
+            : !reinforcement.alerts.length ? <p className="muted">Nenhum homicídio ou tentativa com coordenadas nas últimas {REINFORCEMENT_HOURS} horas. Quando houver, o reforço aparece aqui e no dashboard, no raio de {reinforcement.pattern.space} m.</p>
+            : <div className="alert-list">{reinforcement.alerts.map(alert => <article key={alert.latitude + ':' + alert.longitude} className="insight-alert alta"><span className="alert-badge">Reforço {REINFORCEMENT_HOURS} h</span><p>{reinforcementText(alert, reinforcement.pattern!)}</p></article>)}</div>}
+        </>}
         <h3>Zonas de atenção ativas</h3>
         {!result.active.length ? <p className="muted">Nenhum fato recente dentro da janela encontrada.</p> :
           <div className="table-scroll"><table className="report-table"><thead><tr><th>Fato em</th><th>Local</th><th>Município</th><th>Atenção até</th></tr></thead><tbody>
