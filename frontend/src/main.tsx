@@ -12,6 +12,7 @@ import { AttemptAnalysis } from './components/AttemptAnalysis'
 import { TcoAnalysis } from './components/TcoAnalysis'
 import { MviAnalysis } from './components/MviAnalysis'
 import { MviComparison } from './components/MviComparison'
+import { MviForecastStudy } from './components/MviForecastStudy'
 import { CadNarrativeReview } from './components/CadNarrativeReview'
 import { LocationReview } from './components/LocationReview'
 import { VersionUpdateIndicator } from './components/VersionUpdateIndicator'
@@ -701,6 +702,7 @@ function App() {
               <SourceTable source="mvi_neac" active={activeSource === 'mvi_neac'} />
             </section>
             <MviAnalysis source={activeSource} year={year ? Number(year) : undefined} municipality={municipality || undefined} />
+            {activeSource === 'mvi_neac' && <MviForecastStudy municipality={municipality || undefined} />}
             {activeSource === 'mvi_cad' && !isCloud && !demo && auth.data?.role === 'admin' && <CadNarrativeReview />}
             <MviComparison year={year ? Number(year) : undefined} municipality={municipality || undefined} />
           </IndicatorSection>
