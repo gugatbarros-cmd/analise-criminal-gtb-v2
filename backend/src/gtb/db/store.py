@@ -19,6 +19,7 @@ from gtb.db.store_common import (  # noqa: F401 - reexportados para compatibilid
 )
 from gtb.db.store_iml import StoreImlMixin
 from gtb.db.store_imports import StoreImportMixin
+from gtb.db.store_links import StoreLinksMixin
 from gtb.db.store_planning import StorePlanningMixin
 from gtb.db.store_records import StoreRecordsMixin
 from gtb.db.store_reviews import StoreReviewMixin
@@ -27,7 +28,8 @@ from gtb.db.store_seized import StoreSeizedMixin
 
 
 class Store(StoreSchemaMixin, StoreReviewMixin, StoreImportMixin, StoreAnalysisMixin,
-            StoreRecordsMixin, StorePlanningMixin, StoreAiMixin, StoreImlMixin, StoreSeizedMixin):
+            StoreRecordsMixin, StorePlanningMixin, StoreAiMixin, StoreImlMixin, StoreSeizedMixin,
+            StoreLinksMixin):
     def __init__(self, path: Path):
         self.path = path
         self.lock = threading.RLock()

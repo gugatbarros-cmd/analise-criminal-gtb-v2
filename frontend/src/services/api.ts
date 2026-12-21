@@ -622,3 +622,38 @@ export async function resetEsajDemoAccount(uid: string): Promise<EsajDemoCredent
 export async function removeEsajDemoAccount(uid: string): Promise<void> {
   await json(await apiFetch(`${baseUrl}/esaj-demo/accounts/${encodeURIComponent(uid)}`, { method: 'DELETE' }))
 }
+
+// ---------------------------------------------------- Motivação, vínculos e risco doméstico
+export const aiMotives = ['Drogas ou facção', 'Desentendimento ou rixa', 'Passional ou doméstica', 'Patrimonial', 'Vingança ou execução', 'Não identificada'] as const
+export type AiMotive = typeof aiMotives[number]
+export type MotiveJob = { state: AiJob['state']; message: string; model: string | null; processed: number; total: number; failures: number }
+export type MotiveStatus = { job: MotiveJob; summary: { classified: number; identified: number; pending: number; reviewed: number; scope: number } }
+export type MotiveCase = { source: 'mvi_cad' | 'mvi_neac' | 'ocorrencias'; natural_key: string; row_hash: string; occurrence: string; event_date: string; municipality: string; category: string; rule_motive: AiMotive; ai_motive: AiMotive; authors: string; motorcycle: boolean; confidence: number; evidence: string; evidence_found: boolean; model: string; decision: AiMotive | null; reviewer: string | null; narratives: string[] }
+export async function getMotiveStatus(): Promise<MotiveStatus> {
+  return json(await apiFetch(`${baseUrl}/ai/motives/status`))
+}
+export async function startMotiveReading(limit?: number): Promise<MotiveJob> {
+  return json(await apiFetch(`${baseUrl}/ai/motives/classify`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ limit: limit || null }) }))
+}
+export async function cancelMotiveReading(): Promise<MotiveJob> {
+  return json(await apiFetch(`${baseUrl}/ai/motives/cancel`, { method: 'POST' }))
+}
+export async function getMotiveReviews(page = 1, status = 'pending'): Promise<AuditPage<MotiveCase>> {
+  return json(await apiFetch(`${baseUrl}/ai/motives/reviews?page=${page}&status=${status}`))
+}
+export async function reviewMotive(item: MotiveCase, motive: AiMotive | null): Promise<void> {
+  await json(await apiFetch(`${baseUrl}/ai/motives/reviews/${item.source}/${encodeURIComponent(item.natural_key)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ row_hash: item.row_hash, motive }),
+  }))
+}
+export type PriorContact = { victim: string; date: string; city: string; source: MviSource; category: string; contacts: { date: string; occurrence: string; nature: string; city: string; role: string; days_before: number }[] }
+export type RecurringPlace = { address: string; city: string; occurrences: number; first_date: string; last_date: string; natures: { name: string; total: number }[]; numbers: string[] }
+export type LinkAnalysis = { reference: string; prior_contacts: PriorContact[]; places: RecurringPlace[]; coverage: { occurrences_from: string | null; victims: number } }
+export async function getLinkAnalysis(municipality?: string): Promise<LinkAnalysis> {
+  return json(await apiFetch(`${baseUrl}/links/analysis${municipality ? `?municipality=${encodeURIComponent(municipality)}` : ''}`))
+}
+export type DomesticRiskCase = { score: number; level: 'alto' | 'médio' | 'baixo'; occurrences: number; escalation: boolean; recent: boolean; protective: boolean; first_date: string; last_date: string; city: string; address: string; requester: string; factors: string[]; history: { date: string; occurrence: string; nature: string; protective: boolean }[] }
+export type DomesticRisk = { reference: string; total: number; summary: Record<'alto' | 'médio' | 'baixo', number>; cases: DomesticRiskCase[] }
+export async function getDomesticRisk(municipality?: string): Promise<DomesticRisk> {
+  return json(await apiFetch(`${baseUrl}/domestic/risk${municipality ? `?municipality=${encodeURIComponent(municipality)}` : ''}`))
+}

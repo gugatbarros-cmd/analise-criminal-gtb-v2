@@ -13,6 +13,7 @@ import { TcoAnalysis } from './components/TcoAnalysis'
 import { MviAnalysis } from './components/MviAnalysis'
 import { MviComparison } from './components/MviComparison'
 import { MviForecastStudy } from './components/MviForecastStudy'
+import { DomesticRiskPanel, LinksPanel } from './components/LocalLinks'
 import { CadNarrativeReview } from './components/CadNarrativeReview'
 import { LocationReview } from './components/LocationReview'
 import { VersionUpdateIndicator } from './components/VersionUpdateIndicator'
@@ -705,6 +706,7 @@ function App() {
             {activeSource === 'mvi_neac' && <MviForecastStudy municipality={municipality || undefined} />}
             {activeSource === 'mvi_cad' && !isCloud && !demo && auth.data?.role === 'admin' && <CadNarrativeReview />}
             <MviComparison year={year ? Number(year) : undefined} municipality={municipality || undefined} />
+            {!isCloud && !demo && auth.data?.role === 'admin' && <LinksPanel municipality={municipality || undefined} />}
           </IndicatorSection>
         </Page>
         <Page show={page === 'checagem-iml'}>
@@ -877,6 +879,7 @@ function App() {
               lastImportedAt={summary.data?.last_imported_at}
             />
             <DomesticAnalysis year={year ? Number(year) : undefined} municipality={municipality || undefined} />
+            {!isCloud && !demo && auth.data?.role === 'admin' && <DomesticRiskPanel municipality={municipality || undefined} />}
           </IndicatorSection>
         </Page>
         <Page show={page === 'armas'}>

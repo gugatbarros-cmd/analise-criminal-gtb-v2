@@ -1,7 +1,26 @@
 # Andamento da implantação — 21/12/2026
 
-> **Resumo atual (0.1.175).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.176).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Ferramentas de análise criminal: motivação, operações, risco do terreno, repetição próxima, sinais, taxas, vínculos e risco doméstico — 0.1.176
+
+**Pedido.** Implementar as sugestões de prioridade alta e média levantadas na pesquisa de tendências da análise criminal.
+
+**Como ficou.**
+- **Motivação e dinâmica.** As colunas do NEAC passam a alimentar a central: meio informado (PAF, BRANCA, ESPANCAMENTO), ambiente (via pública, residência, local ermo) e antecedente da vítima. A motivação provável (drogas ou facção, desentendimento, passional ou doméstica, patrimonial, vingança ou execução) vale para MVI e tentativas de homicídio, nesta ordem: decisão do analista, leitura da IA local (Ollama) com trecho literal comprovado e confiança de 70% ou mais, e regras por termos explícitos. Em **Motor de IA local**, a nova seção **Motivação provável e dinâmica** lê os relatos em segundo plano (também número de autores e uso de moto) e lista as divergências para conferência. O estudo de MVI ganhou as tabelas de meio, ambiente, motivação e antecedente.
+- **Efeito de operações** (central): antes × durante na área (município ou bairro), comparado com os demais municípios do batalhão (diferença-em-diferenças com IC 95%), mesmo período do ano anterior e deslocamento para o restante do município (WDQ). Operações ficam salvas no navegador.
+- **Risco do terreno** (central): células de cerca de 550 m nos últimos 24 meses; fatores da própria base (drogas, armas e disparos, sossego, brigas, roubos, doméstica) com influência na célula e vizinhas, ajustados juntos por regressão de Poisson; validação nos seis meses finais contra o mapa de pontos quentes.
+- **Repetição próxima** (central): teste de Knox (até 250, 500 e 1.000 m × 7, 14, 30 e 60 dias, 99 permutações) e zonas de atenção ativas para fatos recentes.
+- **Sinais antecedentes** (central): para tentativas, disparos, roubos, armas, drogas, sossego e doméstica, a defasagem de 1 a 8 semanas que melhor antecipa as MVI (Poisson com tendência, correção para múltiplas defasagens) e se o indicador está elevado agora.
+- **Taxas por 100 mil**: população do Censo 2022 (IBGE, tabela 4709) no estudo de MVI e no relatório, por ano e por município, com a referência nacional de homicídios dolosos de 2025 (15,4).
+- **Vínculos** (página MVI, só local e administrador): vítimas de MVI que aparecem como solicitantes ou citadas pelo nome em ocorrências até dois anos antes, e endereços ou ocorrências vinculadas com fatos violentos, drogas ou armas repetidos.
+- **Risco em violência doméstica** (página Doméstica, só local e administrador): casos agrupados por endereço, solicitante ou telefone (ignorando chaves institucionais), com reincidência, escalada, fato recente, medida protetiva e fatores de risco do relato inspirados no Formulário Nacional de Avaliação de Risco.
+- **Correção.** O meio “BRANCA” do NEAC passa a contar como arma branca (antes caía em “não identificado”).
+
+Vínculos e risco doméstico usam nomes, telefones e endereços: ficam só no GTB local, para administradores, bloqueados na demonstração e fora da sincronização. Os marcadores enviados à central são apenas categorias.
+
+**Validação.** Testes do backend (regras, marcadores do NEAC, leitura de motivação com evidência, fila de conferência e rotas, risco doméstico, chaves institucionais, vínculos) e do frontend (taxas, efeito de operações, regressão de Poisson, risco do terreno, Knox, sinais antecedentes e renderização das abas) com dados sintéticos. Conferência com a base local apenas neste computador: 218 casos domésticos triados, 22 vítimas com contato anterior, risco do terreno com 61% de acerto nos seis meses finais contra 44% dos pontos quentes. A leitura de motivação com o modelo instalado fica para a primeira execução com o Ollama aberto.
 
 ## MVI NEAC: estudo criminal e projeção dos últimos cinco anos — 0.1.175
 

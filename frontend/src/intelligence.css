@@ -85,8 +85,8 @@
 .bulletin-analysis{display:grid;gap:4px;margin:14px 0 6px}
 .bulletin-analysis textarea{width:100%;font:inherit}
 /* Estudo e projeção MVI NEAC: queda em verde, alta em vermelho. */
-.mvi-forecast .up, .mvi-forecast .insight-kpis strong.up { color: #b00020; }
-.mvi-forecast .down, .mvi-forecast .insight-kpis strong.down { color: #1b7a3c; }
+.mvi-forecast .up, .mvi-forecast .insight-kpis strong.up, .intelligence [role="tabpanel"] .up { color: #b00020; }
+.mvi-forecast .down, .mvi-forecast .insight-kpis strong.down, .intelligence [role="tabpanel"] .down { color: #1b7a3c; }
 .mvi-forecast h3 { margin: 18px 0 6px; }
 .mvi-forecast-findings li, .mvi-forecast ul li { margin: 4px 0; line-height: 1.45; }
 .mvi-forecast .table-scroll { margin: 10px 0; }

@@ -6,6 +6,7 @@ import {
 } from '../services/api'
 import { aiInstruments, confidenceLabel, heavyModel, jobPercent, modelLabel } from '../services/ai-engine'
 import '../ai-engine.css'
+import { MotiveEngine } from './MotiveEngine'
 
 const sourceLabel = { mvi_cad: 'MVI CAD', mvi_neac: 'MVI NEAC' } as const
 
@@ -107,5 +108,6 @@ export function AiEngine() {
     {reviews.data && !reviews.data.total && <p className="muted">Nenhuma divergência nesta lista.</p>}
     {!!reviews.data?.total && <div className="pager"><button type="button" disabled={page === 1} onClick={() => setPage(value => value - 1)}>Anterior</button>
       <span>Página {page}</span><button type="button" disabled={page * reviews.data.size >= reviews.data.total} onClick={() => setPage(value => value + 1)}>Próxima</button></div>}
+    {engine.data && <MotiveEngine available={engine.data.available} model={engine.data.model} />}
   </section>
 }

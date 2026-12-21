@@ -38,6 +38,7 @@ export function MviForecastStudy({ municipality }: { municipality?: string }) {
     {study && <>
       <div className="seized-kpis insight-kpis">
         <article><span>Variação {study.years[0]} → {last}</span><strong className={tone(study.fiveYearChange)}>{signed(study.fiveYearChange)}</strong><small>{study.lines[0].total} → {study.lines[study.lines.length - 1].total} vítimas</small></article>
+        {study.rate.mean !== null && <article><span>Taxa média por 100 mil</span><strong>{fmt(study.rate.mean, 1)}</strong><small>Brasil 2025 (homicídios): {fmt(study.rate.national.rate, 1)}</small></article>}
         {study.quinquennium.change !== null && <article><span>Quinquênio × anterior</span><strong className={tone(study.quinquennium.change)}>{signed(study.quinquennium.change)}</strong><small>{study.quinquennium.previous} → {study.quinquennium.current}</small></article>}
         {partial && <article><span>{study.current.year} até {dayLabel(study.reference)}</span><strong>{study.current.total}</strong><small className={tone(study.current.change)}>{signed(study.current.change)} sobre {study.current.year - 1}</small></article>}
         {partial && <article><span>Fechamento {study.current.year}</span><strong>{fmt(study.closing.value, 0)}</strong><small>faixa {fmt(study.closing.low, 0)}–{fmt(study.closing.high, 0)}</small></article>}
@@ -51,16 +52,16 @@ export function MviForecastStudy({ municipality }: { municipality?: string }) {
       ]} />
       <h3>Síntese</h3>
       <ol className="mvi-forecast-findings">{study.findings.map(item => <li key={item}>{item}</li>)}</ol>
-      <div className="table-scroll"><table className="report-table"><thead><tr><th>Ano</th><th>Vítimas</th><th>Variação a/a</th><th>Até {dayLabel(study.reference).slice(0, 5)}</th><th>{study.current.year} × mesmo período</th></tr></thead><tbody>
-        {study.lines.map(line => { const change = percent(line.samePeriod, study.current.total); return <tr key={line.year}><td>{line.year}</td><td>{line.total}</td><td className={tone(line.change)}>{signed(line.change)}</td><td>{line.samePeriod}</td><td className={tone(change)}>{partial ? signed(change) : '—'}</td></tr> })}
-        {partial && <tr><th>{study.current.year}</th><th>{study.current.total}</th><th className={tone(study.current.change)}>{signed(study.current.change)}</th><th>{study.current.total}</th><th>—</th></tr>}
+      <div className="table-scroll"><table className="report-table"><thead><tr><th>Ano</th><th>Vítimas</th><th>Taxa/100 mil</th><th>Variação a/a</th><th>Até {dayLabel(study.reference).slice(0, 5)}</th><th>{study.current.year} × mesmo período</th></tr></thead><tbody>
+        {study.lines.map(line => { const change = percent(line.samePeriod, study.current.total); return <tr key={line.year}><td>{line.year}</td><td>{line.total}</td><td>{line.rate === null ? '—' : fmt(line.rate, 1)}</td><td className={tone(line.change)}>{signed(line.change)}</td><td>{line.samePeriod}</td><td className={tone(change)}>{partial ? signed(change) : '—'}</td></tr> })}
+        {partial && <tr><th>{study.current.year}</th><th>{study.current.total}</th><th>{study.rate.closing === null ? '—' : `${fmt(study.rate.closing, 1)} (proj.)`}</th><th className={tone(study.current.change)}>{signed(study.current.change)}</th><th>{study.current.total}</th><th>—</th></tr>}
       </tbody></table></div>
       {study.next && <div className="table-scroll"><table className="report-table"><thead><tr><th>Método · projeção {study.next.year}</th><th>Valor</th><th>Erro retroativo</th><th>Peso</th></tr></thead><tbody>
         {study.next.methods.map(item => { const score = study.scores.find(entry => entry.id === item.id); return <tr key={item.id}><td>{item.label}</td><td>{fmt(item.value, 1)}</td><td>{score ? `${fmt(score.error, 1)}%` : '—'}</td><td>{score ? `${fmt(score.weight, 0)}%` : '—'}</td></tr> })}
         <tr><th>Combinação</th><th>{fmt(study.next.value, 1)} ({fmt(study.next.low, 0)}–{fmt(study.next.high, 0)})</th><th>{study.backtestError === null ? '—' : `${fmt(study.backtestError, 1)}%`}</th><th>100%</th></tr>
       </tbody></table></div>}
-      {!study.city && <div className="table-scroll"><table className="report-table"><thead><tr><th>Município</th>{study.years.map(year => <th key={year}>{year}</th>)}<th>{study.years[0]}→{last}</th>{partial && <th>Mesmo período {study.current.year - 1}→{study.current.year}</th>}<th>Projeção {study.next?.year}</th></tr></thead><tbody>
-        {study.cities.map(item => <tr key={item.city}><td>{item.city}</td>{item.years.map((value, index) => <td key={index}>{value}</td>)}<td className={tone(item.fiveYearChange)}>{signed(item.fiveYearChange, 0)}</td>{partial && <td className={tone(item.ytd - item.ytdPrevious)}>{item.ytdPrevious} → {item.ytd}</td>}<td>{fmt(item.next, 1)}</td></tr>)}
+      {!study.city && <div className="table-scroll"><table className="report-table"><thead><tr><th>Município</th>{study.years.map(year => <th key={year}>{year}</th>)}<th>Taxa média/100 mil</th><th>{study.years[0]}→{last}</th>{partial && <th>Mesmo período {study.current.year - 1}→{study.current.year}</th>}<th>Projeção {study.next?.year}</th></tr></thead><tbody>
+        {study.cities.map(item => <tr key={item.city}><td>{item.city}</td>{item.years.map((value, index) => <td key={index}>{value}</td>)}<td>{item.rate === null ? '—' : fmt(item.rate, 1)}</td><td className={tone(item.fiveYearChange)}>{signed(item.fiveYearChange, 0)}</td>{partial && <td className={tone(item.ytd - item.ytdPrevious)}>{item.ytdPrevious} → {item.ytd}</td>}<td>{fmt(item.next, 1)}</td></tr>)}
       </tbody></table></div>}
       <h3>Recomendações</h3>
       <ul>{recommendations(study).map(item => <li key={item}>{item}</li>)}</ul>

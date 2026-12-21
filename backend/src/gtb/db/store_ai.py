@@ -3,6 +3,7 @@
 import json
 from datetime import UTC, datetime
 
+from gtb.indicators.dynamics import MOTIVES, record_rule_motive
 from gtb.indicators.mvi_narrative import infer_narrative_instrument, narrative_values
 from gtb.ingestion.adapters.normalize import structured_instrument
 
@@ -25,6 +26,9 @@ def similar_item(row) -> dict:
             "category": category or "",
             "similarity": round(float(similarity), 3) if similarity is not None else None,
             "narratives": [value[:20000] for value in narratives]}
+# Motivação vale para mortes violentas e tentativas de homicídio.
+MOTIVE_SCOPE_SQL = """(v.source IN ('mvi_cad', 'mvi_neac')
+    OR (v.source = 'ocorrencias' AND list_contains(v.indicators, 'Tentativa de homicídio')))"""
 INSTRUMENTS = ("Arma de fogo", "Arma branca", "Outros meios", "Não identificado")
 # Subconsulta para as leituras de indicadores: a decisão humana vale só para a versão revisada.
 REVIEWED_INSTRUMENT_SQL = """(SELECT o.instrument FROM narrative_instrument_overrides o
@@ -48,6 +52,17 @@ class StoreAiMixin:
             source VARCHAR NOT NULL, natural_key VARCHAR NOT NULL, row_hash VARCHAR NOT NULL,
             model VARCHAR NOT NULL, version VARCHAR NOT NULL, vector FLOAT[] NOT NULL,
             embedded_at TIMESTAMP NOT NULL, PRIMARY KEY (source, natural_key, model))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS ai_motive_classifications (
+            source VARCHAR NOT NULL, natural_key VARCHAR NOT NULL, row_hash VARCHAR NOT NULL,
+            model VARCHAR NOT NULL, prompt_version VARCHAR NOT NULL,
+            rule_motive VARCHAR NOT NULL, ai_motive VARCHAR NOT NULL, authors VARCHAR NOT NULL,
+            motorcycle BOOLEAN NOT NULL, confidence DOUBLE NOT NULL, evidence VARCHAR NOT NULL,
+            evidence_found BOOLEAN NOT NULL, classified_at TIMESTAMP NOT NULL,
+            PRIMARY KEY (source, natural_key, row_hash))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS motive_overrides (
+            source VARCHAR NOT NULL, natural_key VARCHAR NOT NULL, row_hash VARCHAR NOT NULL,
+            motive VARCHAR NOT NULL, reviewer VARCHAR NOT NULL,
+            reviewed_at TIMESTAMP NOT NULL, PRIMARY KEY (source, natural_key, row_hash))""")
         db.execute("""CREATE TABLE IF NOT EXISTS narrative_instrument_overrides (
             source VARCHAR NOT NULL, natural_key VARCHAR NOT NULL, row_hash VARCHAR NOT NULL,
             instrument VARCHAR NOT NULL, reviewer VARCHAR NOT NULL,
@@ -161,6 +176,112 @@ class StoreAiMixin:
                 db.execute("INSERT INTO narrative_instrument_overrides VALUES (?, ?, ?, ?, ?, ?)",
                            [source, natural_key, row_hash, instrument, reviewer, datetime.now(UTC)])
         return {"source": source, "natural_key": natural_key, "instrument": instrument}
+
+    # ------------------------------------------------- Motivação provável
+
+    def ai_motive_candidates(self, model: str, prompt_version: str) -> list[dict]:
+        """MVI e tentativas de homicídio com relato, ainda não lidos por este modelo."""
+        with self.lock, self._connect() as db:
+            rows = db.execute(f"""SELECT v.source, v.natural_key, v.row_hash, v.raw_json
+                FROM record_versions v LEFT JOIN ai_motive_classifications c
+                  ON v.source = c.source AND v.natural_key = c.natural_key
+                 AND v.row_hash = c.row_hash AND c.model = ? AND c.prompt_version = ?
+                WHERE v.is_current AND v.eligible AND c.natural_key IS NULL AND {MOTIVE_SCOPE_SQL}
+                ORDER BY v.event_date DESC, v.source, v.natural_key""",
+                              [model, prompt_version]).fetchall()
+        candidates = []
+        for source, natural_key, row_hash, raw in rows:
+            fields = json.loads(raw)
+            text = "\n\n".join(narrative_values(fields)).strip()
+            if len(text) < 40:
+                continue
+            candidates.append({"source": source, "natural_key": natural_key, "row_hash": row_hash,
+                               "text": text, "rule_motive": record_rule_motive(fields)})
+        return candidates
+
+    def save_ai_motive(self, candidate: dict, model: str, prompt_version: str, reading) -> None:
+        with self.lock, self._connect() as db:
+            db.execute("""INSERT OR REPLACE INTO ai_motive_classifications
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       [candidate["source"], candidate["natural_key"], candidate["row_hash"],
+                        model, prompt_version, candidate["rule_motive"], reading.motive,
+                        reading.authors, reading.motorcycle, reading.confidence, reading.evidence,
+                        reading.evidence_found, datetime.now(UTC)])
+
+    def motive_lookup(self) -> dict[tuple[str, str, str], tuple]:
+        """(fonte, chave, hash) → (motivo IA, confiança, trecho comprovado, decisão humana)."""
+        with self.lock, self._connect() as db:
+            rows = db.execute("""SELECT coalesce(c.source, o.source), coalesce(c.natural_key, o.natural_key),
+                coalesce(c.row_hash, o.row_hash), c.ai_motive, c.confidence, c.evidence_found, o.motive
+                FROM ai_motive_classifications c FULL OUTER JOIN motive_overrides o
+                  ON c.source = o.source AND c.natural_key = o.natural_key AND c.row_hash = o.row_hash""").fetchall()
+        return {(source, natural_key, row_hash): (ai, confidence, found, reviewed)
+                for source, natural_key, row_hash, ai, confidence, found, reviewed in rows}
+
+    def ai_motive_summary(self) -> dict:
+        with self.lock, self._connect() as db:
+            row = db.execute("""SELECT count(*),
+                count(*) FILTER (WHERE c.ai_motive <> 'Não identificada' AND c.evidence_found),
+                count(*) FILTER (WHERE c.ai_motive <> c.rule_motive AND o.natural_key IS NULL),
+                count(*) FILTER (WHERE o.natural_key IS NOT NULL)
+                FROM ai_motive_classifications c
+                JOIN record_versions v ON v.source = c.source AND v.natural_key = c.natural_key
+                 AND v.row_hash = c.row_hash AND v.is_current AND v.eligible
+                LEFT JOIN motive_overrides o ON o.source = c.source
+                 AND o.natural_key = c.natural_key AND o.row_hash = c.row_hash""").fetchone()
+            scope = db.execute(f"""SELECT count(*) FROM record_versions v
+                WHERE v.is_current AND v.eligible AND {MOTIVE_SCOPE_SQL}""").fetchone()[0]
+        return {"classified": row[0], "identified": row[1], "pending": row[2], "reviewed": row[3],
+                "scope": scope}
+
+    def ai_motive_reviews(self, page: int = 1, size: int = 10, status: str = "pending") -> dict:
+        """Leituras que divergem da regra: o analista confirma a motivação."""
+        if page < 1 or not 1 <= size <= 50 or status not in {"pending", "reviewed", "all"}:
+            raise ValueError("Filtro de conferência inválido")
+        filters = {"pending": "AND o.natural_key IS NULL", "reviewed": "AND o.natural_key IS NOT NULL",
+                   "all": ""}[status]
+        base = f"""FROM ai_motive_classifications c
+            JOIN record_versions v ON v.source = c.source AND v.natural_key = c.natural_key
+             AND v.row_hash = c.row_hash AND v.is_current AND v.eligible
+            LEFT JOIN motive_overrides o ON o.source = c.source
+             AND o.natural_key = c.natural_key AND o.row_hash = c.row_hash
+            WHERE c.ai_motive <> c.rule_motive {filters}"""
+        with self.lock, self._connect() as db:
+            total = db.execute(f"SELECT count(*) {base}").fetchone()[0]
+            rows = db.execute(f"""SELECT c.source, c.natural_key, c.row_hash, v.occurrence,
+                v.event_date, v.municipality, coalesce(v.category, v.nature), c.rule_motive,
+                c.ai_motive, c.authors, c.motorcycle, c.confidence, c.evidence, c.evidence_found,
+                c.model, o.motive, o.reviewer, v.raw_json {base}
+                ORDER BY c.evidence_found DESC, c.confidence DESC, v.event_date DESC, c.natural_key
+                LIMIT ? OFFSET ?""", [size, (page - 1) * size]).fetchall()
+        items = [{"source": source, "natural_key": natural_key, "row_hash": row_hash,
+                  "occurrence": occurrence, "event_date": str(day), "municipality": city,
+                  "category": category, "rule_motive": rule, "ai_motive": ai, "authors": authors,
+                  "motorcycle": motorcycle, "confidence": round(confidence, 2), "evidence": evidence,
+                  "evidence_found": found, "model": model, "decision": decided, "reviewer": reviewer,
+                  "narratives": [value[:20000] for value in narrative_values(json.loads(raw))]}
+                 for (source, natural_key, row_hash, occurrence, day, city, category, rule, ai,
+                      authors, motorcycle, confidence, evidence, found, model, decided, reviewer,
+                      raw) in rows]
+        return {"items": items, "total": total, "page": page, "size": size}
+
+    def review_motive(self, source: str, natural_key: str, row_hash: str, motive: str | None,
+                      reviewer: str) -> dict:
+        """Grava a motivação conferida; ``None`` reabre e volta a valer a leitura automática."""
+        if motive is not None and motive not in MOTIVES:
+            raise ValueError("Motivação desconhecida")
+        with self.lock, self._connect() as db:
+            current = db.execute("""SELECT 1 FROM record_versions WHERE source = ?
+                AND natural_key = ? AND row_hash = ? AND is_current""",
+                                 [source, natural_key, row_hash]).fetchone()
+            if not current:
+                raise ValueError("Caso alterado após a leitura; atualize a lista")
+            db.execute("DELETE FROM motive_overrides WHERE source = ? AND natural_key = ? AND row_hash = ?",
+                       [source, natural_key, row_hash])
+            if motive is not None:
+                db.execute("INSERT INTO motive_overrides VALUES (?, ?, ?, ?, ?, ?)",
+                           [source, natural_key, row_hash, motive, reviewer, datetime.now(UTC)])
+        return {"source": source, "natural_key": natural_key, "motive": motive}
 
     # ------------------------------------------------- Casos parecidos (embeddings)
 

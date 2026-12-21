@@ -14,6 +14,7 @@ import {
 } from '../services/insights-model'
 import { APP_VERSION } from '../services/version-update'
 import { AnalysisChart } from './AnalysisChart'
+import { NearRepeatTab, OperationsTab, SignalsTab, TerrainTab } from './AdvancedAnalysis'
 
 export const intelligenceTabs = [
   { id: 'alertas', label: 'Alertas' },
@@ -22,6 +23,10 @@ export const intelligenceTabs = [
   { id: 'series', label: 'Possíveis séries' },
   { id: 'relatos', label: 'Leitura dos relatos' },
   { id: 'tendencia', label: 'Tendência e metas' },
+  { id: 'operacoes', label: 'Efeito de operações' },
+  { id: 'risco-terreno', label: 'Risco do terreno' },
+  { id: 'repeticao', label: 'Repetição próxima' },
+  { id: 'sinais', label: 'Sinais antecedentes' },
   { id: 'policiamento', label: 'Policiamento × crime' },
   { id: 'boletim', label: 'Boletim semanal' },
 ] as const
@@ -50,6 +55,10 @@ export function IntelligenceCenter({ municipality, year, canEditGoals, tab, onTa
       {tab === 'series' && <SeriesTab data={data} reference={reference} municipality={municipality} />}
       {tab === 'relatos' && <NarrativeTab data={data} reference={reference} municipality={municipality} />}
       {tab === 'tendencia' && <TrendTab data={data} reference={reference} municipality={municipality} year={year} canEditGoals={canEditGoals} />}
+      {tab === 'operacoes' && <OperationsTab data={data} reference={reference} municipality={municipality} />}
+      {tab === 'risco-terreno' && <TerrainTab data={data} reference={reference} municipality={municipality} />}
+      {tab === 'repeticao' && <NearRepeatTab data={data} reference={reference} municipality={municipality} />}
+      {tab === 'sinais' && <SignalsTab data={data} reference={reference} municipality={municipality} />}
       {tab === 'policiamento' && <PolicingTab data={data} reference={reference} />}
       {tab === 'boletim' && <BulletinTab data={data} reference={reference} aiAllowed={aiAllowed} />}
     </div>}

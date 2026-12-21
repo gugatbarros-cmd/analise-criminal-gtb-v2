@@ -8,19 +8,21 @@
  * Holt e média recente, combinadas em uma projeção conferida por validação retroativa.
  * As projeções são estimativas estatísticas; não substituem a análise humana.
  */
+import { nationalReference, ratePer100k } from './population'
 import { dayDiff, fmt, indicatorRows, monthNames, weekdayNames, weekdayOf, type InsightFact } from './insights-model'
 
-export type YearLine = { year: number; total: number; samePeriod: number; change: number | null; index: number | null }
+export type YearLine = { year: number; total: number; samePeriod: number; change: number | null; index: number | null; rate: number | null }
 export type Trend = { annualChange: number; low: number; high: number; p: number; dispersion: number; significant: boolean; direction: 'queda' | 'alta' | 'estável' }
 export type MannKendall = { s: number; z: number; p: number; direction: 'queda' | 'alta' | 'sem tendência' }
 export type MethodForecast = { id: 'poisson' | 'holt' | 'media'; label: string; value: number }
 export type Forecast = { year: number; value: number; low: number; high: number; methods: MethodForecast[]; monthly: { month: number; value: number }[] }
 export type Backtest = { year: number; actual: number; predicted: number; error: number; methods: MethodForecast[] }
 export type MethodScore = { id: MethodForecast['id']; label: string; error: number; weight: number }
-export type CityLine = { city: string; years: number[]; ytd: number; ytdPrevious: number; fiveYearChange: number | null; trend: number | null; closing: number; next: number; direction: 'queda' | 'alta' | 'estável' }
+export type CityLine = { city: string; rate: number | null; years: number[]; ytd: number; ytdPrevious: number; fiveYearChange: number | null; trend: number | null; closing: number; next: number; direction: 'queda' | 'alta' | 'estável' }
 export type Distribution = { name: string; first: number; last: number; window: number; share: number }
 export type MviForecastStudy = {
   reference: string; city: string; currentYear: number; years: number[]; total: number
+  rate: { mean: number | null; closing: number | null; next: number | null; national: typeof nationalReference }
   lines: YearLine[]; current: YearLine; currentRank: number
   fiveYearChange: number | null; cagr: number | null; mean: number; deviation: number
   quinquennium: { current: number; previous: number; change: number | null; previousYears: [number, number] }
@@ -246,12 +248,12 @@ export function mviForecastStudy(all: InsightFact[], reference: string, city = '
 
   const lineFor = (year: number, previous: number | null, base: number): YearLine => {
     const total = yearTotal(year)
-    return { year, total, samePeriod: sameUntil(year), change: previous === null ? null : percent(previous, total), index: base ? round(total / base * 100) : null }
+    return { year, total, samePeriod: sameUntil(year), change: previous === null ? null : percent(previous, total), index: base ? round(total / base * 100) : null, rate: ratePer100k(total, city) }
   }
   const base = yearTotal(years[0])
   const lines = years.map((year, index) => lineFor(year, index ? yearTotal(years[index - 1]) : (year - 1 >= firstYear ? yearTotal(year - 1) : null), base))
   const currentTotal = yearClosed ? yearTotal(currentYear) : sameUntil(currentYear)
-  const current: YearLine = { year: currentYear, total: currentTotal, samePeriod: currentTotal, change: percent(sameUntil(currentYear - 1), currentTotal), index: null }
+  const current: YearLine = { year: currentYear, total: currentTotal, samePeriod: currentTotal, change: percent(sameUntil(currentYear - 1), currentTotal), index: null, rate: null }
   const annual = years.map(yearTotal)
   const samePeriods = years.map(sameUntil)
   const currentRank = 1 + samePeriods.filter(value => value < currentTotal).length
@@ -356,11 +358,12 @@ export function mviForecastStudy(all: InsightFact[], reference: string, city = '
     const nextValue = mean([holt([...cityYears.slice(1), cityClosing]), mean([...cityYears.slice(-2), cityClosing])])
     const se = cityFit ? Math.sqrt(cityFit.varB) : 0
     const cityDirection = cityFit && se ? direction(Math.exp(cityFit.b - 1.96 * se) - 1, Math.exp(cityFit.b + 1.96 * se) - 1) : 'estável'
-    return { city: name, years: cityYears, ytd, ytdPrevious, fiveYearChange: percent(cityYears[0], cityYears[span - 1]), trend: cityTrend === null ? null : round(cityTrend), closing: round(cityClosing), next: round(nextValue), direction: cityDirection }
+    return { city: name, rate: ratePer100k(mean(cityYears), name), years: cityYears, ytd, ytdPrevious, fiveYearChange: percent(cityYears[0], cityYears[span - 1]), trend: cityTrend === null ? null : round(cityTrend), closing: round(cityClosing), next: round(nextValue), direction: cityDirection }
   }).filter(item => sum(item.years) + item.ytd > 0).sort((a, b) => sum(b.years) - sum(a.years) || a.city.localeCompare(b.city, 'pt-BR'))
 
   const study: MviForecastStudy = {
     reference, city, currentYear, years, total: windowTotal, lines, current, currentRank,
+    rate: { mean: ratePer100k(mean(annual), city), closing: ratePer100k(closing.value, city), next: nextRaw ? ratePer100k(nextRaw.value, city) : null, national: nationalReference },
     fiveYearChange: percent(annual[0], annual[span - 1]),
     cagr: annual[0] > 0 && annual[span - 1] > 0 ? round((Math.pow(annual[span - 1] / annual[0], 1 / (span - 1)) - 1) * 100) : null,
     mean: round(mean(annual)), deviation: round(Math.sqrt(sum(annual.map(value => (value - mean(annual)) ** 2)) / Math.max(1, span - 1))),
@@ -413,6 +416,8 @@ export function findings(study: MviForecastStudy): string[] {
     if (study.next.value > reference && reference < study.mean)
       out.push(`${study.next.year - 1} ficou abaixo do padrão dos cinco anos. Os métodos tendem a supor retorno parcial à média: manter o resultado exige sustentar as ações que levaram à redução.`)
   }
+  if (study.rate.mean !== null)
+    out.push(`Taxa média de ${first}–${last}: ${fmt(study.rate.mean, 1)} vítimas por 100 mil habitantes ao ano${study.rate.closing !== null && current.year > last ? `; ${current.year} deve fechar em ${fmt(study.rate.closing, 1)}` : ''}. Referência: ${study.rate.national.label}, ${fmt(study.rate.national.rate, 1)}.`)
   const peaks = [...study.seasonality].sort((a, b) => b.index - a.index).filter(item => item.index >= 1.15).slice(0, 3)
   if (peaks.length) out.push(`Sazonalidade: ${peaks.map(item => `${monthLabel(item.month)} (${fmt(item.index, 2)}× a média)`).join(', ')} concentram mais vítimas no período.`)
   const weekday = [...study.weekdays].sort((a, b) => b.total - a.total)[0]
@@ -422,7 +427,11 @@ export function findings(study: MviForecastStudy): string[] {
   const up = study.cities.filter(item => (item.fiveYearChange === null || item.fiveYearChange > 0) && item.years[item.years.length - 1] >= 3).sort((a, b) => (b.years[b.years.length - 1] - b.years[0]) - (a.years[a.years.length - 1] - a.years[0]))
   if (!study.city && down.length) out.push(`Reduções entre ${first} e ${last}: ${down.slice(0, 3).map(item => `${item.city} (${item.years[0]}→${item.years[item.years.length - 1]})`).join(', ')}.`)
   if (!study.city && up.length) out.push(`Aumentos entre ${first} e ${last}: ${up.slice(0, 3).map(item => `${item.city} (${item.years[0]}→${item.years[item.years.length - 1]})`).join(', ')}.`)
+  const motives = study.tags.filter(item => item.name.startsWith('Motivação: ') && item.name !== 'Motivação: Não identificada')
+  if (motives.length) out.push(`Motivação provável identificada: ${motives.slice(0, 3).map(item => `${item.name.slice(11).toLowerCase()} (${item.window})`).join(', ')}; sem motivação identificada: ${study.tags.find(item => item.name === 'Motivação: Não identificada')?.window ?? 0} de ${study.total}.`)
+  const background = study.tags.filter(item => item.name.startsWith('Antecedente: ') && item.name !== 'Antecedente: nada constatado')
+  if (background.length) out.push(`Antecedente das vítimas (NEAC): ${background.slice(0, 3).map(item => `${item.name.slice(13)} (${fmt(item.share, 1)}%)`).join(', ')}.`)
   const firearm = study.tags.find(item => item.name === 'Arma de fogo')
-  if (firearm) out.push(`Arma de fogo aparece em ${fmt(firearm.share, 1)}% das vítimas do período (${firearm.first} em ${first}; ${firearm.last} em ${last}), conforme marcadores do relato.`)
+  if (firearm) out.push(`Arma de fogo aparece em ${fmt(firearm.share, 1)}% das vítimas do período (${firearm.first} em ${first}; ${firearm.last} em ${last}), conforme o meio informado no NEAC ou no relato.`)
   return out
 }

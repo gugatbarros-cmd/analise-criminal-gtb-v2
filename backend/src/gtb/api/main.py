@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from gtb.ai.assistant import draft as ai_draft
 from gtb.ai.assistant import interpret as ai_interpret
 from gtb.ai.assistant import rewrite as ai_rewrite
+from gtb.ai.motives import MotiveJob
 from gtb.ai.narratives import NarrativeJob
 from gtb.ai.ollama import OllamaClient, OllamaError, OllamaUnavailable, suggested_model
 from gtb.ai.similar import EmbeddingJob, suggested_embedding_model
@@ -45,7 +46,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.175"
+APP_VERSION = "0.1.176"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -246,6 +247,11 @@ class NarrativeInstrumentRequest(BaseModel):
     instrument: str | None = None
 
 
+class MotiveReviewRequest(BaseModel):
+    row_hash: str
+    motive: str | None = None
+
+
 class AssistantInterpretRequest(BaseModel):
     question: str
     reference: str
@@ -311,7 +317,7 @@ async def authorize(request: Request, call_next):
         response = await call_next(request)
     elif demo_mode():
         if request.method != "GET" or path.startswith(("/auth/", "/audit/", "/ai/", "/assistant/", "/mvi/cad/reviews", "/cad/iml", "/esaj/",
-                                                         "/map/location-reviews")):
+                                                         "/map/location-reviews", "/links/", "/domestic/risk")):
             return JSONResponse({"detail": "Demonstração somente para consulta"}, status_code=403)
         response = await call_next(request)
     elif path in {"/auth/login", "/auth/setup"}:
@@ -425,7 +431,7 @@ def system_busy() -> bool:
     """Importação, sessão CAD ou leitura do eSAJ em execução, ou atualização já em andamento."""
     with update_lock:
         running = end_if_stuck(update_process, update_started_at)
-    return (running or bool(active_data_operations) or cad_busy() or esaj_busy() or narrative_job.running()
+    return (running or bool(active_data_operations) or cad_busy() or esaj_busy() or narrative_job.running() or motive_job.running()
             or embedding_job.running())
 
 
@@ -1537,6 +1543,7 @@ def review_map_location(source: str, natural_key: str, body: MapLocationReviewRe
 
 
 narrative_job = NarrativeJob(store)
+motive_job = MotiveJob(store)
 
 
 def ollama_client() -> OllamaClient:
@@ -1619,6 +1626,64 @@ def review_narrative(source: str, natural_key: str, body: NarrativeInstrumentReq
     cloud_sync.start()
     cloud_sync.wake.set()
     return result
+
+
+@app.get('/ai/motives/status', dependencies=ADMIN_ONLY)
+def motive_status() -> dict:
+    return {"job": motive_job.status(), "summary": store.ai_motive_summary()}
+
+
+@app.post('/ai/motives/classify', dependencies=ADMIN_ONLY)
+def classify_motives(body: AiClassifyRequest) -> dict:
+    if body.limit is not None and not 1 <= body.limit <= 100_000:
+        raise HTTPException(422, "Limite inválido.")
+    try:
+        model = ai_model(ollama_client().models())
+    except (OllamaUnavailable, OllamaError) as error:
+        raise HTTPException(503, str(error)) from error
+    if not model:
+        raise HTTPException(503, "Nenhum modelo instalado no Ollama. Instale um, por exemplo: ollama pull qwen3.5:4b")
+    try:
+        return motive_job.start(model, body.limit)
+    except RuntimeError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@app.post('/ai/motives/cancel', dependencies=ADMIN_ONLY)
+def cancel_motives() -> dict:
+    return motive_job.cancel()
+
+
+@app.get('/ai/motives/reviews', dependencies=ADMIN_ONLY)
+def motive_reviews(page: int = Query(1, ge=1), size: int = Query(10, ge=1, le=50),
+                   status: str = 'pending') -> dict:
+    try:
+        return store.ai_motive_reviews(page, size, status)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.post('/ai/motives/reviews/{source}/{natural_key}', dependencies=ADMIN_ONLY)
+def review_motive(source: str, natural_key: str, body: MotiveReviewRequest, request: Request) -> dict:
+    try:
+        result = store.review_motive(source, natural_key, body.row_hash, body.motive,
+                                     request.state.user['username'])
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    cloud_sync.start()
+    cloud_sync.wake.set()
+    return result
+
+
+# Vínculos e risco doméstico usam nomes, telefones e endereços: só local, só administrador.
+@app.get('/links/analysis', dependencies=ADMIN_ONLY)
+def link_analysis(municipality: str | None = None) -> dict:
+    return store.link_analysis(municipality)
+
+
+@app.get('/domestic/risk', dependencies=ADMIN_ONLY)
+def domestic_risk_cases(municipality: str | None = None) -> dict:
+    return store.domestic_risk_cases(municipality)
 
 
 def assistant_model() -> str:

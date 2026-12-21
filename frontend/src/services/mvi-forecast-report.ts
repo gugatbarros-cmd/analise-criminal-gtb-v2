@@ -1,5 +1,6 @@
 /** Relatório imprimível do estudo criminal e de projeção do MVI NEAC. */
 import { fmt } from './insights-model'
+import { populationSource } from './population'
 import { dayLabel, monthLabel, percent, signed, type MviForecastStudy } from './mvi-forecast-model'
 
 const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
@@ -58,8 +59,8 @@ export function mviForecastHtml(study: MviForecastStudy, version: string): strin
   const first = years[0], last = years[years.length - 1]
   const partial = current.year > last
   const scope = study.city || '10º BPM (todos os municípios)'
-  const annualRows = lines.map(line => `<tr>${cell(line.year)}${cell(line.total)}${cell(signed(line.change), tone(line.change))}${cell(line.index === null ? '—' : fmt(line.index, 1))}${cell(line.samePeriod)}${cell(signed(percent(line.samePeriod, current.total)), tone(percent(line.samePeriod, current.total)))}</tr>`)
-  if (partial) annualRows.push(`<tr class="highlight">${cell(`${current.year} (até ${dayLabel(study.reference)})`)}${cell(current.total)}${cell(signed(current.change), tone(current.change))}${cell('—')}${cell(current.total)}${cell('—')}</tr>`)
+  const annualRows = lines.map(line => `<tr>${cell(line.year)}${cell(line.total)}${cell(line.rate === null ? '—' : fmt(line.rate, 1))}${cell(signed(line.change), tone(line.change))}${cell(line.index === null ? '—' : fmt(line.index, 1))}${cell(line.samePeriod)}${cell(signed(percent(line.samePeriod, current.total)), tone(percent(line.samePeriod, current.total)))}</tr>`)
+  if (partial) annualRows.push(`<tr class="highlight">${cell(`${current.year} (até ${dayLabel(study.reference)})`)}${cell(current.total)}${cell(study.rate.closing === null ? '—' : `${fmt(study.rate.closing, 1)} (proj.)`)}${cell(signed(current.change), tone(current.change))}${cell('—')}${cell(current.total)}${cell('—')}</tr>`)
   const tools = [
     ['Variação ' + first + ' → ' + last, signed(study.fiveYearChange), 'Diferença entre o primeiro e o último ano completo.'],
     ['Taxa média anual composta', signed(study.cagr), 'Ritmo anual equivalente entre os extremos.'],
@@ -70,7 +71,7 @@ export function mviForecastHtml(study: MviForecastStudy, version: string): strin
     ...(study.mannKendall ? [['Teste de Mann-Kendall (mensal)', `Z = ${fmt(study.mannKendall.z, 2)} · p = ${fmt(study.mannKendall.p, 3)}`, study.mannKendall.direction === 'sem tendência' ? 'Sem tendência monotônica confirmada a 5%.' : `Tendência de ${study.mannKendall.direction} confirmada a 5%.`]] : []),
   ].map(([name, value, note]) => `<tr>${cell(name)}<td><strong>${esc(value)}</strong></td>${cell(note)}</tr>`)
   const months = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
-  const cityRows = study.cities.map(item => `<tr>${cell(item.city)}${item.years.map(value => cell(value)).join('')}${cell(signed(item.fiveYearChange, 0), tone(item.fiveYearChange))}${partial ? cell(`${item.ytdPrevious} → ${item.ytd}`, tone(item.ytd - item.ytdPrevious)) : ''}${cell(item.trend === null ? '—' : signed(item.trend))}${cell(fmt(item.next, 1))}</tr>`)
+  const cityRows = study.cities.map(item => `<tr>${cell(item.city)}${item.years.map(value => cell(value)).join('')}${cell(item.rate === null ? '—' : fmt(item.rate, 1))}${cell(signed(item.fiveYearChange, 0), tone(item.fiveYearChange))}${partial ? cell(`${item.ytdPrevious} → ${item.ytd}`, tone(item.ytd - item.ytdPrevious)) : ''}${cell(item.trend === null ? '—' : signed(item.trend))}${cell(fmt(item.next, 1))}</tr>`)
   const distribution = (items: MviForecastStudy['tags']) => items.map(item => `<tr>${cell(item.name)}${cell(item.first)}${cell(item.last)}${cell(signed(percent(item.first, item.last), 0), tone(percent(item.first, item.last)))}${cell(item.window)}${cell(`${fmt(item.share, 1)}%`)}</tr>`)
   const peakBands = [...study.bands].sort((a, b) => b.total - a.total)
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Estudo e projeção MVI NEAC ${first}–${study.next?.year || last}</title><style>
@@ -81,6 +82,7 @@ export function mviForecastHtml(study: MviForecastStudy, version: string): strin
 <p>Fonte: <strong>NEAC</strong> (vítimas elegíveis). Recorte: <strong>${esc(scope)}</strong>. Período de estudo: <strong>${first} a ${last}</strong>${partial ? ` e ${current.year} até <strong>${dayLabel(study.reference)}</strong>` : ''}. Emitido em ${esc(new Date().toLocaleDateString('pt-BR'))}.</p>
 <div class="kpis">
 <article><span>Vítimas ${first}–${last}</span><strong>${study.total}</strong><small>média ${fmt(study.mean, 1)}/ano</small></article>
+${study.rate.mean !== null ? `<article><span>Taxa média por 100 mil</span><strong>${fmt(study.rate.mean, 1)}</strong><small>Brasil 2025 (homicídios): ${fmt(study.rate.national.rate, 1)}</small></article>` : ''}
 <article><span>Variação ${first} → ${last}</span><strong class="${tone(study.fiveYearChange)}">${esc(signed(study.fiveYearChange))}</strong><small>${lines[0].total} → ${lines[lines.length - 1].total}</small></article>
 ${partial ? `<article><span>${current.year} × mesmo período ${current.year - 1}</span><strong class="${tone(current.change)}">${esc(signed(current.change))}</strong><small>${lines[lines.length - 1].samePeriod} → ${current.total}</small></article>
 <article><span>Fechamento projetado ${current.year}</span><strong>${fmt(study.closing.value, 0)}</strong><small>faixa ${fmt(study.closing.low, 0)}–${fmt(study.closing.high, 0)}</small></article>` : ''}
@@ -90,8 +92,8 @@ ${study.quinquennium.change !== null ? `<article><span>Quinquênio × anterior</
 </div>
 <h2>1. Síntese</h2><ol>${study.findings.map(item => `<li>${esc(item)}</li>`).join('')}</ol>
 <h2>2. Evolução dos últimos cinco anos</h2>${annualChart(study)}
-${table(['Ano', 'Vítimas', 'Variação a/a', `Índice (${first} = 100)`, `Até ${dayLabel(study.reference).slice(0, 5)}`, `${current.year} × mesmo período`], annualRows)}
-<p class="note">A coluna “Até ${dayLabel(study.reference).slice(0, 5)}” conta cada ano de 1º de janeiro até o mesmo dia e mês da última data da base, para comparar períodos equivalentes.</p>
+${table(['Ano', 'Vítimas', 'Taxa/100 mil', 'Variação a/a', `Índice (${first} = 100)`, `Até ${dayLabel(study.reference).slice(0, 5)}`, `${current.year} × mesmo período`], annualRows)}
+<p class="note">Taxa por 100 mil habitantes com a população do ${esc(populationSource)}. Referência: ${esc(study.rate.national.label)} = ${fmt(study.rate.national.rate, 1)} (${esc(study.rate.national.source)}); o MVI inclui também latrocínio e lesão corporal seguida de morte. A coluna “Até ${dayLabel(study.reference).slice(0, 5)}” conta cada ano de 1º de janeiro até o mesmo dia e mês da última data da base, para comparar períodos equivalentes.</p>
 ${study.quinquennium.change !== null ? `<h3>Quinquênio atual × anterior</h3>${table(['Período', 'Vítimas', 'Média anual'], [`<tr>${cell(`${study.quinquennium.previousYears[0]}–${study.quinquennium.previousYears[1]}`)}${cell(study.quinquennium.previous)}${cell(fmt(study.quinquennium.previous / years.length, 1))}</tr>`, `<tr>${cell(`${first}–${last}`)}${cell(study.quinquennium.current)}${cell(fmt(study.quinquennium.current / years.length, 1))}</tr>`, `<tr class="highlight">${cell('Variação')}${cell(signed(study.quinquennium.change), tone(study.quinquennium.change))}${cell('')}</tr>`])}` : ''}
 <h2>3. Ferramentas de tendência</h2>${table(['Ferramenta', 'Resultado', 'Leitura'], tools)}
 <p class="note">Regressão de Poisson com exposição em dias sobre ${years.length * 12}+ meses: modela contagens pequenas melhor que a reta comum. O teste de Mann-Kendall não depende de distribuição e confirma ou não uma tendência monotônica. Quando as duas ferramentas divergem, a tendência deve ser lida como indicativa.</p>
@@ -107,10 +109,18 @@ ${table(['', ...months], [`<tr><th>Média/mês</th>${study.seasonality.map(item 
 <div>${table(['Dia da semana', 'Vítimas', '%'], study.weekdays.map(item => `<tr>${cell(item.name)}${cell(item.total)}${cell(`${fmt(item.total / Math.max(1, study.total) * 100, 1)}%`)}</tr>`))}</div>
 <div>${table(['Faixa horária', 'Vítimas'], peakBands.slice(0, 7).map(item => `<tr>${cell(item.name)}${cell(item.total)}</tr>`))}<p class="note">Hora informada em ${study.hourCoverage.valid} de ${study.hourCoverage.total} vítimas (${fmt(study.hourCoverage.valid / Math.max(1, study.hourCoverage.total) * 100, 1)}%).</p></div>
 </div>
-${study.city ? '' : `<h2>6. Municípios</h2>${table(['Município', ...years.map(String), `${first}→${last}`, ...(partial ? [`${current.year - 1}→${current.year} (mesmo período)`] : []), 'Tendência a.a.', `Projeção ${study.next?.year || ''}`], cityRows)}<p class="note">Em municípios com poucas vítimas por ano, percentuais e tendências oscilam muito: use as contagens absolutas como referência principal.</p>`}
+${study.city ? '' : `<h2>6. Municípios</h2>${table(['Município', ...years.map(String), 'Taxa média/100 mil', `${first}→${last}`, ...(partial ? [`${current.year - 1}→${current.year} (mesmo período)`] : []), 'Tendência a.a.', `Projeção ${study.next?.year || ''}`], cityRows)}<p class="note">A taxa média permite comparar municípios de tamanhos diferentes. Em municípios com poucas vítimas por ano, percentuais e tendências oscilam muito: use as contagens absolutas como referência principal.</p>`}
 <h2>${study.city ? 6 : 7}. Perfil dos fatos</h2>
 ${table(['Classificação', first.toString(), last.toString(), 'Variação', `${first}–${last}`, '% do período'], distribution(study.categories))}
-${study.tags.length ? table(['Marcador no relato', first.toString(), last.toString(), 'Variação', `${first}–${last}`, '% do período'], distribution(study.tags)) + '<p class="note">Marcadores são termos explícitos encontrados no relato e nos campos de meio empregado; uma vítima pode ter mais de um.</p>' : ''}
+${(() => {
+  const strip = (prefix: string) => study.tags.filter(item => item.name.startsWith(prefix)).map(item => ({ ...item, name: item.name.slice(prefix.length) }))
+  const general = study.tags.filter(item => !item.name.startsWith('Motivação: ') && !item.name.startsWith('Antecedente: '))
+  const headers = (title: string) => [title, first.toString(), last.toString(), 'Variação', `${first}–${last}`, '% do período']
+  return (general.length ? table(headers('Meio, ambiente e dinâmica'), distribution(general)) : '')
+    + (strip('Motivação: ').length ? table(headers('Motivação provável'), distribution(strip('Motivação: '))) : '')
+    + (strip('Antecedente: ').length ? table(headers('Antecedente da vítima (NEAC)'), distribution(strip('Antecedente: '))) : '')
+    + (study.tags.length ? '<p class="note">Meio e ambiente vêm das colunas do NEAC ou de termos explícitos do relato. A motivação segue a decisão do analista, a leitura da IA local comprovada por trecho do relato ou termos explícitos; “Não identificada” indica falta de informação, não ausência de motivo. O antecedente é o registrado pelo NEAC. Uma vítima pode ter mais de um marcador.</p>' : '')
+})()}
 <h2>${study.city ? 7 : 8}. Recomendações para o planejamento</h2><ul>${recommendations(study).map(item => `<li>${esc(item)}</li>`).join('')}</ul>
 <h2>${study.city ? 8 : 9}. Limitações</h2><ul>
 <li>Contagem por vítima elegível da planilha NEAC; o total não deve ser somado ao MVI CAD.</li>

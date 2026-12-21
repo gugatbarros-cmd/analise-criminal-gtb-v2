@@ -44,7 +44,7 @@ def mvi_instrument(value: str) -> str:
     if re.search(r"arma de fogo|pistola|revolver|espingarda|garrucha|fuzil|carabina|"
                  r"submetralhadora|\bdisparo\b|\btiro\b|\bpaf\b", text):
         return "Arma de fogo"
-    if re.search(r"arma branca|perfuro.?cortante|perfurante|\bfaca\b|\bfacao\b|"
+    if re.fullmatch(r"(?:a\.?\s*)?branca", text) or re.search(r"arma branca|perfuro.?cortante|perfurante|\bfaca\b|\bfacao\b|"
                  r"canivete|punhal|foice|machado|estilete|tesoura", text):
         return "Arma branca"
     if re.search(r"objeto contundente|instrumento contundente|contundente|paulada|"

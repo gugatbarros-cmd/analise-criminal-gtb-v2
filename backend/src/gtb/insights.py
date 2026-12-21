@@ -9,11 +9,12 @@ sobre estes fatos, no aplicativo local e na consulta online.
 import json
 import re
 
+from gtb.indicators.dynamics import chosen_motive, neac_markers, record_rule_motive
 from gtb.indicators.mvi_narrative import infer_narrative_instrument, narrative_values
 from gtb.indicators.mvi_time import _hour, mvi_hour
 from gtb.indicators.rules import key, plain
 from gtb.indicators.teams import canonical_team, team_complexity, team_field, team_group
-from gtb.ingestion.adapters.normalize import pick
+from gtb.ingestion.adapters.normalize import pick, structured_instrument
 from gtb.map_location import incident_location
 from gtb.rural_location import occurrence_places, refine_neighborhood, unify_spellings
 
@@ -57,27 +58,48 @@ def incident_neighborhood(source: str, row: dict) -> str:
     return "" if source == "mvi_neac" else pick(row, "neighborhood")[:100].strip()
 
 
-def narrative_tags(source: str, row: dict, reviewed: str | None = None) -> list[str]:
+def narrative_tags(source: str, row: dict, reviewed: str | None = None,
+                   motive: str | None = None) -> list[str]:
     if source not in NARRATIVE_SOURCES:
         return []
     text = plain(" ".join([*narrative_values(row), pick(row, "instrument")]))
     tags = {label for label, pattern in TAGS if pattern.search(text)}
-    instrument = (reviewed or infer_narrative_instrument(row)) if source == "mvi_cad" else ""
+    instrument = ""
+    if source in {"mvi_cad", "mvi_neac"}:
+        # Coluna própria primeiro (o NEAC informa PAF, BRANCA...), depois conferência e relato.
+        instrument = structured_instrument(row) or reviewed or infer_narrative_instrument(row)
     if instrument in {"Arma de fogo", "Arma branca"}:
         tags.add(instrument)
+    if source == "mvi_neac":
+        tags.update(neac_markers(row))
+    if motive:
+        tags.add(f"Motivação: {motive}")
     return sorted(tags)
+
+
+def record_motive(source: str, natural_key: str, row_hash: str, indicators, fields: dict,
+                  lookup: dict) -> str | None:
+    """Motivação de MVI e tentativas: decisão humana, IA comprovada ou regra."""
+    if source not in {"mvi_cad", "mvi_neac"} and not (
+            source == "ocorrencias" and "Tentativa de homicídio" in (indicators or [])):
+        return None
+    ai, confidence, found, reviewed = lookup.get((source, natural_key, row_hash), (None, 0, False, None))
+    return chosen_motive(record_rule_motive(fields), (ai, confidence or 0, bool(found)) if ai else None,
+                         reviewed)
 
 
 def insights_dataset(store) -> dict:
     with store.lock, store._connect() as db:
         records = db.execute("""SELECT v.source,v.event_date,v.municipality,v.nature,v.category,
-            v.eligible,v.indicators,v.raw_json,m.latitude,m.longitude,o.instrument,v.occurrence
+            v.eligible,v.indicators,v.raw_json,m.latitude,m.longitude,o.instrument,v.occurrence,
+            v.natural_key,v.row_hash
             FROM record_versions v LEFT JOIN narrative_instrument_overrides o
               ON v.source = o.source AND v.natural_key = o.natural_key AND v.row_hash = o.row_hash LEFT JOIN map_location_overrides m
               ON v.source = m.source AND v.natural_key = m.natural_key AND v.row_hash = m.row_hash
             WHERE v.is_current ORDER BY v.source,v.event_date,v.natural_key""").fetchall()
         updated = db.execute("SELECT max(imported_at) FROM import_batches").fetchone()[0]
         goals = store.goals()
+    motives = store.motive_lookup() if hasattr(store, "motive_lookup") else {}
     parsed = [json.loads(record[7]) for record in records]
     places = occurrence_places((record[11], fields) for record, fields in zip(records, parsed)
                                if record[0] == "ocorrencias")
@@ -88,7 +110,8 @@ def insights_dataset(store) -> dict:
         for record, fields, wanted in zip(records, parsed, located)])
     groups: dict[tuple, dict] = {}
     for (source, day, city, nature, category, eligible, indicators, _raw, manual_lat, manual_lon,
-         reviewed, _occurrence), fields, wanted, refined in zip(records, parsed, located, neighborhoods):
+         reviewed, _occurrence, natural_key, row_hash), fields, wanted, refined in zip(
+            records, parsed, located, neighborhoods):
         hour = record_hour(fields)
         street = neighborhood = ""
         latitude = longitude = None
@@ -103,7 +126,9 @@ def insights_dataset(store) -> dict:
         if source == "guarnicoes":
             group = team_group(canonical_team(team_field(fields, "team")))
             points = team_complexity(nature or "", pick(fields, "solution"))[0]
-        tags = narrative_tags(source, fields, reviewed) if eligible else []
+        tags = (narrative_tags(source, fields, reviewed,
+                               record_motive(source, natural_key, row_hash, indicators, fields, motives))
+                if eligible else [])
         identity = (source, day.isoformat(), hour, city, neighborhood, street, latitude, longitude,
                     nature or "", category or "", eligible, tuple(sorted(indicators)), group,
                     tuple(tags))
