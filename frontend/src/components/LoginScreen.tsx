@@ -4,7 +4,7 @@ import { isCloud } from '../services/cloud'
 import { useGreeting } from '../services/greeting'
 
 /** Duração da confirmação de acesso: curta, para não atrasar a entrada; mínima com movimento reduzido. */
-export const CONFIRM_MS = 1300
+export const CONFIRM_MS = 2800
 export const CONFIRM_REDUCED_MS = 450
 const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 /** Nome exibido na confirmação: no acesso online por e-mail, só a parte antes do @. */

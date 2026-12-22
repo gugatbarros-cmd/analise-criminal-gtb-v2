@@ -12,10 +12,10 @@ describe('confirmação de acesso', () => {
     expect(renderToStaticMarkup(<AccessConfirmed name="admin" setup />)).toContain('Conta criada')
   })
 
-  it('usa só a parte do e-mail antes do @ e mantém a espera curta', () => {
+  it('usa só a parte do e-mail antes do @ e mantém a espera curta para ver a animação', () => {
     expect(welcomeName('fulano.sintetico@exemplo.com')).toBe('fulano.sintetico')
     expect(welcomeName('analista')).toBe('analista')
-    expect(CONFIRM_MS).toBeLessThanOrEqual(1500)
+    expect(CONFIRM_MS).toBeLessThanOrEqual(3000)
     expect(CONFIRM_REDUCED_MS).toBeLessThan(CONFIRM_MS)
   })
 })

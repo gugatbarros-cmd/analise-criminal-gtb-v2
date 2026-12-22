@@ -1,7 +1,15 @@
-# Andamento da implantação — 21/12/2026
+# Andamento da implantação — 22/12/2026
 
-> **Resumo atual (0.1.178).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.179).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Passagem do login mais lenta — 0.1.179
+
+**Pedido.** Deixar a passagem do login para o sistema mais lenta, para ver melhor a animação.
+
+**Como ficou.** A confirmação de acesso passa de 1,3 s para 2,8 s: o círculo, o sinal de confirmado, o nome e a mensagem aparecem cerca de duas vezes mais devagar, e a marca do GTB sai depois. Com a opção de reduzir movimento do Windows, a espera continua curta (0,45 s).
+
+**Validação.** Teste da tela de login (duração até 3 s e espera reduzida menor que a normal) e build.
 
 ## Confirmação das MVI do NEAC no CAD — 0.1.178
 
