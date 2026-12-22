@@ -12,7 +12,7 @@ export function MviAnalysis({ source, year, municipality }: {
   const label = source === 'mvi_cad' ? 'MVI CAD' : 'MVI NEAC'
   return <section className="panel" aria-label={`Perfil ${label}`}>
     <div className="section-head"><div><p className="eyebrow">Vítimas elegíveis · fonte independente</p><h2>Perfil {label}</h2></div><span>Filtros mestres de ano e município</span></div>
-    <p className="muted">Os totais e distribuições vêm somente de {label}. Os filtros da lista individual acima permanecem próprios daquela lista. O meio empregado prioriza campos estruturados e, quando não há meio válido, procura evidência afirmativa no relato da mesma fonte. A inferência ainda requer conferência humana.</p>
+    <p className="muted">Os totais e distribuições vêm somente de {label}. Os filtros da lista individual acima permanecem próprios daquela lista. O meio empregado prioriza campos estruturados e, quando não há meio válido, procura evidência afirmativa no relato da mesma fonte{source === 'mvi_cad' ? ' e, se não achar, no relato da ocorrência de mesmo número da base geral' : ''}. A inferência ainda requer conferência humana.</p>
     {analysis.isPending && <p className="empty">Carregando perfil MVI…</p>}
     {analysis.isError && <p className="error" role="alert">Não foi possível carregar o perfil {label}.</p>}
     {analysis.data && <>

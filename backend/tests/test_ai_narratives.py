@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from test_imports import cad, csv_bytes
 
-from gtb.ai.narratives import NarrativeJob, classify_narrative, evidence_in_text
+from gtb.ai.narratives import PROMPT_VERSION, NarrativeJob, classify_narrative, evidence_in_text
 from gtb.ai.ollama import OllamaClient, OllamaError, OllamaUnavailable, local_host, suggested_model
 from gtb.api import main
 from gtb.db.store import Store
@@ -110,7 +110,7 @@ def test_invented_evidence_lowers_confidence():
 def test_job_keeps_rules_and_queues_only_disagreements(tmp_path):
     store = Store(tmp_path / "gtb.duckdb")
     seed(store)
-    candidates = store.ai_narrative_candidates("modelo-teste:4b", "meio-v1")
+    candidates = store.ai_narrative_candidates("modelo-teste:4b", PROMPT_VERSION)
     assert [item["natural_key"].split("|")[1] for item in candidates] == ["cad001", "cad002"]
     client = FakeClient(AGREE_AND_DISAGREE)
     # A regra não reconhece "pauladas" no plural; a IA aponta "Outros meios".
@@ -121,7 +121,7 @@ def test_job_keeps_rules_and_queues_only_disagreements(tmp_path):
     assert status["state"] == "done"
     assert (status["processed"], status["agreements"], status["disagreements"]) == (2, 1, 1)
     # Já lidos não voltam para a fila do mesmo modelo.
-    assert store.ai_narrative_candidates("modelo-teste:4b", "meio-v1") == []
+    assert store.ai_narrative_candidates("modelo-teste:4b", PROMPT_VERSION) == []
     assert store.ai_narrative_summary() == {"classified": 2, "agreements": 1, "pending": 1,
                                             "reviewed": 0}
     # A sugestão da IA sozinha não altera o indicador.

@@ -38,7 +38,14 @@ GRID_SOURCES = {"drogas", "armas", "mvi_cad", "apreendidos"}
 GRADES = {"drogas": "drogas", "armas": "armas", "mvi_cad": "mvi_cad", "apreendidos": "armas"}
 JOBS = {"import", "iml", "menu", "seized", "live", "session", "auto"}
 # Bases que o dashboard mantém atualizadas sozinho; o NEAC continua só na importação manual.
-AUTO_SOURCES = ("ocorrencias", "drogas", "armas", "mvi_cad")
+# O MVI CAD vem logo depois das ocorrências por ser o indicador principal; cada base roda por
+# conta própria, e a falha de uma não impede as seguintes.
+AUTO_SOURCES = ("ocorrencias", "mvi_cad", "drogas", "armas")
+SOURCE_NAMES = {"ocorrencias": "ocorrências", "drogas": "drogas", "armas": "armas", "mvi_cad": "MVI CAD"}
+# Telas do CAD que informam consulta sem resultado (texto visível, sem acentos e em maiúsculas).
+EMPTY_GRID_PATTERN = (r"NENHUM (REGISTRO|RESULTADO|DADO)|NENHUMA INFORMACAO|"
+                      r"NAO (HA|EXISTEM?|FORAM ENCONTRADOS?) (REGISTROS?|RESULTADOS?|DADOS)|"
+                      r"REGISTROS? NAO ENCONTRADOS?|SEM REGISTROS")
 # A atualização automática relê alguns dias antes da última importação (registros corrigidos no CAD)
 # e nunca pede mais que este intervalo de uma vez.
 AUTO_OVERLAP_DAYS = 7
@@ -102,6 +109,8 @@ class CadImportManager:
         self.quiet = False
         self.menu_file = data_dir / "cad-menu.json"
         self.seized_file = data_dir / "cad-seized.json"
+        # Dia da última consulta sem registros de cada base (ex.: semana sem armas apreendidas).
+        self.checked_file = data_dir / "cad-consultas-vazias.json"
         # Cookies da sessão do CAD, criptografados pelo Windows (DPAPI) para esta conta do Windows.
         self.session_file = data_dir / "cad-sessao.json"
         self.token_sent = False
@@ -499,7 +508,7 @@ class CadImportManager:
             self.live.configure(True, self.live.interval_minutes, self.live.business_hours_only)
         if self.live.due(datetime.now()) and not self._run_live(page):
             return False
-        plan = auto_update_plan(self.store.last_import_days(AUTO_SOURCES), today)
+        plan = auto_update_plan(self.last_update_days(AUTO_SOURCES), today)
         missing = (" Sem importação anterior de " + ", ".join(plan["missing"]) +
                    ": faça a primeira carga em Importações.") if plan["missing"] else ""
         if not plan["sources"]:
@@ -521,15 +530,37 @@ class CadImportManager:
         try:
             sources = sources or ["ocorrencias"]
             totals = {"row_count": 0, "inserted": 0, "updated": 0, "quarantined": 0,
-                      "repeated": True, "sources": []}
+                      "repeated": True, "sources": [], "empty": [], "failed": {}}
             for source in sources:
-                result = self._download_and_import(page, start_date, end_date, source)
+                try:
+                    result = self._download_and_import(page, start_date, end_date, source)
+                except (PlaywrightError, ValueError, OSError, TimeoutError) as error:
+                    if self._session_lost(page) or self.stop.is_set():
+                        raise
+                    # Uma base com problema não impede as seguintes: o motivo vai na mensagem final.
+                    totals["failed"][source] = str(error)[:200]
+                    continue
                 for key in ("row_count", "inserted", "updated", "quarantined"):
                     totals[key] += result[key]
                 totals["repeated"] = totals["repeated"] and result["repeated"]
                 totals["sources"].append(source)
-            message = "Importação do CAD concluída: " + ", ".join(sources) + "."
-            if "mvi_cad" in sources:
+                if result.get("empty"):
+                    totals["empty"].append(source)
+            failed = totals["failed"]
+            if not totals["sources"]:
+                self._set("error", "Importação do CAD não concluída. " + " ".join(
+                    SOURCE_NAMES.get(source, source) + ": " + reason for source, reason in failed.items()),
+                    totals, progress=100)
+                return True
+            message = "Importação do CAD concluída: " + ", ".join(
+                SOURCE_NAMES.get(source, source) for source in totals["sources"]) + "."
+            if totals["empty"]:
+                message += " Sem registros no período: " + ", ".join(
+                    SOURCE_NAMES.get(source, source) for source in totals["empty"]) + "."
+            if failed:
+                message += " Não concluída: " + "; ".join(
+                    SOURCE_NAMES.get(source, source) + " (" + reason + ")" for source, reason in failed.items()) + "."
+            if "mvi_cad" in totals["sources"]:
                 # Toda vítima nova de MVI ou tentativa é confirmada no IML logo após a importação;
                 # tentativas ainda sem óbito são rechecadas enquanto estiverem na janela de evolução.
                 window_start = (date.fromisoformat(end_date) - timedelta(days=WINDOW_DAYS["tentativa"])).isoformat()
@@ -1032,8 +1063,16 @@ class CadImportManager:
         if source not in CAD_SOURCES:
             raise ValueError("Base do CAD inválida.")
         filename, content = self._download_xls(page, start_date, end_date, source)
+        if not filename and not content:
+            return self._empty_result(source)
         if not content:
             raise ValueError("O XLS está vazio ou acima do limite de 64 MB.")
+        try:
+            empty_file = not read_rows(filename, content)
+        except Exception:  # noqa: BLE001 — arquivo ilegível: a importação abaixo explica o motivo.
+            empty_file = False
+        if empty_file:
+            return self._empty_result(source)
         self._set("importing", "Validando e importando " + source + " no sistema 2.0.", progress=88)
         result = self.store.import_file(source, filename, content, "partial", require_accepted=True)
         if self.on_import:
@@ -1043,6 +1082,66 @@ class CadImportManager:
             "updated": result["updated"], "quarantined": result["quarantined"],
             "repeated": result["repeated"],
         }
+
+    def _empty_result(self, source: str) -> dict:
+        """Período sem registros no CAD: nada a gravar, mas a base conta como conferida hoje."""
+        self._mark_checked(source)
+        return {"row_count": 0, "inserted": 0, "updated": 0, "quarantined": 0,
+                "repeated": False, "empty": True}
+
+    def _checked_days(self) -> dict[str, str]:
+        try:
+            data = json.loads(self.checked_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {key: value for key, value in data.items()
+                if key in CAD_SOURCES and isinstance(value, str)} if isinstance(data, dict) else {}
+
+    def _mark_checked(self, source: str) -> None:
+        days = self._checked_days() | {source: date.today().isoformat()}
+        try:
+            self.checked_file.parent.mkdir(parents=True, exist_ok=True)
+            self.checked_file.write_text(json.dumps(days), encoding="utf-8")
+        except OSError:
+            pass  # sem gravar a conferência, a próxima atualização só repete a consulta
+
+    def last_update_days(self, sources) -> dict[str, str | None]:
+        """Último dia de importação ou de consulta sem registros de cada base do CAD."""
+        imported = self.store.last_import_days(sources)
+        checked = self._checked_days()
+        return {source: max(filter(None, (imported.get(source), checked.get(source))), default=None)
+                for source in sources}
+
+    def _wait_results(self, page, timeout: int = 120000) -> bool:
+        """True quando a grade mostra Colunas; False quando o CAD avisa que não há registros."""
+        deadline = time.monotonic() + timeout / 1000
+        while True:
+            try:
+                self._wait_control(page, "Colunas", 1500)
+                return True
+            except TimeoutError:
+                if self._grid_empty(page):
+                    return False
+                if time.monotonic() >= deadline:
+                    raise
+
+    def _grid_empty(self, page) -> bool:
+        """Procura no texto visível do CAD o aviso de consulta sem registros; não lê registros."""
+        context = getattr(page, "context", None)
+        for candidate in (context.pages if context else [page]):
+            if candidate.is_closed() or not candidate.url.startswith(CAD_ORIGIN + "/"):
+                continue
+            for frame in getattr(candidate, "frames", None) or [candidate]:
+                if frame is not candidate and not frame.url.startswith(CAD_ORIGIN + "/"):
+                    continue
+                try:
+                    if frame.evaluate(r"""pattern => new RegExp(pattern).test(
+            String(document.body ? document.body.innerText : '').normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').toUpperCase())""", EMPTY_GRID_PATTERN):
+                        return True
+                except PlaywrightError:
+                    continue
+        return False
 
     def _download_xls(self, page, start_date: str, end_date: str, source: str = "ocorrencias",
                       url: str | None = None, keep: bool = True) -> tuple[str, bytes]:
@@ -1079,7 +1178,8 @@ class CadImportManager:
             page.wait_for_timeout(800)
             self._action(page, "unit", "Selecionando 10º BPM.", progress=28)
             self._action(page, "search", "Pesquisando ocorrências no CAD.", progress=32)
-        self._wait_control(page, "Colunas", 120000)
+        if not self._wait_results(page):
+            return "", b""  # o CAD informou que não há registros no período
         self._action(page, "columnMenu", "Abrindo a configuração de colunas.", progress=40)
         self._wait_control(page, "Aplicar")
         self._select_all_columns(page, source)

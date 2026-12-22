@@ -4,10 +4,15 @@ import json
 from datetime import UTC, datetime
 
 from gtb.indicators.dynamics import MOTIVES, record_rule_motive
-from gtb.indicators.mvi_narrative import infer_narrative_instrument, narrative_values
+from gtb.indicators.mvi_narrative import narrative_fields, narrative_values, probable_instrument
 from gtb.ingestion.adapters.normalize import structured_instrument
+from gtb.rural_location import occurrence_number
 
-AI_SOURCES = ("mvi_cad", "mvi_neac")
+# O meio é lido nas MVI e também nas tentativas de homicídio da base de ocorrências.
+AI_SOURCES = ("mvi_cad", "mvi_neac", "ocorrencias")
+# Número da ocorrência na base geral, que vem colado à data ("1234567" + "06/11/2026").
+OCCURRENCE_NUMBER_SQL = r"""coalesce(nullif(regexp_extract(occurrence, '^(\d+?)\d{2}/\d{2}/\d{4}', 1), ''),
+    regexp_replace(coalesce(occurrence, ''), '\D', '', 'g'))"""
 SIMILAR_SOURCES = ("ocorrencias", "mvi_cad", "mvi_neac")
 EMBEDDING_CHARS = 2000
 
@@ -34,6 +39,22 @@ INSTRUMENTS = ("Arma de fogo", "Arma branca", "Outros meios", "Não identificado
 REVIEWED_INSTRUMENT_SQL = """(SELECT o.instrument FROM narrative_instrument_overrides o
     WHERE o.source = record_versions.source AND o.natural_key = record_versions.natural_key
       AND o.row_hash = record_versions.row_hash)"""
+
+
+def linked_narratives(db, occurrences) -> dict[str, dict[str, str]]:
+    """Relatos da base de ocorrências pelo número, para o MVI CAD que não traz relato próprio."""
+    numbers = sorted({number for number in map(occurrence_number, occurrences) if number})
+    if not numbers:
+        return {}
+    rows = db.execute(f"""SELECT {OCCURRENCE_NUMBER_SQL}, raw_json FROM record_versions
+        WHERE source = 'ocorrencias' AND is_current AND list_contains(?, {OCCURRENCE_NUMBER_SQL})""",
+                      [numbers]).fetchall()
+    found: dict[str, dict[str, str]] = {}
+    for number, raw in rows:
+        fields = narrative_fields(json.loads(raw))
+        if fields:
+            found.setdefault(number, fields)
+    return found
 
 
 class StoreAiMixin:
@@ -78,26 +99,28 @@ class StoreAiMixin:
             db.execute("INSERT OR REPLACE INTO ai_settings VALUES (?, ?)", [name, value])
 
     def ai_narrative_candidates(self, model: str, prompt_version: str) -> list[dict]:
-        """Relatos MVI elegíveis, sem meio em coluna própria e ainda não lidos por este modelo."""
+        """MVI e tentativas de homicídio elegíveis, sem meio em coluna própria e ainda não lidos."""
         with self.lock, self._connect() as db:
-            rows = db.execute("""SELECT v.source, v.natural_key, v.row_hash, v.raw_json
+            rows = db.execute(f"""SELECT v.source, v.natural_key, v.row_hash, v.occurrence, v.raw_json
                 FROM record_versions v LEFT JOIN ai_narrative_classifications c
                   ON v.source = c.source AND v.natural_key = c.natural_key
                  AND v.row_hash = c.row_hash AND c.model = ? AND c.prompt_version = ?
-                WHERE v.is_current AND v.eligible AND v.source IN ('mvi_cad', 'mvi_neac')
+                WHERE v.is_current AND v.eligible AND {MOTIVE_SCOPE_SQL}
                   AND c.natural_key IS NULL
                 ORDER BY v.event_date DESC, v.source, v.natural_key""",
                               [model, prompt_version]).fetchall()
+            linked = linked_narratives(db, [row[3] for row in rows if row[0] == "mvi_cad"])
         candidates = []
-        for source, natural_key, row_hash, raw in rows:
+        for source, natural_key, row_hash, occurrence, raw in rows:
             fields = json.loads(raw)
             if structured_instrument(fields):
                 continue
-            text = "\n\n".join(narrative_values(fields)).strip()
+            extra = linked.get(occurrence_number(occurrence)) if source == "mvi_cad" else None
+            text = "\n\n".join([*narrative_values(fields), *narrative_values(extra or {})]).strip()
             if len(text) < 20:
                 continue
             candidates.append({"source": source, "natural_key": natural_key, "row_hash": row_hash,
-                               "text": text, "rule_instrument": infer_narrative_instrument(fields)})
+                               "text": text, "rule_instrument": probable_instrument(fields, extra)})
         return candidates
 
     def save_ai_classification(self, candidate: dict, model: str, prompt_version: str,
@@ -143,6 +166,7 @@ class StoreAiMixin:
                 o.reviewed_at, v.raw_json {base}
                 ORDER BY c.evidence_found DESC, c.confidence DESC, v.event_date DESC, c.natural_key
                 LIMIT ? OFFSET ?""", [size, (page - 1) * size]).fetchall()
+            linked = linked_narratives(db, [row[3] for row in rows if row[0] == "mvi_cad"])
         items = []
         for (source, natural_key, row_hash, occurrence, day, city, category, rule, ai, confidence,
              evidence, found, model, decided, reviewer, reviewed_at, raw) in rows:
@@ -153,7 +177,10 @@ class StoreAiMixin:
                           "evidence_found": found, "model": model, "decision": decided,
                           "reviewer": reviewer,
                           "reviewed_at": str(reviewed_at) if reviewed_at else None,
-                          "narratives": [value[:20000] for value in narrative_values(json.loads(raw))]})
+                          "narratives": [value[:20000] for value in [
+                              *narrative_values(json.loads(raw)),
+                              *(narrative_values(linked.get(occurrence_number(occurrence), {}))
+                                if source == "mvi_cad" else [])]]})
         return {"items": items, "total": total, "page": page, "size": size}
 
     def review_narrative_instrument(self, source: str, natural_key: str, row_hash: str,

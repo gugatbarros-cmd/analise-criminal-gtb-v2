@@ -1,7 +1,27 @@
 # Andamento da implantação — 22/12/2026
 
-> **Resumo atual (0.1.181).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.182).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Meio provável lido nos relatos das tentativas e dos homicídios — 0.1.182
+
+**Pedido.** Ler os relatos das ocorrências para determinar o meio provável usado nas tentativas e nos homicídios.
+
+**Problema.** O MVI CAD vem da grade de envolvidos do CAD, quase sempre sem relato: na base local, as 31 vítimas de 2026 ficavam sem meio identificado. As tentativas de homicídio têm relato na base de ocorrências, mas o painel não mostrava o meio, e a IA local só lia as MVI.
+
+**Como ficou.** Sem meio em coluna própria nem no relato do próprio registro, o MVI CAD passa a ler o relato da ocorrência de mesmo número na base geral (o número vem colado à data, como já se fazia com a localidade). As tentativas de homicídio ganham o gráfico **Meio provável · lido no relato** e a coluna de meio na relação, no GTB local e no site. A IA local (Ollama) passa a ler também as tentativas e o MVI CAD com o relato ligado; como antes, só a conferência do analista muda a contagem quando a IA discorda da regra. A regra deixa de contar arma “apreendida”, “apreendeu” ou “apreenderam” como meio. Na base local: MVI CAD 2026 com 21 por arma de fogo, 2 por arma branca e 8 não identificados (antes 31 sem meio); tentativas 2026 com 19 por arma branca, 14 por arma de fogo, 4 por outros meios e 16 não identificados, que ficam para a leitura da IA local e a conferência.
+
+**Validação.** Testes com dados sintéticos: relato da ocorrência ligada usado só quando o próprio registro não indica o meio; número colado à data reconhecido; tentativas com arma de fogo, arma branca e faca só apreendida (não identificado); gráfico só nas tentativas; lista do MVI CAD com o meio da ocorrência ligada; IA local recebe tentativas e MVI CAD com o relato ligado.
+
+## MVI CAD volta a se atualizar sozinho — 0.1.182
+
+**Pedido.** Explicar e corrigir por que o indicador MVI CAD não atualizava automaticamente.
+
+**Problema.** A atualização automática do CAD lia as bases em fila (ocorrências, drogas, armas e MVI CAD) e parava inteira no primeiro erro. Desde 16/12/2026 a consulta de armas pedia um período sem nenhuma arma apreendida: a grade do CAD vinha vazia, sem botão Colunas, e a espera terminava em erro. O MVI CAD, último da fila, nunca chegava a ser lido; como armas seguia sem importação nova, o mesmo período era pedido e o erro se repetia todos os dias.
+
+**Como ficou.** Cada base roda por conta própria: se uma falhar, as seguintes continuam e a mensagem final diz qual não foi concluída e por quê (a sessão expirada continua interrompendo tudo, para pedir o novo token). A consulta sem registros no período — reconhecida pelo aviso do CAD ou por um XLS sem linhas — conta como base conferida no dia, sem gravar lote, e fica anotada neste computador (`cad-consultas-vazias.json`) para a próxima atualização partir daí. O MVI CAD passa a ser lido logo depois das ocorrências. As ocorrências ao vivo e os materiais apreendidos também aceitam a consulta vazia.
+
+**Validação.** Testes com dados sintéticos: uma base com falha não impede as outras e o MVI CAD com a checagem IML roda depois dela; todas falhando dá erro com o motivo; consulta sem registros não grava lote e tira a base da próxima atualização; aviso de grade vazia reconhecido e, sem aviso, a espera por Colunas continua até o prazo; ordem com o MVI CAD em segundo. A primeira atualização automática real na sessão oficial do CAD com a 0.1.182 confirma o aviso de grade vazia do CAD.
 
 ## Vários computadores processando e publicando — 0.1.181
 

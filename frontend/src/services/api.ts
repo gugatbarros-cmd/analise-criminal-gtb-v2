@@ -46,6 +46,7 @@ export type TcoAnalysis = { total: number; monthly: { period: string; total: num
 export type OperationalKind = 'Mandados' | 'Visitas' | 'Sossego'
 export type WarrantOutcome = { status: string; label: string; total: number }
 export type OperationalAnalysis = TcoAnalysis & {
+  instruments?: { name: string; total: number }[]
   outcomes?: WarrantOutcome[]; kinds?: { name: string; total: number; attempts: number }[]
   attempts?: number; success_rate?: number | null
 }
@@ -84,7 +85,7 @@ export async function reviewMviCad(naturalKey: string, rowHash: string, decision
 export type AiInstrument = 'Arma de fogo' | 'Arma branca' | 'Outros meios' | 'Não identificado'
 export type AiJob = { state: 'idle' | 'running' | 'done' | 'cancelled' | 'error'; message: string; model: string | null; processed: number; total: number; agreements: number; disagreements: number; failures: number; started_at: string | null; finished_at: string | null }
 export type AiStatus = { available: boolean; message: string; host: string; version: string; models: { name: string; size: number; parameters: string; thinking: boolean }[]; model: string | null; job: AiJob; summary: { classified: number; agreements: number; pending: number; reviewed: number } }
-export type AiNarrativeCase = { source: MviSource; natural_key: string; row_hash: string; occurrence: string; event_date: string; municipality: string; category: string; rule_instrument: AiInstrument; ai_instrument: AiInstrument; confidence: number; evidence: string; evidence_found: boolean; model: string; decision: AiInstrument | null; reviewer: string | null; reviewed_at: string | null; narratives: string[] }
+export type AiNarrativeCase = { source: MviSource | 'ocorrencias'; natural_key: string; row_hash: string; occurrence: string; event_date: string; municipality: string; category: string; rule_instrument: AiInstrument; ai_instrument: AiInstrument; confidence: number; evidence: string; evidence_found: boolean; model: string; decision: AiInstrument | null; reviewer: string | null; reviewed_at: string | null; narratives: string[] }
 export async function getAiStatus(): Promise<AiStatus> {
   return json(await apiFetch(`${baseUrl}/ai/status`))
 }

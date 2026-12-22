@@ -3,7 +3,7 @@
 import json
 from datetime import date as calendar_date
 
-from gtb.db.store_ai import REVIEWED_INSTRUMENT_SQL
+from gtb.db.store_ai import REVIEWED_INSTRUMENT_SQL, linked_narratives
 from gtb.db.store_common import (
     indicator_evidence,
 )
@@ -21,6 +21,7 @@ from gtb.indicators.drugs import (
 from gtb.indicators.rules import key
 from gtb.indicators.teams import team_complexity, team_field, team_group, team_officers
 from gtb.ingestion.adapters.normalize import SOURCES, declared_instrument, pick
+from gtb.rural_location import occurrence_number
 
 
 def occurrence_procedures(db) -> dict[str, str]:
@@ -138,13 +139,17 @@ class StoreRecordsMixin:
                                    params).fetchone()[0]
                 rows = db.execute(selection + " LIMIT ? OFFSET ?",
                                   [*params, size, (page - 1) * size]).fetchall()
+            linked = linked_narratives(db, [row[3] for row in rows]) if source == "mvi_cad" else {}
         columns = ("natural_key", "event_date", "municipality", "occurrence", "victim", "nature", "category",
                    "eligible", "reason", "version", "indicators")
         return {"total": total, "page": page, "size": size,
                 "items": [dict(zip(columns, row[:-2])) | {
                     "solution": pick(json.loads(row[-1]), "solution") if source == "ocorrencias" else "",
-                    "instrument": declared_instrument(json.loads(row[-1]), row[-2])
-                    if source.startswith("mvi_") else "",
+                    # Meio declarado nas MVI; nas tentativas de homicídio, o meio provável do relato.
+                    "instrument": declared_instrument(json.loads(row[-1]), row[-2],
+                                                      linked.get(occurrence_number(row[3])))
+                    if source.startswith("mvi_") or (
+                        source == "ocorrencias" and "Tentativa de homicídio" in (row[10] or [])) else "",
                     "action_evidence": indicator_evidence(row[-1], source, indicator),
                     "arm_quantity": arm_quantity(json.loads(row[-1])) if source == "armas" else None,
                     "arm_situation": arm_field(json.loads(row[-1]), "situation")

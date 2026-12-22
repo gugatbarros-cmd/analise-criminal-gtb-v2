@@ -5,7 +5,7 @@ from functools import lru_cache
 
 from gtb.indicators.arms import arm_field, arm_identity
 from gtb.indicators.drugs import SUPPORT_NOTE, drug_identity, drug_support_row, drug_type
-from gtb.indicators.mvi_narrative import infer_consumed_cad_homicide, infer_narrative_instrument
+from gtb.indicators.mvi_narrative import infer_consumed_cad_homicide, probable_instrument
 from gtb.indicators.rules import (
     cvp_class,
     death_confirmed,
@@ -103,9 +103,14 @@ def structured_instrument(row: dict[str, str]) -> str:
     return ""
 
 
-def declared_instrument(row: dict[str, str], reviewed: str | None = None) -> str:
-    """Prioriza meio estruturado; depois a conferência humana do relato; por fim as regras."""
-    return structured_instrument(row) or reviewed or infer_narrative_instrument(row)
+def declared_instrument(row: dict[str, str], reviewed: str | None = None,
+                        linked: dict[str, str] | None = None) -> str:
+    """Prioriza meio estruturado; depois a conferência humana do relato; por fim as regras.
+
+    ``linked`` traz o relato da ocorrência de mesmo número (o MVI CAD vem da grade de
+    envolvidos, quase sempre sem relato), lido só quando o próprio registro não indica o meio.
+    """
+    return structured_instrument(row) or reviewed or probable_instrument(row, linked)
 
 
 @dataclass(frozen=True)

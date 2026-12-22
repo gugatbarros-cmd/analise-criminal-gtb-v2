@@ -21,7 +21,7 @@ NARRATIVE_HEADER = re.compile(r"relato|historico|narrativa|dinamica|descri|compl
 INJURY = re.compile(r"\b(?:feriment\w*|les\w*|golpe\w*|atingid\w*|mort\w*|matou|"
                     r"alvejad\w*|balead\w*|efetuou|desferiu|disparou|esfaque\w*|"
                     r"estrangul\w*|espanc\w*)\b")
-INCIDENTAL = re.compile(r"\b(?:apreendid\w*|apreensao|portava|porte|coldre|"
+INCIDENTAL = re.compile(r"\b(?:apreend\w*|apreensao|portava|porte|coldre|"
                         r"armamento da equipe|policia\w* armad\w*)\b")
 NEGATION = re.compile(r"\b(?:nao (?:houve|apresentava|apresentou|foi|usou|utilizou|"
                       r"empregou)|sem|descartad[oa])(?:\s+\w+){0,8}\s*$")
@@ -46,6 +46,20 @@ def narrative_values(row: dict[str, str]) -> list[str]:
                     else 3)
         found.append((priority, str(value).strip()))
     return [value for _, value in sorted(found, key=lambda item: item[0])]
+
+
+def narrative_fields(row: dict) -> dict[str, str]:
+    """Só as colunas de relato de um registro, para ligar a ocorrência de mesmo número ao MVI."""
+    return {column: str(value) for column, value in row.items()
+            if NARRATIVE_HEADER.search(plain(column)) and str(value or "").strip()}
+
+
+def probable_instrument(row: dict[str, str], linked: dict[str, str] | None = None) -> str:
+    """Meio pelo relato do próprio registro; sem evidência nele, pelo relato da ocorrência ligada."""
+    found = infer_narrative_instrument(row)
+    if found == "Não identificado" and linked:
+        return infer_narrative_instrument(linked)
+    return found
 
 
 def infer_narrative_instrument(row: dict[str, str]) -> str:

@@ -14,20 +14,20 @@ from gtb.ai.ollama import OllamaClient, OllamaError, OllamaUnavailable
 from gtb.indicators.rules import plain
 
 # Mude ao alterar o texto das instruções: força nova classificação dos relatos.
-PROMPT_VERSION = "meio-v1"
+PROMPT_VERSION = "meio-v2"
 INSTRUMENTS = ("Arma de fogo", "Arma branca", "Outros meios", "Não identificado")
 MAX_NARRATIVE_CHARS = 6000
 MAX_EVIDENCE_CHARS = 300
 
 SYSTEM_PROMPT = """Você é analista criminal e classifica o MEIO EMPREGADO contra a vítima \
-em relatos policiais de mortes violentas, em português do Brasil. Responda somente com JSON.
+em relatos policiais de mortes violentas e de tentativas de homicídio, em português do Brasil. Responda somente com JSON.
 
 Categorias de "meio":
 - "Arma de fogo": disparos, tiros, PAF, baleado, alvejado, pistola, revólver, espingarda, fuzil.
 - "Arma branca": faca, facão, peixeira, canivete, golpes de faca, esfaqueado, perfurocortante, foice.
 - "Outros meios": pauladas, pedradas, espancamento, socos e chutes, asfixia, estrangulamento, \
 enforcamento, objeto contundente, atropelamento intencional, fogo, veneno, explosivo.
-- "Não identificado": o relato não diz qual meio feriu ou matou a vítima.
+- "Não identificado": o relato não diz qual meio feriu, tentou matar ou matou a vítima.
 
 Regras:
 1. Considere apenas o meio usado contra a vítima. Ignore armas só portadas, apreendidas, \

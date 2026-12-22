@@ -13,5 +13,7 @@ export function CrimeCharts({ kind, year, municipality }: {
     <Ranking title={`Evolução mensal · ${kind}`} items={analysis.data.monthly.map(item => ({ name: item.period, total: item.total }))} />
     <Ranking title={`Municípios · ${kind}`} items={analysis.data.municipalities} />
     <Ranking title={`Naturezas · ${kind}`} items={analysis.data.natures} />
-  </div></>
+    {analysis.data.instruments && <Ranking title="Meio provável · lido no relato" items={analysis.data.instruments} />}
+  </div>
+  {analysis.data.instruments && <p className="muted">O meio provável vem do relato de cada tentativa (disparos, facadas, pauladas e outros termos com lesão na vítima); armas só apreendidas ou portadas não contam. Casos que a IA local lê de outro modo vão para conferência em Soluções IA, e só a decisão do analista altera a contagem.</p>}</>
 }

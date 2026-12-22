@@ -654,3 +654,103 @@ def test_cad_expired_token_logs_in_again_and_waits_for_new_token(tmp_path, monke
 def test_store_reports_last_import_day_per_source(tmp_path):
     store = Store(tmp_path / "gtb.duckdb")
     assert store.last_import_days(["ocorrencias", "mvi_neac"]) == {"ocorrencias": None, "mvi_neac": None}
+
+
+def test_cad_import_keeps_going_when_one_source_fails(tmp_path, monkeypatch):
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+    tried = []
+
+    class Page:
+        url = "https://analisacad.seguranca.al.gov.br/app/cad/cad_grid_arma_boletim/"
+
+        def is_closed(self):
+            return False
+
+    def fake_import(_page, _first, _last, source):
+        tried.append(source)
+        if source == "armas":
+            raise TimeoutError("O CAD não mostrou Colunas após a etapa anterior.")
+        return {"row_count": 2, "inserted": 2, "updated": 0, "quarantined": 0, "repeated": False}
+
+    monkeypatch.setattr(manager, "_download_and_import", fake_import)
+    monkeypatch.setattr(manager, "_check_iml", lambda *_args: {})
+    monkeypatch.setattr(manager, "_iml_message", lambda _result: "IML conferido.")
+    assert manager._run_import(Page(), "2026-12-08", "2026-12-22", ["ocorrencias", "armas", "mvi_cad"]) is True
+    status = manager.status()
+    assert tried == ["ocorrencias", "armas", "mvi_cad"]  # armas falhou e o MVI CAD rodou mesmo assim
+    assert status["phase"] == "complete"
+    assert status["result"]["sources"] == ["ocorrencias", "mvi_cad"]
+    assert "armas" in status["result"]["failed"]
+    assert "Não concluída: armas" in status["message"] and "IML conferido." in status["message"]
+
+
+def test_cad_import_reports_error_when_every_source_fails(tmp_path, monkeypatch):
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+
+    class Page:
+        url = "https://analisacad.seguranca.al.gov.br/app/cad/cad_grid_arma_boletim/"
+
+        def is_closed(self):
+            return False
+
+    def failing(*_args):
+        raise ValueError("Falha sintética.")
+
+    monkeypatch.setattr(manager, "_download_and_import", failing)
+    assert manager._run_import(Page(), "2026-12-08", "2026-12-22", ["armas"]) is True
+    status = manager.status()
+    assert status["phase"] == "error" and "armas: Falha sintética." in status["message"]
+
+
+def test_cad_empty_period_counts_as_checked_and_leaves_auto_plan(tmp_path, monkeypatch):
+    from datetime import date
+
+    from gtb.cad.automation import AUTO_SOURCES, auto_update_plan
+
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+    monkeypatch.setattr(manager, "_download_xls", lambda *_args: ("", b""))
+    monkeypatch.setattr(manager.store, "import_file", lambda *_args, **_kwargs: pytest.fail("nada a gravar"))
+    result = manager._download_and_import(object(), "2026-12-08", "2026-12-22", "armas")
+    assert result["empty"] is True and result["row_count"] == 0
+    monkeypatch.setattr(manager.store, "last_import_days", lambda sources: {
+        source: "2026-12-15" for source in sources})
+    days = manager.last_update_days(AUTO_SOURCES)
+    assert days["armas"] == date.today().isoformat() and days["drogas"] == "2026-12-15"
+    assert "armas" not in auto_update_plan(days, date.today())["sources"]
+
+
+def test_cad_wait_results_detects_grid_without_records(tmp_path, monkeypatch):
+    from gtb.cad import automation
+
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+
+    def no_columns(*_args):
+        raise TimeoutError("O CAD não mostrou Colunas após a etapa anterior.")
+
+    class Page:
+        url = automation.CAD_ORIGIN + "/app/cad/cad_grid_arma_boletim/"
+        frames = None
+        text = "Pesquisa Avançada · Não há registros para exibir"
+
+        def is_closed(self):
+            return False
+
+        def evaluate(self, _script, pattern):
+            import re
+            import unicodedata
+            plain = "".join(char for char in unicodedata.normalize("NFD", self.text)
+                            if unicodedata.category(char) != "Mn").upper()
+            return re.search(pattern, plain) is not None
+
+    monkeypatch.setattr(manager, "_wait_control", no_columns)
+    page = Page()
+    assert manager._wait_results(page) is False
+    page.text = "Carregando a consulta"
+    with pytest.raises(TimeoutError, match="Colunas"):
+        manager._wait_results(page, timeout=0)
+
+
+def test_cad_auto_updates_mvi_right_after_occurrences():
+    from gtb.cad.automation import AUTO_SOURCES
+
+    assert AUTO_SOURCES[:2] == ("ocorrencias", "mvi_cad")

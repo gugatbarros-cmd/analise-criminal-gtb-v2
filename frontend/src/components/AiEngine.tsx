@@ -8,7 +8,7 @@ import { aiInstruments, confidenceLabel, heavyModel, jobPercent, modelLabel } fr
 import '../ai-engine.css'
 import { MotiveEngine } from './MotiveEngine'
 
-const sourceLabel = { mvi_cad: 'MVI CAD', mvi_neac: 'MVI NEAC' } as const
+const sourceLabel = { mvi_cad: 'MVI CAD', mvi_neac: 'MVI NEAC', ocorrencias: 'Tentativa de homicídio' } as const
 
 function NarrativeCase({ item, busy, onDecision }: {
   item: AiNarrativeCase; busy: boolean; onDecision: (item: AiNarrativeCase, instrument: AiInstrument | null) => void

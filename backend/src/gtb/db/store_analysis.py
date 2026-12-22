@@ -4,7 +4,7 @@ import json
 import re
 from datetime import date as calendar_date
 
-from gtb.db.store_ai import REVIEWED_INSTRUMENT_SQL
+from gtb.db.store_ai import REVIEWED_INSTRUMENT_SQL, linked_narratives
 from gtb.db.store_records import occurrence_procedures
 from gtb.indicators.arms import arm_field, arm_quantity, arm_restricted, arm_seized
 from gtb.indicators.drugs import drug_field, drug_procedure, drug_weight_grams, wanted_procedures
@@ -225,11 +225,23 @@ class StoreAnalysisMixin:
             natures = db.execute(f"""SELECT coalesce(nullif(trim(nature), ''), 'Não informada'),
                 count(*) AS total FROM record_versions WHERE {where}
                 GROUP BY 1 ORDER BY total DESC, 1 LIMIT 10""", params).fetchall()
-        return {"total": sum(total for _year, _month, total in months),
-                "monthly": [{"period": f"{row_year:04d}-{month:02d}", "total": total}
-                            for row_year, month, total in months],
-                "municipalities": [{"name": name, "total": total} for name, total in cities],
-                "natures": [{"name": name, "total": total} for name, total in natures]}
+            instrument_rows = (db.execute(f"""SELECT raw_json, {REVIEWED_INSTRUMENT_SQL}
+                FROM record_versions WHERE {where}""", params).fetchall()
+                               if indicator == "Tentativa de homicídio" else [])
+        result = {"total": sum(total for _year, _month, total in months),
+                  "monthly": [{"period": f"{row_year:04d}-{month:02d}", "total": total}
+                              for row_year, month, total in months],
+                  "municipalities": [{"name": name, "total": total} for name, total in cities],
+                  "natures": [{"name": name, "total": total} for name, total in natures]}
+        if indicator == "Tentativa de homicídio":
+            # Meio provável lido no relato (regras), salvo conferência humana do caso.
+            instruments: dict[str, int] = {}
+            for raw_json, reviewed in instrument_rows:
+                group = declared_instrument(json.loads(raw_json), reviewed)
+                instruments[group] = instruments.get(group, 0) + 1
+            result["instruments"] = [{"name": name, "total": total} for name, total in
+                                     sorted(instruments.items(), key=lambda item: (-item[1], item[0]))]
+        return result
 
     def mvi_analysis(self, source: str, year: int | None = None,
                      municipality: str | None = None) -> dict:
@@ -262,14 +274,19 @@ class StoreAnalysisMixin:
                 FROM record_versions WHERE {where}
                 GROUP BY category ORDER BY total DESC, category""", params).fetchall()
             instrument_rows = db.execute(f"""SELECT raw_json, municipality, category,
-                {REVIEWED_INSTRUMENT_SQL} FROM record_versions WHERE {where}""", params).fetchall()
+                {REVIEWED_INSTRUMENT_SQL}, occurrence FROM record_versions WHERE {where}""",
+                                         params).fetchall()
+            # O MVI CAD vem da grade de envolvidos, quase sempre sem relato: o meio é procurado
+            # também no relato da ocorrência de mesmo número da base geral.
+            linked = (linked_narratives(db, [row[4] for row in instrument_rows])
+                      if source == "mvi_cad" else {})
         instruments: dict[str, int] = {}
         bands: dict[str, int] = {}
         city_bands: dict[str, dict[str, object]] = {}
         valid_hours = 0
-        for raw_json, city, category, reviewed in instrument_rows:
+        for raw_json, city, category, reviewed, occurrence in instrument_rows:
             raw = json.loads(raw_json)
-            group = declared_instrument(raw, reviewed)
+            group = declared_instrument(raw, reviewed, linked.get(occurrence_number(occurrence)))
             instruments[group] = instruments.get(group, 0) + 1
             city_profile = city_bands.setdefault(city, {"total": 0, "valid": 0, "bands": {}})
             city_profile["total"] += 1

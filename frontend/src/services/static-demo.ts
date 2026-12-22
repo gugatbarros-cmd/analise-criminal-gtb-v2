@@ -255,7 +255,8 @@ export async function demoFetch(input: string, init?: RequestInit, provided?: Sn
     return response({ total: rows.length,
       monthly: distribution(item => item.event_date.slice(0, 7)).sort((a, b) => a.name.localeCompare(b.name)).map(item => ({ period: item.name, total: item.total })),
       municipalities: distribution(item => item.municipality).sort((a, b) => b.total - a.total),
-      natures: distribution(item => item.nature || 'Não informada').sort((a, b) => b.total - a.total) })
+      natures: distribution(item => item.nature || 'Não informada').sort((a, b) => b.total - a.total),
+      ...(kind === 'Tentativa de homicídio' ? { instruments: distribution(item => item.instrument || 'Não identificado').sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)) } : {}) })
   }
   if (path === '/indicators/tco/analysis') return response(view.tco)
   if (path === '/indicators/domestic/analysis') return response(view.domestic)
