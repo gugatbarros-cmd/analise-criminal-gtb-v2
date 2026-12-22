@@ -42,11 +42,8 @@ class StoreAnalysisMixin:
             clauses.append("regexp_replace(strip_accents(lower(municipality)), "
                            "'[^a-z0-9]', '', 'g') IN (" + ",".join("?" for _ in cities) + ")")
             params.extend(key(city) for city in cities)
-            # A fiscalização isolada permanece na auditoria, como no legado,
-            # mas não representa uma nova ocorrência operacional do painel.
-            clauses.append("NOT (source = 'ocorrencias' AND "
-                           "contains(strip_accents(lower(nature)), 'apoio ao judiciario') AND "
-                           "contains(strip_accents(lower(nature)), 'fiscalizacao de medida protetiva'))")
+            # Total real: todas as naturezas contam, inclusive a fiscalização de medida protetiva.
+            # A escolha de tipos fica na área de Ocorrências (contagem por natureza).
         with self.lock, self._connect() as db:
             latest_imports = dict(db.execute("SELECT source, max(imported_at) FROM import_batches "
                                              "GROUP BY source").fetchall())

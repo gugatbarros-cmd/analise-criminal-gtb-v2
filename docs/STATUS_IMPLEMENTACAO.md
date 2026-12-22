@@ -1,7 +1,17 @@
 # Andamento da implantação — 22/12/2026
 
-> **Resumo atual (0.1.179).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.180).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Total real de ocorrências e contagem por tipo — 0.1.180
+
+**Pedido.** Fazer a contagem do total real das ocorrências e, na área de Ocorrências, poder filtrar os tipos para a contagem.
+
+**Problema.** O cartão Ocorrências do dashboard descontava as de “Apoio ao judiciário/Fiscalização de medida protetiva” (regra herdada do legado): na base local, 834 em 2026 e 1.023 em 2025.
+
+**Como ficou.** O cartão e os gráficos do painel geral passam a contar todas as naturezas dos 11 municípios do 10º BPM. A área de Ocorrências ganha o painel **Contagem por tipo de ocorrência**, com o total real, a soma dos tipos marcados, uma caixa de marcar por natureza com a sua quantidade, busca e os botões marcar e desmarcar todos (ou só os encontrados na busca). Os tipos desmarcados ficam lembrados neste navegador. Vale no GTB local e no site online, no mesmo recorte de ano e município dos cartões.
+
+**Validação.** Testes com dados sintéticos (o recorte do 10º BPM agora inclui a fiscalização de medida protetiva, que aparece entre as naturezas; soma dos tipos marcados; tela com o total real e uma caixa por tipo) e build.
 
 ## Passagem do login mais lenta — 0.1.179
 

@@ -35,7 +35,9 @@ def test_dashboard_scope_counts_graphs_and_source_units(tmp_path, monkeypatch):
         "Unidade de medida": "unidades"})]))
     client = TestClient(main.app)
     scoped = client.get("/indicators/summary?year=2026&bpm_only=true").json()
-    assert scoped["occurrences"] == 2
+    assert scoped["occurrences"] == 3  # total real: a fiscalização de medida protetiva também conta
+    natures = {item["name"]: item["total"] for item in scoped["occurrence_charts"]["natures"]}
+    assert natures["APOIO AO JUDICIÁRIO/FISCALIZAÇÃO DE MEDIDA PROTETIVA"] == 1
     assert scoped["cvp"] == 1
     assert scoped["tentativas"] == 1
     assert scoped["seized_arms"] == 2  # duas unidades, não dois registros apreendidos
@@ -47,7 +49,7 @@ def test_dashboard_scope_counts_graphs_and_source_units(tmp_path, monkeypatch):
         assert sum(item["total"] for item in series) == scoped["occurrences"]
     assert scoped["source_coverage"]["ocorrencias"] == 5
     assert scoped["source_coverage"]["mvi_neac"] == 0
-    assert store.summary(2026)["occurrences"] == 4  # auditoria preservada
+    assert store.summary(2026)["occurrences"] == 4  # sem o recorte dos municípios do 10º BPM
     assert client.get("/indicators/crimes/analysis?kind=CVP&year=2026&municipality=Igaci").json()["total"] == 1
     assert client.get("/indicators/crimes/analysis?kind=invalid").status_code == 422
 

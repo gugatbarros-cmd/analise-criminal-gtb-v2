@@ -54,6 +54,7 @@ import './import.css'
 import { StorageStatus } from './components/StorageStatus'
 import { CriminalOverview } from './components/CriminalOverview'
 import { Ranking } from './components/Ranking'
+import { NatureCount } from './components/NatureCount'
 import { IndicatorCard, IndicatorSection, IndicatorUpdateContext, IndicatorVariationContext } from './components/IndicatorNavigation'
 import type { ReportId } from './services/report-model'
 import { getBatches, getComparisonDataset, getSummary, upload, validateUpload, type Source } from './services/api'
@@ -515,7 +516,7 @@ function App() {
                 <IndicatorCard target="ocorrencias" label="Ocorrências">
                   <span>Ocorrências</span>
                   <strong>{summary.data?.occurrences ?? '—'}</strong>
-                  <small>Base geral · 10º BPM</small>
+                  <small>Base geral · 10º BPM · todas as naturezas</small>
                 </IndicatorCard>
                 <IndicatorCard target="armas" label="Armas">
                   <span>{summary.data?.source_coverage?.armas ? 'Armas apreendidas' : 'Armas · base geral'}</span>
@@ -599,7 +600,7 @@ function App() {
           </IndicatorVariationContext.Provider>
           <p className="muted">
             Dashboard criminal: ano {year || 'todos os anos'} · {municipality || '11 municípios do 10º BPM'}. CAD e NEAC são contados
-            separadamente. Fiscalização isolada de medida protetiva permanece na auditoria e não entra nas ocorrências do painel.
+            separadamente. Ocorrências: total real, com todas as naturezas; a contagem por tipo fica na área de Ocorrências.
           </p>
           <div className="source-coverage" aria-label="Disponibilidade das bases">
             {sources.map(item => (
@@ -623,6 +624,7 @@ function App() {
               municipality={municipality || undefined}
               lastImportedAt={summary.data?.last_imported_at}
             />
+            {summary.data?.occurrence_charts && <NatureCount items={summary.data.occurrence_charts.natures} />}
             {summary.data?.occurrence_charts && (
               <section className="panel">
                 <div className="section-head">
