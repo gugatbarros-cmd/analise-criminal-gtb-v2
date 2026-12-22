@@ -1,5 +1,7 @@
 """Cópia de consulta consistente; nunca escrita na pasta pública do site."""
 import json
+import os
+import platform
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,6 +14,11 @@ from gtb.ingestion.adapters.mvi_fields import project_mvi_fields
 from gtb.ingestion.adapters.normalize import SOURCES
 from gtb.insights import insights_dataset
 from gtb.reports import report_dataset
+
+
+def machine_name() -> str:
+    """Nome do computador que publica, mostrado no site e na conferência entre máquinas."""
+    return (os.environ.get('COMPUTERNAME') or platform.node() or 'computador sem nome')[:60]
 
 
 def build_consistent_snapshot(store: Store, version: str) -> dict:
@@ -97,6 +104,7 @@ def build_snapshot(store: Store, version: str) -> dict:
         # Originais e quarentena ficam locais; a cópia online inclui somente as
         # tabelas processadas, análises, histórico MVI e contagens de importação.
         return {'version': version, 'syncedAt': datetime.now(UTC).isoformat(),
+            'machine': machine_name(), 'coverage': store.data_coverage(),
             'years': years, 'cities': cities, 'views': views, 'records': records, 'details': details,
             'evidence': evidence, 'batches': batches, 'audit': {}, 'auditLocalOnly': True,
             'reports': report_dataset(store), 'comparisons': comparison_dataset(store),

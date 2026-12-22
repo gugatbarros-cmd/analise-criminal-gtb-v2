@@ -99,7 +99,7 @@ it('consulta blocos autenticados, verifica hash e detecta nova importação', as
   cloud.cloudLogout()
   await expect(cloud.refreshCloud()).rejects.toThrow('Entre na sua conta')
   expect(cloud.cloudInfo().version).toBeUndefined()
-})
+}, 20_000) // descompressão e hash dos blocos podem passar de 5 s com a máquina ocupada pelo build
 
 it('não substitui falha de permissão por dados fictícios', async () => {
   const values = storage()

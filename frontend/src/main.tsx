@@ -418,7 +418,7 @@ function App() {
             <section className="notice" aria-label="Atualização online">
               <p>
                 Última sincronização: {cloudInfo().syncedAt ? new Date(cloudInfo().syncedAt!).toLocaleString('pt-BR') : 'aguardando dados'}{' '}
-                · Versão dos dados: {cloudInfo().version || '—'}
+                {cloudInfo().machine ? `· Publicado por ${cloudInfo().machine} ` : ''}· Versão dos dados: {cloudInfo().version || '—'}
               </p>
               <button
                 type="button"

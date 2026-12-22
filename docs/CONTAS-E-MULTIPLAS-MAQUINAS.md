@@ -6,15 +6,28 @@ O instalador executa o GTB 2.0 localmente. O banco operacional `gtb.duckdb`, as 
 
 As contas da página online são contas **Firebase separadas**. A Central de Acesso online permite ao administrador ver os perfis autorizados, alterar nome, posto e papel, revogar o acesso e enviar e-mail de recuperação de senha ao titular. O titular escolhe a nova senha pelo link do Firebase; o administrador não a vê. O plano Spark permite até [150 e-mails de redefinição por dia](https://firebase.google.com/docs/auth/limits); quando a cota acabar, o envio informa indisponibilidade e não ativa faturamento. A página online consulta uma cópia autenticada dos dados processados enviados a `sharedBases/gtb2-online`; os originais e backups não são enviados. Revogar uma conta local afeta somente aquele computador. O aplicativo anterior não participa do acesso ao GTB 2.0.
 
-## Instalação segura agora
+## Vários computadores que processam e publicam (desde a 0.1.181)
 
-1. Instale a mesma versão do GTB 2.0 em cada computador pelo instalador oficial. Não copie manualmente os arquivos `gtb.duckdb` ou `auth.sqlite3` entre máquinas em uso.
-2. Escolha **um computador principal** para importar e revisar bases. Faça backup antes de trocar a versão ou o equipamento principal.
-3. Conecte a sincronização online no computador principal. Os demais operadores consultam a cópia online autenticada. Cada pessoa usa sua própria conta; não compartilhe senha de administrador.
-4. Verifique a data e a versão da última sincronização antes de usar resultados operacionais. Se a rede ou a cota gratuita falhar, a consulta deve informar indisponibilidade ou dado antigo, sem ativar faturamento.
+Cada computador processa as suas próprias bases e pode publicar os indicadores no site. Para que uma máquina desatualizada não apague dados mais novos, a cópia online só é substituída por outra que não esteja atrás dela em nenhuma base.
 
-## Evolução recomendada para dois ou mais computadores que importam
+### Como instalar em outro computador
 
-Para permitir escrita simultânea com segurança, será preciso criar um protocolo próprio: identidade estável para cada fonte e lote, versão central por base, comparação da versão antes de publicar, rejeição de conflitos com revisão humana, histórico e backup por lote, e download incremental validado por hash. Também será preciso unificar ou federar a identidade local e online; copiar a base de senhas local entre máquinas criaria contas duplicadas e revogações inconsistentes. O Firestore no plano Spark pode continuar como ponto de coordenação enquanto as cotas gratuitas bastarem. Ao atingir uma cota, a operação compartilhada fica temporariamente indisponível; nenhuma migração para serviço pago é automática.
+1. Baixe o `GTB2-Instalador` da [release mais recente](https://github.com/gugatbarros-cmd/analise-criminal-gtb-v2/releases/latest) e execute. Não é preciso ser administrador do Windows. Não copie `gtb.duckdb` nem `auth.sqlite3` de outra máquina.
+2. Na primeira abertura, crie a conta local de administrador desse computador. As contas locais são de cada máquina: crie em cada uma as contas de quem vai usá-la.
+3. Importe as bases. Para o CAD, cada usuário entra com o próprio CPF, senha e token no Chrome ou Edge desse computador. Para que a máquina possa publicar, ela precisa ter o histórico completo (todas as bases e todos os anos já publicados), não só os últimos dias.
+4. Em **Administração → Sincronização online**, conecte a conta online do próprio administrador (administrador ou analista ativo no Firebase). Não compartilhe a conta online nem a senha.
+5. A atualização de versão é automática em todas as máquinas.
 
-Até esse protocolo existir e ser testado com duas máquinas, use um importador principal e várias instalações de consulta. Esse fluxo elimina conflitos de gravação e evita instalar a base operacional completa em cada estação.
+### Como a publicação decide
+
+- Cada cópia enviada leva a **ficha de cada base** (registros atuais, data do fato mais recente e data da última importação) e o **nome do computador** que publicou. A ficha fica dentro da própria cópia: as regras do Firestore não mudaram.
+- Antes de enviar, a máquina lê a ficha da cópia publicada (baixa a cópia só quando ela muda e guarda a ficha) e compara base a base. Se o site tiver, em qualquer base, fato mais recente ou mais registros, o envio fica **suspenso** e a tela mostra a tabela do que falta. A suspensão sai sozinha depois de importar as bases que faltam.
+- O administrador pode usar **Publicar mesmo assim** (com confirmação) para corrigir uma cópia errada no site. A ação entra no registro de atividades.
+- O envio continua atômico: se duas máquinas enviarem ao mesmo tempo, a segunda é recusada pela precondição do Firestore e repete a conferência em até 5 minutos.
+- O site mostra quem publicou: “Publicado por <computador>”. Cópias de versões anteriores, sem ficha, são comparadas pelas tabelas enviadas.
+
+### Limites
+
+- Contas locais continuam separadas por computador: revogar uma conta em uma máquina não a revoga nas outras.
+- Revisões manuais (conferências de MVI, locais, IA) feitas em uma máquina não passam para as outras; a cópia online traz as da máquina que publicou por último.
+- O Firestore continua no plano Spark. Cada conferência custa uma leitura do manifesto; a cópia só é baixada quando muda. Ao atingir uma cota, o envio fica indisponível, sem migração para serviço pago.

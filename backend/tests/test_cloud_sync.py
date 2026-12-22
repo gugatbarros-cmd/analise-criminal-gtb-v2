@@ -51,6 +51,12 @@ class SyntheticStore:
     def processed_revision_signature(self):
         return self.revision
 
+    def data_coverage(self):
+        return self.coverage
+
+
+SyntheticStore.coverage = {'ocorrencias': {'records': 10, 'last_event': '2026-12-20', 'last_import': None}}
+
 
 def configured(tmp_path, monkeypatch):
     calls = []
@@ -182,3 +188,77 @@ def test_refresh_transport_uses_documented_form_encoding(monkeypatch):
     result = cloud.request_json('https://securetoken.googleapis.com/v1/token?key=synthetic',
         {'grant_type': 'refresh_token', 'refresh_token': 'synthetic+value'})
     assert result['id_token'] == 'synthetic'
+
+
+def remote_copy(monkeypatch, coverage, machine='PC-SINTETICO-A', reads=None):
+    """Cópia online sintética publicada por outra máquina, com a ficha das bases."""
+    import base64
+    content = base64.b64encode(gzip.compress(json.dumps(
+        {'machine': machine, 'syncedAt': '2026-12-22T10:00:00+00:00', 'coverage': coverage}).encode())).decode()
+    import hashlib
+    normal = cloud.request_json
+    def existing(url, *args, **kwargs):
+        if url == cloud.ROOT:
+            return {'updateTime': '2026-12-22T10:00:00Z', 'fields': {
+                'generation': {'stringValue': 'gtb2-synthetic-remote'},
+                'chunkCount': {'integerValue': '1'},
+                'chunkHashes': {'arrayValue': {'values': [{'stringValue': hashlib.sha256(content.encode()).hexdigest()}]}}}}
+        if url == cloud.ROOT + '/chunks/gtb2-synthetic-remote-0':
+            if reads is not None:
+                reads.append(url)
+            return {'fields': {'content': {'stringValue': content}}}
+        return normal(url, *args, **kwargs)
+    monkeypatch.setattr(cloud, 'request_json', existing)
+
+
+def test_older_machine_does_not_replace_newer_online_copy_until_admin_decides(tmp_path, monkeypatch):
+    sync, calls = configured(tmp_path, monkeypatch)
+    reads = []
+    remote_copy(monkeypatch, {'ocorrencias': {'records': 12, 'last_event': '2026-12-22', 'last_import': None}},
+                reads=reads)
+    sync.sync_once()
+    assert not [call for call in calls if call[0].endswith(':commit')]
+    assert sync.state['status'] == 'blocked'
+    assert sync.state['behind'][0]['label'] == 'Ocorrências'
+    assert 'PC-SINTETICO-A' in sync.state['message'] and '22/12/2026' in sync.state['message']
+    assert not sync.state.get('signature')
+    sync.sync_once()  # nova conferência usa a ficha guardada, sem baixar a cópia outra vez
+    assert len(reads) == 1
+    sync.start = lambda: None  # sem a rotina em segundo plano: o teste chama o envio diretamente
+    sync.publish_anyway()
+    sync.sync_once()
+    assert len([call for call in calls if call[0].endswith(':commit')]) == 1
+    assert sync.state['status'] == 'synced'
+    assert sync.state['behind'] == []
+    assert 'decisão do administrador' in sync.state['message']
+
+
+def test_machine_up_to_date_publishes_over_older_copy(tmp_path, monkeypatch):
+    sync, calls = configured(tmp_path, monkeypatch)
+    remote_copy(monkeypatch, {'ocorrencias': {'records': 8, 'last_event': '2026-12-19', 'last_import': None}})
+    sync.sync_once()
+    assert len([call for call in calls if call[0].endswith(':commit')]) == 1
+    assert sync.state['status'] == 'synced'
+    assert sync.state['remote']['coverage'] == SyntheticStore.coverage
+
+
+def test_comparison_reads_copies_published_before_the_coverage_field():
+    old = {'records': {'ocorrencias': [{'event_date': '2026-12-01'}, {'event_date': '2026-12-03'}], 'armas': []}}
+    remote = cloud.coverage_from_snapshot(old)
+    assert remote == {'ocorrencias': {'records': 2, 'last_event': '2026-12-03', 'last_import': None}}
+    local = {'ocorrencias': {'records': 2, 'last_event': '2026-12-02'}}
+    assert [item['source'] for item in cloud.behind_sources(local, remote)] == ['ocorrencias']
+    assert cloud.behind_sources({'ocorrencias': {'records': 5, 'last_event': '2026-12-03'}}, remote) == []
+
+
+def test_snapshot_carries_machine_and_coverage_of_each_source(tmp_path, monkeypatch):
+    monkeypatch.setenv('COMPUTERNAME', 'PC-SINTETICO-B')
+    store = Store(tmp_path / 'test.duckdb')
+    store.import_file('ocorrencias', 'synthetic.csv', csv_bytes([
+        {'Número da ocorrência': 'SYN-1', 'Data': '05/01/2026', 'Cidade': 'Igaci', 'Natureza': 'Roubo consumado'},
+        {'Número da ocorrência': 'SYN-2', 'Data': '07/02/2026', 'Cidade': 'Igaci', 'Natureza': 'Furto'}]))
+    snapshot = build_snapshot(store, 'test-version')
+    assert snapshot['machine'] == 'PC-SINTETICO-B'
+    assert snapshot['coverage']['ocorrencias']['records'] == 2
+    assert snapshot['coverage']['ocorrencias']['last_event'] == '2026-02-07'
+    assert snapshot['coverage']['ocorrencias']['last_import']

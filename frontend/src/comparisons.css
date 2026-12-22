@@ -31,3 +31,10 @@
 .nature-count-list label span { flex: 1; min-width: 0; }
 .nature-count-list label b { font-variant-numeric: tabular-nums; }
 @media (max-width: 600px) { .nature-count-totals { grid-template-columns: minmax(0, 1fr); } }
+/* Conferência entre máquinas na sincronização online */
+.online-blocked { display: grid; gap: 10px; padding: 14px; border: 1px solid #f0d48a; border-radius: 10px; background: #fff9e8; }
+.online-blocked p { margin: 0; }
+.online-blocked .danger { justify-self: start; border-color: #bd5b5b; color: #a52b2b; }
+.online-behind { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.online-behind caption { text-align: left; font-weight: 700; margin-bottom: 6px; }
+.online-behind th, .online-behind td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #ecdcae; }

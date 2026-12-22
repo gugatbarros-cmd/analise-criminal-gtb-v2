@@ -191,6 +191,6 @@ export async function cloudFetch(input: string, init?: RequestInit): Promise<Res
   return demoFetch(input, init, data || await loading)
 }
 
-export function cloudInfo(): { version?: string; syncedAt?: string } {
-  return { version: data?.version, syncedAt: data?.syncedAt }
+export function cloudInfo(): { version?: string; syncedAt?: string; machine?: string } {
+  return { version: data?.version, syncedAt: data?.syncedAt, machine: (data as { machine?: string } | undefined)?.machine }
 }

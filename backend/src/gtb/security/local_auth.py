@@ -26,6 +26,7 @@ ACTIVITY_ACTIONS = {
     "esaj_folha": "Folha de processo baixada do eSAJ",
     "esaj_ia": "Pergunta à IA local sobre processos do eSAJ",
     "lan_access": "Acesso pela rede local alterado",
+    "online_publish_anyway": "Cópia online substituída por decisão do administrador",
     "report_printed": "Relatório impresso ou salvo em PDF",
     "csv_exported": "CSV exportado",
     "xlsx_exported": "Planilha XLSX exportada",

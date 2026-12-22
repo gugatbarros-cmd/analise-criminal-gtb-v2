@@ -1,7 +1,17 @@
 # Andamento da implantação — 22/12/2026
 
-> **Resumo atual (0.1.180).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.181).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Vários computadores processando e publicando — 0.1.181
+
+**Pedido.** Instalar o sistema local em outras máquinas, com vários administradores, cada máquina processando localmente e enviando os indicadores para o site.
+
+**Problema.** Cada máquina conectada substituía a cópia online inteira: a última a enviar vencia, mesmo com o CAD de dias atrás, e o site podia voltar a números antigos sem aviso. Por isso a orientação era ter um único computador de origem.
+
+**Como ficou.** Cada cópia enviada leva a ficha de cada base (registros atuais, fato mais recente e última importação) e o nome do computador. Antes de enviar, a máquina compara a sua ficha com a da cópia publicada, que só é baixada quando muda. Se o site estiver à frente em qualquer base, o envio fica suspenso e a tela de Sincronização online mostra a tabela “no site × neste computador”; a suspensão sai sozinha ao importar o que falta. O botão **Publicar mesmo assim**, com confirmação e registro de atividade, permite ao administrador corrigir uma cópia errada. O site mostra “Publicado por <computador>”. As regras do Firestore não mudaram e o plano continua Spark. O passo a passo de instalação está em [contas e várias máquinas](CONTAS-E-MULTIPLAS-MAQUINAS.md).
+
+**Validação.** Testes com dados sintéticos: máquina atrasada não substitui a cópia mais nova e mostra a base, a data e a máquina; a segunda conferência usa a ficha guardada, sem novo download; “Publicar mesmo assim” substitui; máquina atualizada publica sobre cópia mais antiga; cópias sem ficha são comparadas pelas tabelas; a cópia traz o nome do computador e a ficha de cada base; tabela da tela. O ensaio real com duas máquinas continua pendente na validação operacional.
 
 ## Total real de ocorrências e contagem por tipo — 0.1.180
 

@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from gtb.sync.snapshot import build_consistent_snapshot as build_snapshot
+from gtb.sync.snapshot import machine_name
 
 API_KEY = 'AIzaSyCh4pw9HsXVEz7RbIq_Ee5v7oGWxC66qnM'
 PROJECT = 'analisecriminalgtb'
@@ -42,6 +43,53 @@ def request_json(url, payload=None, token=None, method=None):
         if error.code == 404:
             return None
         raise ValueError(f'Serviço online indisponível (HTTP {error.code}).') from None
+
+
+SOURCE_LABELS = {'ocorrencias': 'Ocorrências', 'drogas': 'Drogas', 'armas': 'Armas',
+                 'mvi_cad': 'MVI CAD', 'mvi_neac': 'MVI NEAC', 'guarnicoes': 'Guarnições'}
+
+
+def coverage_from_snapshot(snapshot: dict) -> dict:
+    """Ficha das bases de uma cópia publicada; cópias anteriores à ficha são lidas pelas tabelas."""
+    if isinstance(snapshot.get('coverage'), dict):
+        return snapshot['coverage']
+    result = {}
+    for source, items in (snapshot.get('records') or {}).items():
+        if items:
+            days = [str(item.get('event_date'))[:10] for item in items if item.get('event_date')]
+            result[source] = {'records': len(items), 'last_event': max(days) if days else None,
+                              'last_import': None}
+    return result
+
+
+def behind_sources(local: dict, remote: dict) -> list[dict]:
+    """Bases em que a cópia publicada está à frente desta máquina (fato mais recente ou mais registros)."""
+    behind = []
+    for source, theirs in sorted(remote.items()):
+        mine = local.get(source) or {'records': 0, 'last_event': None, 'last_import': None}
+        newer = (theirs.get('last_event') or '') > (mine.get('last_event') or '')
+        more = int(theirs.get('records') or 0) > int(mine.get('records') or 0)
+        if newer or more:
+            behind.append({'source': source, 'label': SOURCE_LABELS.get(source, source),
+                           'local': mine, 'remote': theirs})
+    return behind
+
+
+def day_label(value: str | None) -> str:
+    if not value:
+        return 'sem dados'
+    year, month, day = value[:10].split('-')
+    return f'{day}/{month}/{year}'
+
+
+def behind_message(behind: list[dict], machine: str) -> str:
+    parts = [f"{item['label']} até {day_label(item['remote'].get('last_event'))} com "
+             f"{int(item['remote'].get('records') or 0):,} registros (aqui: até "
+             f"{day_label(item['local'].get('last_event'))}, {int(item['local'].get('records') or 0):,})".replace(',', '.')
+             for item in behind]
+    origin = f' vindos de {machine}' if machine else ''
+    return (f"Envio suspenso: o site tem dados mais recentes{origin} — " + '; '.join(parts) +
+            '. Importe essas bases neste computador para publicar, ou use “Publicar mesmo assim”.')
 
 
 def protect(value: bytes, decrypt=False) -> bytes:
@@ -77,13 +125,14 @@ class CloudSync:
         self.started = False
         self.busy = False
         self.epoch = 0
-        self.state = {'status': 'not_configured', 'message': 'Conecte sua conta para sincronizar.'}
+        self.force = False
+        self.state ={'status': 'not_configured', 'message': 'Conecte sua conta para sincronizar.'}
         if self.state_file.exists():
             self.state.update(json.loads(self.state_file.read_text('utf-8')))
 
     def status(self):
         return self.state | {'configured': self.credential.exists(), 'busy': self.busy,
-            'version': self.version, 'url': 'https://gugatbarros-cmd.github.io/analise-criminal-gtb-v2/'}
+            'version': self.version, 'machine': machine_name(), 'url':'https://gugatbarros-cmd.github.io/analise-criminal-gtb-v2/'}
 
     def save_state(self, **values):
         self.state.update(values)
@@ -121,9 +170,53 @@ class CloudSync:
     def disconnect(self):
         with self.lock:
             self.epoch += 1
+            self.force = False
             self.credential.unlink(missing_ok=True)
-            self.save_state(status='not_configured', email='', signature='',
+            self.save_state(status='not_configured', email='', signature='', behind=[],
                             message='Sincronização desativada neste computador.')
+
+    def publish_anyway(self):
+        """Ação do administrador: substitui a cópia online mesmo que ela esteja à frente desta máquina."""
+        with self.lock:
+            if not self.credential.exists():
+                raise ValueError('Conecte a conta online primeiro.')
+            self.force = True
+        self.start()
+        self.wake.set()
+
+    def remote_snapshot_info(self, token: str, previous: dict | None) -> dict | None:
+        """Ficha da cópia publicada; baixada só quando a geração muda e guardada no estado local."""
+        fields = (previous or {}).get('fields', {})
+        generation = fields.get('generation', {}).get('stringValue')
+        if not generation:
+            return None
+        cached = self.state.get('remote') or {}
+        if cached.get('generation') == generation and isinstance(cached.get('coverage'), dict):
+            return cached
+        count = int(fields.get('chunkCount', {}).get('integerValue', '0'))
+        if not 0 < count <= 50:
+            return None
+        hashes = [value.get('stringValue') for value in
+                  fields.get('chunkHashes', {}).get('arrayValue', {}).get('values', [])]
+        parts = []
+        for index in range(count):
+            document = request_json(f'{ROOT}/chunks/{generation}-{index}', token=token)
+            content = ((document or {}).get('fields', {}).get('content', {}).get('stringValue'))
+            if content is None or (index < len(hashes) and
+                                   hashlib.sha256(content.encode()).hexdigest() != hashes[index]):
+                return None  # cópia incompleta ou corrompida: publicar uma íntegra corrige
+            parts.append(content)
+        try:
+            snapshot = json.loads(gzip.decompress(base64.b64decode(''.join(parts))))
+        except (ValueError, OSError):
+            return None
+        info = {'generation': generation, 'machine': snapshot.get('machine') or '',
+                'savedAt': snapshot.get('syncedAt') or fields.get('savedAt', {}).get('stringValue'),
+                'updatedBy': fields.get('updatedBy', {}).get('stringValue', ''),
+                'coverage': coverage_from_snapshot(snapshot)}
+        with self.lock:
+            self.save_state(remote=info)
+        return info
 
     def run(self):
         while True:
@@ -143,6 +236,7 @@ class CloudSync:
             if not self.credential.exists():
                 return
             epoch = self.epoch
+            force, self.force = self.force, False
             refresh = protect(self.credential.read_bytes(), decrypt=True).decode()
         batches = self.store.batches()
         if not batches:
@@ -152,15 +246,31 @@ class CloudSync:
         signature = hashlib.sha256(json.dumps([self.version,
             [(b['id'], str(b['imported_at'])) for b in batches],
             self.store.processed_revision_signature()]).encode()).hexdigest()
-        if signature == self.state.get('signature'):
+        if signature == self.state.get('signature') and not force:
             return
         self.busy = True
         try:
             with self.lock:
-                self.save_state(status='syncing', message='Preparando e enviando os dados processados…')
+                self.save_state(status='syncing', message='Conferindo a cópia online antes de enviar…')
             session = request_json('https://securetoken.googleapis.com/v1/token?key=' + API_KEY,
                                    {'grant_type': 'refresh_token', 'refresh_token': refresh})
             token = session['id_token']
+            # Várias máquinas podem publicar: a cópia online só é substituída por outra
+            # que não esteja atrás dela em nenhuma base, salvo decisão do administrador.
+            previous = request_json(ROOT, token=token)
+            local_coverage = self.store.data_coverage()
+            if previous and not force:
+                remote = self.remote_snapshot_info(token, previous)
+                behind = behind_sources(local_coverage, remote['coverage']) if remote else []
+                if behind:
+                    with self.lock:
+                        if epoch == self.epoch:
+                            self.save_state(status='blocked', behind=behind,
+                                            message=behind_message(behind, remote.get('machine', '')))
+                    return
+            with self.lock:
+                self.save_state(status='syncing', behind=[],
+                                message='Preparando e enviando os dados processados…')
             snapshot = build_snapshot(self.store, self.version)
             payload = gzip.compress(json.dumps(snapshot, ensure_ascii=False, default=str,
                                     separators=(',', ':')).encode(), mtime=0)
@@ -168,7 +278,6 @@ class CloudSync:
             if len(content) > 20_000_000:
                 raise ValueError('Sincronização indisponível: cópia acima de 20 MB. Bases locais preservadas; nenhum upgrade pago será feito.')
             chunks = [content[i:i+400000] for i in range(0, len(content), 400000)]
-            previous = request_json(ROOT, token=token)
             generation = 'gtb2-' + uuid.uuid4().hex
             writes = []
             for index, chunk in enumerate(chunks):
@@ -219,7 +328,12 @@ class CloudSync:
                         raise
                 # Persistir o refresh token rotacionado, nunca a senha.
                 self.credential.write_bytes(protect(session['refresh_token'].encode()))
-                self.save_state(status='synced', signature=signature, lastSyncedAt=timestamp,
-                    message='Dados sincronizados. A página online verifica atualizações a cada minuto.')
+                # A cópia recém-publicada passa a ser a referência, sem precisar baixá-la de novo.
+                self.save_state(status='synced', signature=signature, lastSyncedAt=timestamp, behind=[],
+                    remote={'generation': generation, 'machine': snapshot.get('machine', machine_name()),
+                            'savedAt': timestamp, 'updatedBy': self.state.get('email', ''),
+                            'coverage': snapshot.get('coverage', local_coverage)},
+                    message=('Publicado por decisão do administrador, substituindo a cópia online. ' if force else '') +
+                            'Dados sincronizados. A página online verifica atualizações a cada minuto.')
         finally:
             self.busy = False

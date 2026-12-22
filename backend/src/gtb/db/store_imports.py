@@ -265,6 +265,19 @@ class StoreImportMixin:
                    "updated", "unchanged", "quarantined", "status", "differences")
         return [dict(zip(columns, row)) for row in rows]
 
+    def data_coverage(self) -> dict[str, dict]:
+        """Ficha de cada base para comparar máquinas: registros atuais, último fato e última importação."""
+        with self.lock, self._connect() as db:
+            records = {source: (total, last) for source, total, last in db.execute(
+                "SELECT source, count(*), max(event_date) FROM record_versions "
+                "WHERE is_current GROUP BY source").fetchall()}
+            imported = dict(db.execute("SELECT source, max(imported_at) FROM import_batches "
+                                       "GROUP BY source").fetchall())
+        return {source: {"records": int(total),
+                         "last_event": last.isoformat() if last else None,
+                         "last_import": imported[source].isoformat() if imported.get(source) else None}
+                for source, (total, last) in sorted(records.items())}
+
     def last_import_days(self, sources: list[str] | tuple[str, ...]) -> dict[str, str | None]:
         """Último dia (AAAA-MM-DD) com lote importado de cada fonte; None quando nunca importada."""
         with self.lock, self._connect() as db:
