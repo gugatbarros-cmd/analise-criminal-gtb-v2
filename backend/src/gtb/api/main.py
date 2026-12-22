@@ -46,7 +46,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.177"
+APP_VERSION = "0.1.178"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -317,7 +317,8 @@ async def authorize(request: Request, call_next):
         response = await call_next(request)
     elif demo_mode():
         if request.method != "GET" or path.startswith(("/auth/", "/audit/", "/ai/", "/assistant/", "/mvi/cad/reviews", "/cad/iml", "/esaj/",
-                                                         "/map/location-reviews", "/links/", "/domestic/risk")):
+                                                         "/map/location-reviews", "/links/", "/domestic/risk",
+                                                         "/indicators/mvi/neac-cad")):
             return JSONResponse({"detail": "Demonstração somente para consulta"}, status_code=403)
         response = await call_next(request)
     elif path in {"/auth/login", "/auth/setup"}:
@@ -1495,6 +1496,12 @@ def mvi_analysis(source: str, year: int | None = None,
 @app.get("/indicators/mvi/comparison")
 def mvi_comparison(year: int | None = None, municipality: str | None = None) -> dict:
     return store.mvi_comparison(year, municipality)
+
+
+@app.get("/indicators/mvi/neac-cad")
+def neac_cad_confirmation(year: int | None = None, municipality: str | None = None) -> dict:
+    """Vítimas do NEAC procuradas no CAD; usa nomes e dados do CAD, por isso fica só no GTB local."""
+    return store.neac_cad_confirmation(year, municipality)
 
 
 @app.get('/mvi/cad/reviews', dependencies=ADMIN_ONLY)

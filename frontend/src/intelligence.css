@@ -90,3 +90,7 @@
 .mvi-forecast h3 { margin: 18px 0 6px; }
 .mvi-forecast-findings li, .mvi-forecast ul li { margin: 4px 0; line-height: 1.45; }
 .mvi-forecast .table-scroll { margin: 10px 0; }
+/* Confirmação NEAC × CAD */
+.neac-cad-status{display:inline-block;padding:3px 9px;border-radius:99px;font-size:.78rem;font-weight:700;white-space:nowrap;background:#fff7e0;color:#7a5400;border:1px solid #f0d48a}
+.neac-cad-status.ok{background:#eaf7ef;color:#1d6b3f;border-color:#b5e0c5}
+.neac-cad-status.alta{background:#fff0f0;color:#a00d18;border-color:#f2b8bd}

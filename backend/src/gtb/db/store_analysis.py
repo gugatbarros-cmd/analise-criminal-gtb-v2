@@ -9,9 +9,19 @@ from gtb.db.store_records import occurrence_procedures
 from gtb.indicators.arms import arm_field, arm_quantity, arm_restricted, arm_seized
 from gtb.indicators.drugs import drug_field, drug_procedure, drug_weight_grams, wanted_procedures
 from gtb.indicators.mvi_time import mvi_hour, time_band
-from gtb.indicators.rules import WARRANT_EXECUTED, WARRANT_STATUSES, key, plain, warrant_outcome
+from gtb.indicators.neac_cad import STATUSES as NEAC_CAD_STATUSES
+from gtb.indicators.neac_cad import confirm_neac_in_cad
+from gtb.indicators.rules import (
+    WARRANT_EXECUTED,
+    WARRANT_STATUSES,
+    key,
+    plain,
+    victim_role,
+    warrant_outcome,
+)
 from gtb.indicators.teams import team_complexity, team_field, team_group, team_officers
 from gtb.ingestion.adapters.normalize import SOURCES, declared_instrument, pick
+from gtb.rural_location import occurrence_number
 
 
 class StoreAnalysisMixin:
@@ -357,6 +367,81 @@ class StoreAnalysisMixin:
                 counts["neac_only"] += 1
         return {"cad_total": totals["mvi_cad"], "neac_total": totals["mvi_neac"],
                 **counts, "examples": examples}
+
+    def neac_cad_confirmation(self, year: int | None = None,
+                              municipality: str | None = None) -> dict:
+        """Procura no CAD (pessoas e ocorrências) cada vítima de MVI do NEAC. Só no GTB local."""
+        city = ("Tanque d'Arca" if municipality and key(municipality) == "tanquedarca" else municipality)
+        with self.lock, self._connect() as db:
+            start = db.execute("""SELECT min(event_date) FROM record_versions
+                WHERE source = 'mvi_cad' AND is_current""").fetchone()[0]
+            clauses, params = ["source = 'mvi_neac'", "is_current", "eligible"], []
+            if year:
+                clauses.append("year = ?")
+                params.append(year)
+            if city:
+                clauses.append("lower(municipality) = lower(?)")
+                params.append(city)
+            neac_rows = db.execute(f"""SELECT natural_key, victim, event_date, municipality, raw_json
+                FROM record_versions WHERE {' AND '.join(clauses)}
+                ORDER BY event_date DESC, natural_key""", params).fetchall()
+            people = db.execute("""SELECT natural_key, occurrence, victim, event_date, municipality,
+                nature, eligible, reason, raw_json FROM record_versions
+                WHERE source = 'mvi_cad' AND is_current AND victim IS NOT NULL""").fetchall()
+            occurrences = db.execute("""SELECT occurrence, event_date, municipality, nature
+                FROM record_versions WHERE source = 'ocorrencias' AND is_current
+                AND regexp_matches(lower(strip_accents(coalesce(nature, ''))),
+                    'homicid|feminicid|latrocin|cadaver|morte a esclarecer')""").fetchall()
+        neac = [{"natural_key": natural_key, "victim": victim, "event_date": day, "municipality": town,
+                 "instrument": declared_instrument(json.loads(raw)) or ""}
+                for natural_key, victim, day, town, raw in neac_rows if victim and day]
+        before = [row for row in neac if start is None or row["event_date"] < start]
+        checked = [row for row in neac if start is not None and row["event_date"] >= start]
+        cad_people = [{"natural_key": natural_key, "occurrence": occurrence, "victim": victim,
+                       "event_date": day, "municipality": town, "nature": nature, "eligible": bool(eligible),
+                       "reason": reason or "", "is_victim": victim_role(pick(json.loads(raw), "role"))}
+                      for natural_key, occurrence, victim, day, town, nature, eligible, reason, raw in people if day]
+        # Na base geral o número vem colado à data ("1234567" + "06/11/2026"): o mesmo formato do MVI CAD.
+        cad_occurrences = [{"occurrence": occurrence_number(occurrence), "event_date": day,
+                            "municipality": town, "nature": nature}
+                           for occurrence, day, town, nature in occurrences if day]
+        results = confirm_neac_in_cad(checked, cad_people, cad_occurrences)
+        counts = {status: 0 for status in NEAC_CAD_STATUSES}
+        for item in results:
+            counts[item["status"]] += 1
+        # MVI CAD sem vítima correspondente no NEAC (o NEAC pode demorar a lançar os casos recentes).
+        matched = {item["cad"]["natural_key"] for item in results if item["cad"]}
+        seen, cad_only = set(), []
+        for person in cad_people:
+            identity = (key(person["occurrence"]), key(person["victim"]))
+            if (not person["eligible"] or person["natural_key"] in matched or identity in seen
+                    or (year and person["event_date"].year != year)
+                    or (city and key(person["municipality"]) != key(city))):
+                continue
+            seen.add(identity)
+            cad_only.append(person)
+        cad_only.sort(key=lambda person: person["event_date"], reverse=True)
+        possible = {candidate.get("natural_key"): item["neac"]["victim"]
+                    for item in results for candidate in item["candidates"] if candidate.get("natural_key")}
+
+        def day(value: calendar_date) -> str:
+            return value.isoformat()
+        items = [{"status": item["status"], "label": NEAC_CAD_STATUSES[item["status"]],
+                  "neac": {**item["neac"], "event_date": day(item["neac"]["event_date"])},
+                  "cad": None if not item["cad"] else {
+                      field: item["cad"][field] for field in ("occurrence", "victim", "municipality", "nature",
+                                                              "reason", "days_before", "same_city", "fuzzy_name")
+                  } | {"event_date": day(item["cad"]["event_date"])},
+                  "candidates": [{**{field: value for field, value in candidate.items() if field != "natural_key"},
+                                  "event_date": day(candidate["event_date"])}
+                                 for candidate in item["candidates"]]} for item in results]
+        return {"coverage_start": day(start) if start else None, "neac_total": len(neac),
+                "checked": len(checked), "before_coverage": len(before), "counts": counts,
+                "statuses": NEAC_CAD_STATUSES, "items": items,
+                "cad_without_neac": [{"occurrence": person["occurrence"], "victim": person["victim"],
+                                      "event_date": day(person["event_date"]), "municipality": person["municipality"],
+                                      "nature": person["nature"], "possible_neac": possible.get(person["natural_key"], "")}
+                                     for person in cad_only]}
 
     def arms_analysis(self, year: int | None = None,
                       municipality: str | None = None, month: int | None = None,

@@ -1,7 +1,22 @@
 # Andamento da implantação — 21/12/2026
 
-> **Resumo atual (0.1.177).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.178).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Confirmação das MVI do NEAC no CAD — 0.1.178
+
+**Pedido.** Com a comparação do NEAC, procurar no CAD cada MVI para confirmá-la de acordo com o NEAC.
+
+**Problema.** A conferência CAD × NEAC exigia o mesmo número de ocorrência, mas o NEAC não traz esse número: nenhum par era encontrado.
+
+**Como ficou.** No GTB local, a página MVI passa a mostrar **MVI do NEAC procuradas no CAD**. Cada vítima do NEAC do período coberto pelo CAD importado é procurada:
+- **pelo nome**, nas pessoas do CAD de todas as naturezas (mesmo nome, nome com palavras a mais ou, no mesmo município, grafia muito próxima), de até 30 dias antes do óbito (180 dias para tentativas) a 2 dias depois. A situação fica **confirmada no MVI CAD**, **tentativa que evoluiu para óbito**, **natureza letal fora do MVI CAD** (morte a esclarecer, achado de cadáver, homicídio sem óbito confirmado ou com envolvimento diferente de vítima, com o motivo) ou **vítima em outra natureza** (para conferir);
+- **sem o nome**: a ocorrência letal do mesmo município, do dia anterior ao seguinte, nas ocorrências gerais ou no MVI CAD com outro nome, sem reaproveitar a pessoa já ligada a outra vítima; a ocorrência já ligada aparece marcada (pode ser mais de uma vítima);
+- o que sobra fica **não localizado**.
+
+A tela abre nas pendências, com filtro por situação, e lista também o **MVI CAD sem vítima no NEAC**, com o par provável do mesmo dia e município. O número da ocorrência da base geral, que vem colado à data, é separado para casar com o MVI CAD. Usa nomes e dados do CAD: fica só no GTB local, fora do site online e bloqueada na demonstração, onde continua a conferência anterior.
+
+**Validação.** Testes com dados sintéticos (confirmada, tentativa evoluída, morte a esclarecer, ocorrência sem nome com número colado à data, nome diferente com par provável, pessoa só como autor, vítima anterior ao CAD, filtros, rota e bloqueio na demonstração) e da tela. Conferência com a base local apenas neste computador: das 80 vítimas do NEAC de 2025 e 2026, 54 confirmadas no MVI CAD, 11 no CAD com outra natureza ou fora da regra, 13 com ocorrência provável do mesmo dia e 2 não localizadas.
 
 ## Reforço por repetição próxima e confirmação animada de acesso — 0.1.177
 

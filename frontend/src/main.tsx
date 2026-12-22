@@ -12,6 +12,7 @@ import { AttemptAnalysis } from './components/AttemptAnalysis'
 import { TcoAnalysis } from './components/TcoAnalysis'
 import { MviAnalysis } from './components/MviAnalysis'
 import { MviComparison } from './components/MviComparison'
+import { NeacCadConfirmation } from './components/NeacCadConfirmation'
 import { MviForecastStudy } from './components/MviForecastStudy'
 import { DomesticRiskPanel, LinksPanel } from './components/LocalLinks'
 import { CadNarrativeReview } from './components/CadNarrativeReview'
@@ -705,7 +706,11 @@ function App() {
             <MviAnalysis source={activeSource} year={year ? Number(year) : undefined} municipality={municipality || undefined} />
             {activeSource === 'mvi_neac' && <MviForecastStudy municipality={municipality || undefined} />}
             {activeSource === 'mvi_cad' && !isCloud && !demo && auth.data?.role === 'admin' && <CadNarrativeReview />}
-            <MviComparison year={year ? Number(year) : undefined} municipality={municipality || undefined} />
+            {!isCloud && !demo ? (
+              <NeacCadConfirmation year={year ? Number(year) : undefined} municipality={municipality || undefined} />
+            ) : (
+              <MviComparison year={year ? Number(year) : undefined} municipality={municipality || undefined} />
+            )}
             {!isCloud && !demo && auth.data?.role === 'admin' && <LinksPanel municipality={municipality || undefined} />}
           </IndicatorSection>
         </Page>

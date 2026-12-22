@@ -657,3 +657,25 @@ export type DomesticRisk = { reference: string; total: number; summary: Record<'
 export async function getDomesticRisk(municipality?: string): Promise<DomesticRisk> {
   return json(await apiFetch(`${baseUrl}/domestic/risk${municipality ? `?municipality=${encodeURIComponent(municipality)}` : ''}`))
 }
+
+// Confirmação das MVI do NEAC no CAD (só no GTB local: usa nomes e dados do CAD)
+export type NeacCadStatus = 'confirmado' | 'tentativa_evoluiu' | 'fora_mvi_cad' | 'outra_natureza' | 'provavel_sem_nome' | 'nao_localizado'
+export type NeacCadCandidate = { occurrence: string; event_date: string; municipality: string; nature: string; victim: string; days_before: number; linked_to: string }
+export type NeacCadItem = {
+  status: NeacCadStatus; label: string
+  neac: { natural_key: string; victim: string; event_date: string; municipality: string; instrument: string }
+  cad: { occurrence: string; victim: string; event_date: string; municipality: string; nature: string; reason: string; days_before: number; same_city: boolean; fuzzy_name: boolean } | null
+  candidates: NeacCadCandidate[]
+}
+export type NeacCadConfirmation = {
+  coverage_start: string | null; neac_total: number; checked: number; before_coverage: number
+  counts: Record<NeacCadStatus, number>; statuses: Record<NeacCadStatus, string>; items: NeacCadItem[]
+  cad_without_neac: { occurrence: string; victim: string; event_date: string; municipality: string; nature: string; possible_neac: string }[]
+}
+
+export async function getNeacCadConfirmation(year?: number, municipality?: string): Promise<NeacCadConfirmation> {
+  const params = new URLSearchParams()
+  if (year) params.set('year', String(year))
+  if (municipality) params.set('municipality', municipality)
+  return json(await apiFetch(`${baseUrl}/indicators/mvi/neac-cad?${params}`))
+}
