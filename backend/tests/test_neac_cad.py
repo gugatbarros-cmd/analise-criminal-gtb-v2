@@ -1,5 +1,6 @@
 """Confirmação das MVI do NEAC no CAD, com dados sintéticos."""
 
+import pytest
 from fastapi.testclient import TestClient
 from test_imports import csv_bytes
 
@@ -86,3 +87,42 @@ def test_route_is_local_only(tmp_path, monkeypatch):
     assert response.status_code == 200 and response.json()["checked"] == 6
     monkeypatch.setenv("GTB_DEMO_MODE", "1")
     assert api.get("/indicators/mvi/neac-cad").status_code == 403
+
+
+def test_confirm_mvi_cad_without_neac_persists_and_keeps_count(tmp_path):
+    store = build(tmp_path)
+    result = store.neac_cad_confirmation()
+    assert result["cad_pending"] == 1 and len(result["cad_without_neac"]) == 1
+    case = result["cad_without_neac"][0]
+    assert case["victim"] == "Carlos Fictício Nunes" and case["decision"] is None
+    before = store.mvi_analysis("mvi_cad")["total"]
+
+    store.confirm_mvi_without_neac(case["natural_key"], "confirmado", "Conferido no IML.", "analista")
+    after = store.neac_cad_confirmation()
+    assert after["cad_without_neac"][0]["decision"] == "confirmado"
+    assert after["cad_without_neac"][0]["reviewer"] == "analista"
+    assert after["cad_pending"] == 0
+    # Corroboração humana: não recontagem — o total de MVI CAD não muda.
+    assert store.mvi_analysis("mvi_cad")["total"] == before
+
+    store.confirm_mvi_without_neac(case["natural_key"], None, "", "analista")  # reabrir
+    assert store.neac_cad_confirmation()["cad_pending"] == 1
+
+    with pytest.raises(ValueError):
+        store.confirm_mvi_without_neac(case["natural_key"], "talvez", "", "analista")
+    with pytest.raises(ValueError):
+        store.confirm_mvi_without_neac("mvi_cad|inexistente", "confirmado", "", "analista")
+
+
+def test_confirm_endpoint_is_admin_only_and_blocked_in_demo(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "store", build(tmp_path))
+    monkeypatch.setattr(main.cloud_sync, "start", lambda: None)
+    api = TestClient(main.app)
+    headers = {"Authorization": "Bearer x"}
+    key = api.get("/indicators/mvi/neac-cad", headers=headers).json()["cad_without_neac"][0]["natural_key"]
+    saved = api.post(f"/indicators/mvi/neac-cad/confirm/{key}", headers=headers,
+                     json={"decision": "confirmado", "note": "ok"})
+    assert saved.status_code == 200
+    assert api.get("/indicators/mvi/neac-cad", headers=headers).json()["cad_pending"] == 0
+    monkeypatch.setenv("GTB_DEMO_MODE", "1")
+    assert api.post(f"/indicators/mvi/neac-cad/confirm/{key}", json={"decision": "descartado"}).status_code == 403

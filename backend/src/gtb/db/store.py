@@ -39,6 +39,7 @@ class Store(StoreSchemaMixin, StoreReviewMixin, StoreImportMixin, StoreAnalysisM
             self._planning_schema(db)
             self._ai_schema(db)
             self._iml_schema(db)
+            self._mvi_review_schema(db)
         self._upgrade_occurrences()
         self._upgrade_cad()
         upgrade_neac(self)

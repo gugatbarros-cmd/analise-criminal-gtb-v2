@@ -16,7 +16,8 @@ const items: NeacCadItem[] = [
 const data: NeacCadConfirmation = {
   coverage_start: '2025-01-01', neac_total: 5, checked: 4, before_coverage: 1, items, statuses: {} as NeacCadConfirmation['statuses'],
   counts: { confirmado: 1, tentativa_evoluiu: 1, fora_mvi_cad: 0, outra_natureza: 0, provavel_sem_nome: 1, nao_localizado: 1 },
-  cad_without_neac: [{ occurrence: '1000009', victim: 'Carlos Fictício', event_date: '2026-01-12', municipality: 'Igaci', nature: 'HOMICÍDIO', possible_neac: 'José Fictício' }],
+  cad_pending: 1,
+  cad_without_neac: [{ natural_key: 'mvi_cad|1000009', occurrence: '1000009', victim: 'Carlos Fictício', event_date: '2026-01-12', municipality: 'Igaci', nature: 'HOMICÍDIO', possible_neac: 'José Fictício', decision: null, reviewer: null, reviewed_at: null }],
 }
 
 describe('confirmação NEAC no CAD', () => {

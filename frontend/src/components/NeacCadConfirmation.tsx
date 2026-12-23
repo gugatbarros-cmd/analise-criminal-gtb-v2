@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { getNeacCadConfirmation, type NeacCadConfirmation as Result, type NeacCadItem, type NeacCadStatus } from '../services/api'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { confirmMviWithoutNeac, getNeacCadConfirmation, type CadWithoutNeac, type MviNeacDecision, type NeacCadConfirmation as Result, type NeacCadItem, type NeacCadStatus } from '../services/api'
 import { dateLabel } from '../services/insights-model'
+
+const DECISION_LABEL: Record<MviNeacDecision, string> = { confirmado: 'Confirmado', descartado: 'Descartado' }
 
 const ORDER: NeacCadStatus[] = ['tentativa_evoluiu', 'fora_mvi_cad', 'provavel_sem_nome', 'outra_natureza', 'nao_localizado', 'confirmado']
 const SHORT: Record<NeacCadStatus, string> = {
@@ -38,18 +40,32 @@ function CadCell({ item }: { item: NeacCadItem }) {
 
 /** Procura no CAD cada vítima de MVI do NEAC: só no GTB local, porque usa nomes e dados do CAD. */
 export function NeacCadConfirmation({ year, municipality }: { year?: number; municipality?: string }) {
+  const client = useQueryClient()
   const query = useQuery({ queryKey: ['neac-cad', year, municipality], queryFn: () => getNeacCadConfirmation(year, municipality) })
   const [filter, setFilter] = useState<'pendencias' | NeacCadStatus | 'todos'>('pendencias')
+  const confirm = useMutation({
+    mutationFn: ({ item, decision }: { item: CadWithoutNeac; decision: MviNeacDecision | null }) =>
+      confirmMviWithoutNeac(item.natural_key, decision),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['neac-cad'] }),
+  })
   return <section className="panel" aria-label="Confirmação das MVI do NEAC no CAD">
     <div className="section-head"><div><p className="eyebrow">Conferência entre fontes · só neste computador</p><h2>MVI do NEAC procuradas no CAD</h2></div></div>
     <p className="muted">O NEAC não traz o número da ocorrência. Por isso, cada vítima do NEAC é procurada no CAD pelo nome, pela data e pelo município, nas pessoas de todas as naturezas (até 30 dias antes do óbito, ou 180 dias quando é tentativa). Quando o nome não aparece, a conferência mostra a ocorrência letal do mesmo município, do dia anterior ao seguinte. O resultado aponta onde conferir e não altera nenhuma das bases.</p>
     {query.isPending && <p className="empty">Procurando as vítimas do NEAC no CAD…</p>}
     {query.isError && <p className="error" role="alert">Não foi possível cruzar o NEAC com o CAD.</p>}
-    {query.data && <Body data={query.data} filter={filter} setFilter={setFilter} />}
+    {confirm.isError && <p className="error" role="alert">Não foi possível salvar a confirmação.</p>}
+    {query.data && <Body data={query.data} filter={filter} setFilter={setFilter}
+      onConfirm={(item, decision) => confirm.mutate({ item, decision })}
+      busyKey={confirm.isPending ? confirm.variables?.item.natural_key ?? null : null} />}
   </section>
 }
 
-export function Body({ data, filter, setFilter }: { data: Result; filter: 'pendencias' | NeacCadStatus | 'todos'; setFilter: (value: 'pendencias' | NeacCadStatus | 'todos') => void }) {
+export function Body({ data, filter, setFilter, onConfirm, busyKey = null }: {
+  data: Result; filter: 'pendencias' | NeacCadStatus | 'todos'
+  setFilter: (value: 'pendencias' | NeacCadStatus | 'todos') => void
+  onConfirm?: (item: CadWithoutNeac, decision: MviNeacDecision | null) => void
+  busyKey?: string | null
+}) {
   const items = useMemo(() => data.items
     .filter(item => filter === 'todos' || (filter === 'pendencias' ? item.status !== 'confirmado' : item.status === filter))
     .sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || b.neac.event_date.localeCompare(a.neac.event_date)), [data, filter])
@@ -77,12 +93,43 @@ export function Body({ data, filter, setFilter }: { data: Result; filter: 'pende
           <td><CadCell item={item} /></td>
         </tr>)}
       </tbody></table></div>}
-    {data.cad_without_neac.length > 0 && <>
-      <h3>MVI do CAD sem vítima correspondente no NEAC</h3>
-      <p className="muted">O NEAC pode levar alguns dias para lançar os casos recentes. Quando há uma vítima do NEAC no mesmo dia e município, o par provável aparece ao lado.</p>
-      <div className="source-table-wrap"><table className="source-table"><thead><tr><th>Data</th><th>Ocorrência</th><th>Vítima no CAD</th><th>Município</th><th>Natureza</th><th>Par provável no NEAC</th></tr></thead><tbody>
-        {data.cad_without_neac.map(item => <tr key={item.occurrence + item.victim}><td>{dateLabel(item.event_date)}</td><td>{item.occurrence}</td><td>{item.victim}</td><td>{item.municipality}</td><td>{item.nature}</td><td>{item.possible_neac || <span className="muted">—</span>}</td></tr>)}
-      </tbody></table></div>
-    </>}
+    {data.cad_without_neac.length > 0 && <CadWithoutNeacTable rows={data.cad_without_neac}
+      pending={data.cad_pending} onConfirm={onConfirm} busyKey={busyKey} />}
+  </>
+}
+
+/** MVI CAD sem par no NEAC: o analista confirma (ou descarta) cada pendente, com o par provável como apoio. */
+function CadWithoutNeacTable({ rows, pending, onConfirm, busyKey }: {
+  rows: CadWithoutNeac[]; pending: number
+  onConfirm?: (item: CadWithoutNeac, decision: MviNeacDecision | null) => void
+  busyKey: string | null
+}) {
+  const [view, setView] = useState<'pendentes' | 'confirmados' | 'todos'>('pendentes')
+  const shown = rows.filter(row => view === 'todos' || (view === 'pendentes' ? !row.decision : !!row.decision))
+  return <>
+    <h3>MVI do CAD sem vítima correspondente no NEAC</h3>
+    <p className="muted">O NEAC pode levar alguns dias para lançar os casos recentes. Quando há uma vítima do NEAC no mesmo dia e município, o par provável aparece ao lado como apoio. Confirmar não altera a contagem de MVI: registra a sua conferência e tira o caso dos pendentes.</p>
+    <div className="filters"><label>Mostrar<select value={view} onChange={event => setView(event.target.value as typeof view)}>
+      <option value="pendentes">Pendentes de confirmação ({pending})</option>
+      <option value="confirmados">Conferidos ({rows.length - pending})</option>
+      <option value="todos">Todos ({rows.length})</option>
+    </select></label></div>
+    {!shown.length ? <p className="empty">Nenhum caso nesta lista.</p> :
+      <div className="source-table-wrap"><table className="source-table"><thead><tr><th>Data</th><th>Ocorrência</th><th>Vítima no CAD</th><th>Município</th><th>Natureza</th><th>Par provável no NEAC</th><th>Confirmação</th></tr></thead><tbody>
+        {shown.map(item => <tr key={item.natural_key}>
+          <td>{dateLabel(item.event_date)}</td><td>{item.occurrence}</td><td>{item.victim}</td><td>{item.municipality}</td><td>{item.nature}</td>
+          <td>{item.possible_neac || <span className="muted">—</span>}</td>
+          <td>{item.decision
+            ? <><span className={`neac-cad-status ${item.decision === 'confirmado' ? 'ok' : 'media'}`}>{DECISION_LABEL[item.decision]}</span>
+                {item.reviewer && <small> · {item.reviewer}</small>}
+                {onConfirm && <><br /><button type="button" className="link" disabled={busyKey === item.natural_key} onClick={() => onConfirm(item, null)}>Reabrir</button></>}</>
+            : onConfirm
+              ? <div className="cad-review-actions">
+                  <button type="button" className="primary" disabled={busyKey === item.natural_key} onClick={() => onConfirm(item, 'confirmado')}>Confirmar MVI</button>
+                  <button type="button" disabled={busyKey === item.natural_key} onClick={() => onConfirm(item, 'descartado')}>Descartar</button>
+                </div>
+              : <span className="muted">Pendente</span>}</td>
+        </tr>)}
+      </tbody></table></div>}
   </>
 }

@@ -676,10 +676,12 @@ export type NeacCadItem = {
   cad: { occurrence: string; victim: string; event_date: string; municipality: string; nature: string; reason: string; days_before: number; same_city: boolean; fuzzy_name: boolean } | null
   candidates: NeacCadCandidate[]
 }
+export type MviNeacDecision = 'confirmado' | 'descartado'
+export type CadWithoutNeac = { natural_key: string; occurrence: string; victim: string; event_date: string; municipality: string; nature: string; possible_neac: string; decision: MviNeacDecision | null; reviewer: string | null; reviewed_at: string | null }
 export type NeacCadConfirmation = {
   coverage_start: string | null; neac_total: number; checked: number; before_coverage: number
   counts: Record<NeacCadStatus, number>; statuses: Record<NeacCadStatus, string>; items: NeacCadItem[]
-  cad_without_neac: { occurrence: string; victim: string; event_date: string; municipality: string; nature: string; possible_neac: string }[]
+  cad_without_neac: CadWithoutNeac[]; cad_pending: number
 }
 
 export async function getNeacCadConfirmation(year?: number, municipality?: string): Promise<NeacCadConfirmation> {
@@ -687,4 +689,10 @@ export async function getNeacCadConfirmation(year?: number, municipality?: strin
   if (year) params.set('year', String(year))
   if (municipality) params.set('municipality', municipality)
   return json(await apiFetch(`${baseUrl}/indicators/mvi/neac-cad?${params}`))
+}
+export async function confirmMviWithoutNeac(cadNaturalKey: string, decision: MviNeacDecision | null, note = ''): Promise<void> {
+  await json(await apiFetch(`${baseUrl}/indicators/mvi/neac-cad/confirm/${encodeURIComponent(cadNaturalKey)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ decision, note }),
+  }))
 }

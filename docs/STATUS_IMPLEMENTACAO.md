@@ -1,7 +1,17 @@
 # Andamento da implantação — 23/12/2026
 
-> **Resumo atual (0.1.184).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.185).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Confirmar à mão os MVI CAD sem par no NEAC — 0.1.185
+
+**Pedido.** Revisar os indicadores de MVI CAD (por ano, ex.: 2025) e confirmar os que estiverem pendentes, usando o NEAC para ajudar a encontrar as confirmações.
+
+**Problema.** A tela “MVI do NEAC procuradas no CAD” já listava, no fim, os **MVI CAD sem vítima correspondente no NEAC** (os pendentes) e, quando havia, o par provável do NEAC — mas só para leitura. Não havia como o analista registrar a confirmação de cada caso, e nada ficava guardado.
+
+**Como ficou.** Essa lista passa a ser **conferível**, no modo escolhido (candidatos para o analista decidir): para cada MVI CAD pendente, com o par provável do NEAC ao lado como apoio, o analista **confirma** (é MVI) ou **descarta**, e pode **reabrir**. A decisão fica guardada só neste computador (tabela `mvi_neac_confirmations`) e some dos pendentes; um filtro separa pendentes, conferidos e todos. A confirmação é **corroboração humana e não altera a contagem de MVI** — o caso já é contado pela regra. O recorte por ano e município permite revisar exatamente o período pedido (ex.: 2025). O endpoint de confirmação é de administrador, local, fora da sincronização online, como os demais recursos MVI/NEAC. Nenhuma base é alterada.
+
+**Validação.** Testes com dados sintéticos: o MVI CAD sem par no NEAC aparece como pendente; confirmar grava a decisão e o revisor, zera os pendentes e **mantém o total de MVI**; reabrir volta a pendente; decisão inválida e caso inexistente são recusados; o endpoint é de administrador e fica bloqueado na demonstração. Interface: a tela lista pendentes/conferidos e aciona a confirmação; checagem de tipos e testes do componente aprovados. Suíte do backend e Ruff aprovados.
 
 ## Primeira abertura do dia mais rápida e MVI CAD revisado — 0.1.184
 

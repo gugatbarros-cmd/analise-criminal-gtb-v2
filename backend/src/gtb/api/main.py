@@ -46,7 +46,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.184"
+APP_VERSION = "0.1.185"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -250,6 +250,11 @@ class NarrativeInstrumentRequest(BaseModel):
 class MotiveReviewRequest(BaseModel):
     row_hash: str
     motive: str | None = None
+
+
+class MviNeacConfirmRequest(BaseModel):
+    decision: str | None = None
+    note: str = ""
 
 
 class AssistantInterpretRequest(BaseModel):
@@ -1514,6 +1519,16 @@ def mvi_comparison(year: int | None = None, municipality: str | None = None) -> 
 def neac_cad_confirmation(year: int | None = None, municipality: str | None = None) -> dict:
     """Vítimas do NEAC procuradas no CAD; usa nomes e dados do CAD, por isso fica só no GTB local."""
     return store.neac_cad_confirmation(year, municipality)
+
+
+@app.post("/indicators/mvi/neac-cad/confirm/{cad_natural_key}", dependencies=ADMIN_ONLY)
+def confirm_mvi_without_neac(cad_natural_key: str, body: MviNeacConfirmRequest, request: Request) -> dict:
+    """Confere um MVI CAD sem par no NEAC (corroboração humana; não muda a contagem). Só no GTB local."""
+    try:
+        return store.confirm_mvi_without_neac(cad_natural_key, body.decision, body.note,
+                                              request.state.user["username"])
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
 
 
 @app.get('/mvi/cad/reviews', dependencies=ADMIN_ONLY)

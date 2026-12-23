@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import UTC, datetime
 from datetime import date as calendar_date
 
 from gtb.db.store_ai import REVIEWED_INSTRUMENT_SQL, linked_narratives
@@ -382,6 +383,38 @@ class StoreAnalysisMixin:
         return {"cad_total": totals["mvi_cad"], "neac_total": totals["mvi_neac"],
                 **counts, "examples": examples}
 
+    @staticmethod
+    def _mvi_review_schema(db) -> None:
+        # Confirmação humana dos MVI CAD sem par no NEAC. Não altera a contagem de MVI: é corroboração.
+        db.execute("""CREATE TABLE IF NOT EXISTS mvi_neac_confirmations (
+            cad_natural_key VARCHAR PRIMARY KEY, decision VARCHAR NOT NULL, note VARCHAR NOT NULL,
+            reviewer VARCHAR NOT NULL, reviewed_at TIMESTAMP NOT NULL)""")
+
+    def mvi_neac_confirmations(self) -> dict[str, dict]:
+        """Decisões do analista sobre os MVI CAD sem par no NEAC, por chave do caso no CAD."""
+        with self.lock, self._connect() as db:
+            rows = db.execute("""SELECT cad_natural_key, decision, note, reviewer, reviewed_at
+                FROM mvi_neac_confirmations""").fetchall()
+        return {natural_key: {"decision": decision, "note": note, "reviewer": reviewer,
+                              "reviewed_at": str(reviewed_at)}
+                for natural_key, decision, note, reviewer, reviewed_at in rows}
+
+    def confirm_mvi_without_neac(self, cad_natural_key: str, decision: str | None, note: str,
+                                 reviewer: str) -> dict:
+        """Grava a conferência de um MVI CAD sem par no NEAC; ``None`` reabre o caso (volta a pendente)."""
+        if decision is not None and decision not in {"confirmado", "descartado"}:
+            raise ValueError("Decisão de confirmação inválida")
+        with self.lock, self._connect() as db:
+            current = db.execute("""SELECT 1 FROM record_versions WHERE source = 'mvi_cad'
+                AND natural_key = ? AND is_current AND eligible""", [cad_natural_key]).fetchone()
+            if not current:
+                raise ValueError("Caso de MVI CAD não encontrado ou fora da regra; atualize a lista")
+            db.execute("DELETE FROM mvi_neac_confirmations WHERE cad_natural_key = ?", [cad_natural_key])
+            if decision is not None:
+                db.execute("INSERT INTO mvi_neac_confirmations VALUES (?, ?, ?, ?, ?)",
+                           [cad_natural_key, decision, (note or "")[:300], reviewer, datetime.now(UTC)])
+        return {"cad_natural_key": cad_natural_key, "decision": decision}
+
     def neac_cad_confirmation(self, year: int | None = None,
                               municipality: str | None = None) -> dict:
         """Procura no CAD (pessoas e ocorrências) cada vítima de MVI do NEAC. Só no GTB local."""
@@ -449,13 +482,20 @@ class StoreAnalysisMixin:
                   "candidates": [{**{field: value for field, value in candidate.items() if field != "natural_key"},
                                   "event_date": day(candidate["event_date"])}
                                  for candidate in item["candidates"]]} for item in results]
+        confirmations = self.mvi_neac_confirmations()
+        cad_without_neac = [{"natural_key": person["natural_key"], "occurrence": person["occurrence"],
+                             "victim": person["victim"], "event_date": day(person["event_date"]),
+                             "municipality": person["municipality"], "nature": person["nature"],
+                             "possible_neac": possible.get(person["natural_key"], ""),
+                             "decision": decided["decision"] if (decided := confirmations.get(person["natural_key"])) else None,
+                             "reviewer": decided["reviewer"] if decided else None,
+                             "reviewed_at": decided["reviewed_at"] if decided else None}
+                            for person in cad_only]
         return {"coverage_start": day(start) if start else None, "neac_total": len(neac),
                 "checked": len(checked), "before_coverage": len(before), "counts": counts,
                 "statuses": NEAC_CAD_STATUSES, "items": items,
-                "cad_without_neac": [{"occurrence": person["occurrence"], "victim": person["victim"],
-                                      "event_date": day(person["event_date"]), "municipality": person["municipality"],
-                                      "nature": person["nature"], "possible_neac": possible.get(person["natural_key"], "")}
-                                     for person in cad_only]}
+                "cad_without_neac": cad_without_neac,
+                "cad_pending": sum(1 for item in cad_without_neac if not item["decision"])}
 
     def arms_analysis(self, year: int | None = None,
                       municipality: str | None = None, month: int | None = None,
