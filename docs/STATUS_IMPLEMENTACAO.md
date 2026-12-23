@@ -1,7 +1,17 @@
-# Andamento da implantação — 22/12/2026
+# Andamento da implantação — 23/12/2026
 
-> **Resumo atual (0.1.182).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.183).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Resolver os meios “Não identificado” à mão — 0.1.183
+
+**Pedido.** Fechar o que faltou na 0.1.182: os relatos cujo meio continuou “Não identificado” (16 tentativas e 8 MVI CAD de 2026) ficaram “para a leitura da IA local e a conferência”, mas não havia como o analista resolvê-los.
+
+**Problema.** A conferência do meio só abria casos em que a IA **discordava** da regra (`ai_instrument <> rule_instrument`). O override humano (`narrative_instrument_overrides`) e o endpoint de decisão já existiam, mas eram inalcançáveis quando a regra não achava o meio e a IA concordava com “Não identificado” — ou quando o Ollama nem rodava. Esses casos ficavam contados como “Não identificado” para sempre, sem caminho manual.
+
+**Como ficou.** O Motor de IA local ganha a fila **“Resolver não identificados”**, separada das divergências. Ela reúne MVI e tentativas ainda contados como “Não identificado” (sem meio em coluna própria, sem conferência humana e sem a regra resolver), inclusive os que a IA leu e também não identificou e os que nunca foram lidos. O analista lê o relato (quando há) e informa o meio à mão, com ou sem Ollama; escolher “Não identificado” registra que ele conferiu e tira o caso da lista. A contagem só muda com a decisão do analista, usando o mesmo override da fila de divergências. As divergências da IA continuam na fila própria, sem repetição entre as duas listas.
+
+**Validação.** Testes com dados sintéticos: sem a IA rodar, os casos ainda “Não identificado” aparecem na fila (inclusive relato curto que a IA não leria); a decisão manual muda o indicador igual à divergência; quando a IA discorda, o caso sai da fila de não identificados e vai para a de conferência; filtro de fonte inválido recusado; endpoint restrito a administrador e bloqueado na demonstração. Suíte do backend e checagem de tipos do frontend aprovadas.
 
 ## Meio provável lido nos relatos das tentativas e dos homicídios — 0.1.182
 

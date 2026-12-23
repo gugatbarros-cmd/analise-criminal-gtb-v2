@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  cancelAiClassification, getAiNarrativeReviews, getAiStatus, reviewAiNarrative, saveAiModel, startAiClassification,
-  type AiInstrument, type AiNarrativeCase,
+  cancelAiClassification, getAiNarrativeReviews, getAiStatus, getAiUnidentifiedCases, reviewAiInstrument,
+  reviewAiNarrative, saveAiModel, startAiClassification,
+  type AiInstrument, type AiNarrativeCase, type AiUnidentifiedCase,
 } from '../services/api'
 import { aiInstruments, confidenceLabel, heavyModel, jobPercent, modelLabel } from '../services/ai-engine'
 import '../ai-engine.css'
@@ -36,30 +37,59 @@ function NarrativeCase({ item, busy, onDecision }: {
   </article>
 }
 
+function UnidentifiedCase({ item, busy, onDecision }: {
+  item: AiUnidentifiedCase; busy: boolean; onDecision: (item: AiUnidentifiedCase, instrument: AiInstrument) => void
+}) {
+  const [choice, setChoice] = useState<AiInstrument>('Não identificado')
+  return <article className="cad-review-case">
+    <div><strong>{item.occurrence || 'Ocorrência sem número'} · {sourceLabel[item.source]}</strong>
+      <small>{item.event_date} · {item.municipality} · {item.category || 'Classificação não informada'}</small></div>
+    <p className="muted">{item.ai_read
+      ? 'A IA leu o relato e também não identificou o meio.'
+      : 'Ainda não lido pela IA — você pode informar o meio pelo relato ou pelo que já apurou.'}</p>
+    {item.narratives.length > 0
+      ? <details><summary>Ler relato</summary>{item.narratives.map((value, index) =>
+          <p key={index} className="cad-review-narrative">{value}</p>)}</details>
+      : <p className="cad-review-signal">Este registro não traz relato. Informe o meio só se já o apurou em outra fonte.</p>}
+    <div className="cad-review-actions">
+      <label>Meio empregado<select value={choice} onChange={event => setChoice(event.target.value as AiInstrument)}>
+        {aiInstruments.map(value => <option key={value}>{value}</option>)}</select></label>
+      <button type="button" className="primary" disabled={busy} onClick={() => onDecision(item, choice)}>Informar meio</button>
+    </div>
+  </article>
+}
+
 export function AiEngine() {
   const client = useQueryClient()
   const [limit, setLimit] = useState('20')
   const [status, setStatus] = useState('pending')
   const [page, setPage] = useState(1)
+  const [missingPage, setMissingPage] = useState(1)
   const engine = useQuery({ queryKey: ['ai-status'], queryFn: getAiStatus,
     refetchInterval: query => query.state.data?.job.state === 'running' ? 2000 : 15000 })
   const reviews = useQuery({ queryKey: ['ai-reviews', status, page], queryFn: () => getAiNarrativeReviews(page, status) })
+  const missing = useQuery({ queryKey: ['ai-unidentified', missingPage], queryFn: () => getAiUnidentifiedCases(missingPage) })
   const refresh = () => { void client.invalidateQueries() }
   const model = useMutation({ mutationFn: saveAiModel, onSuccess: refresh })
   const start = useMutation({ mutationFn: () => startAiClassification(limit === 'all' ? undefined : Number(limit)), onSuccess: refresh })
   const cancel = useMutation({ mutationFn: cancelAiClassification, onSuccess: refresh })
   const decision = useMutation({ mutationFn: ({ item, instrument }: { item: AiNarrativeCase; instrument: AiInstrument | null }) =>
     reviewAiNarrative(item, instrument), onSuccess: refresh })
+  const resolve = useMutation({ mutationFn: ({ item, instrument }: { item: AiUnidentifiedCase; instrument: AiInstrument }) =>
+    reviewAiInstrument(item, instrument), onSuccess: refresh })
   const job = engine.data?.job
   const running = job?.state === 'running'
   // Quando a leitura termina, a fila de conferência ganha casos novos.
   const wasRunning = useRef(false)
   useEffect(() => {
-    if (wasRunning.current && !running) void client.invalidateQueries({ queryKey: ['ai-reviews'] })
+    if (wasRunning.current && !running) {
+      void client.invalidateQueries({ queryKey: ['ai-reviews'] })
+      void client.invalidateQueries({ queryKey: ['ai-unidentified'] })
+    }
     wasRunning.current = running
   }, [running, client])
   const selected = engine.data?.models.find(item => item.name === engine.data?.model)
-  const error = [model, start, cancel, decision].find(item => item.isError)?.error
+  const error = [model, start, cancel, decision, resolve].find(item => item.isError)?.error
 
   return <section className="panel ai-engine" aria-labelledby="ai-engine-title">
     <div className="section-head"><div><p className="eyebrow">Soluções IA · Ollama</p><h2 id="ai-engine-title">Motor de IA local</h2></div>
@@ -108,6 +138,17 @@ export function AiEngine() {
     {reviews.data && !reviews.data.total && <p className="muted">Nenhuma divergência nesta lista.</p>}
     {!!reviews.data?.total && <div className="pager"><button type="button" disabled={page === 1} onClick={() => setPage(value => value - 1)}>Anterior</button>
       <span>Página {page}</span><button type="button" disabled={page * reviews.data.size >= reviews.data.total} onClick={() => setPage(value => value + 1)}>Próxima</button></div>}
+
+    <h3>Resolver não identificados {!!missing.data?.total && <span className="muted">· {missing.data.total}</span>}</h3>
+    <p className="muted">Casos ainda contados como “Não identificado”: a regra não achou o meio e a IA também não — ou o Ollama não rodou.
+      Leia o relato e informe o meio; “Não identificado” registra que você conferiu e tira o caso da lista. A contagem só muda com a sua decisão.</p>
+    {missing.isError && <p role="alert">Não foi possível carregar os casos não identificados.</p>}
+    {missing.data?.items.map(item => <UnidentifiedCase key={`${item.source}-${item.natural_key}`} item={item}
+      busy={resolve.isPending} onDecision={(selectedItem, instrument) => resolve.mutate({ item: selectedItem, instrument })} />)}
+    {missing.data && !missing.data.total && <p className="muted">Nenhum caso em aberto: todo o MVI e as tentativas têm meio ou conferência.</p>}
+    {!!missing.data?.total && <div className="pager"><button type="button" disabled={missingPage === 1} onClick={() => setMissingPage(value => value - 1)}>Anterior</button>
+      <span>Página {missingPage}</span><button type="button" disabled={missingPage * missing.data.size >= missing.data.total} onClick={() => setMissingPage(value => value + 1)}>Próxima</button></div>}
+
     {engine.data && <MotiveEngine available={engine.data.available} model={engine.data.model} />}
   </section>
 }

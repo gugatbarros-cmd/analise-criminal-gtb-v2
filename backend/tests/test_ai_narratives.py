@@ -155,6 +155,60 @@ def test_job_keeps_rules_and_queues_only_disagreements(tmp_path):
                                           "Veneno", "analista")
 
 
+def test_unidentified_cases_reach_manual_review_without_ollama(tmp_path):
+    store = Store(tmp_path / "gtb.duckdb")
+    seed(store)
+    # Sem a IA ter rodado, os casos ainda contados como "Não identificado" já aparecem:
+    # CAD-002 (pauladas, regra não reconhece) e CAD-004 (relato curto, a IA nem leria).
+    missing = store.ai_unidentified_cases()
+    occurrences = {item["occurrence"] for item in missing["items"]}
+    assert occurrences == {"CAD-002", "CAD-004"}
+    assert missing["total"] == 2
+    assert all(not item["ai_read"] for item in missing["items"])
+
+    # A decisão manual muda a contagem, igual à fila de divergências.
+    short = next(item for item in missing["items"] if item["occurrence"] == "CAD-004")
+    store.review_narrative_instrument(short["source"], short["natural_key"], short["row_hash"],
+                                      "Arma branca", "analista")
+    after = store.ai_unidentified_cases()
+    assert {item["occurrence"] for item in after["items"]} == {"CAD-002"}
+    # CAD-004 passa a "Arma branca" (soma com a "Faca" declarada de CAD-003) e sai dos não identificados.
+    instruments = {item["name"]: item["total"] for item in store.mvi_analysis("mvi_cad")["instruments"]}
+    assert instruments["Arma branca"] == 2
+    assert instruments["Não identificado"] == 1
+
+
+def test_ai_agreement_on_unidentified_stays_but_divergence_leaves_the_list(tmp_path):
+    store = Store(tmp_path / "gtb.duckdb")
+    seed(store)
+    client = FakeClient(AGREE_AND_DISAGREE)
+    job = NarrativeJob(store, client_factory=lambda: client)
+    job.start("modelo-teste:4b")
+    wait(job)
+    # CAD-002 virou divergência (IA achou "Outros meios") e sai da lista de não identificados;
+    # ela fica na fila de conferência. CAD-004 nunca foi lido (relato curto) e continua aqui.
+    missing = store.ai_unidentified_cases()
+    assert {item["occurrence"] for item in missing["items"]} == {"CAD-004"}
+    assert store.ai_narrative_reviews()["total"] == 1
+    with pytest.raises(ValueError):
+        store.ai_unidentified_cases(source="arma")
+
+
+def test_unidentified_endpoint_is_admin_only(tmp_path, monkeypatch):
+    store = Store(tmp_path / "gtb.duckdb")
+    seed(store)
+    monkeypatch.setattr(main, "store", store)
+    monkeypatch.setattr(main.cloud_sync, "start", lambda: None)
+    api = TestClient(main.app)
+    headers = {"Authorization": "Bearer x"}
+    page = api.get("/ai/narratives/unidentified", headers=headers)
+    assert page.status_code == 200
+    assert {item["occurrence"] for item in page.json()["items"]} == {"CAD-002", "CAD-004"}
+    assert api.get("/ai/narratives/unidentified?source=xpto", headers=headers).status_code == 422
+    monkeypatch.setenv("GTB_DEMO_MODE", "1")
+    assert api.get("/ai/narratives/unidentified").status_code == 403
+
+
 def test_job_stops_when_ollama_goes_away(tmp_path):
     store = Store(tmp_path / "gtb.duckdb")
     seed(store)

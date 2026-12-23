@@ -46,7 +46,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.182"
+APP_VERSION = "0.1.183"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -1629,6 +1629,15 @@ def narrative_reviews(page: int = Query(1, ge=1), size: int = Query(10, ge=1, le
                       status: str = 'pending') -> dict:
     try:
         return store.ai_narrative_reviews(page, size, status)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.get('/ai/narratives/unidentified', dependencies=ADMIN_ONLY)
+def narrative_unidentified(page: int = Query(1, ge=1), size: int = Query(10, ge=1, le=50),
+                           source: str = 'all') -> dict:
+    try:
+        return store.ai_unidentified_cases(page, size, source)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 

@@ -101,11 +101,19 @@ export async function cancelAiClassification(): Promise<AiJob> {
 export async function getAiNarrativeReviews(page = 1, status = 'pending'): Promise<AuditPage<AiNarrativeCase>> {
   return json(await apiFetch(`${baseUrl}/ai/narratives/reviews?page=${page}&status=${status}`))
 }
-export async function reviewAiNarrative(item: AiNarrativeCase, instrument: AiInstrument | null): Promise<void> {
-  await json(await apiFetch(`${baseUrl}/ai/narratives/reviews/${item.source}/${encodeURIComponent(item.natural_key)}`, {
+export type AiInstrumentRef = { source: MviSource | 'ocorrencias'; natural_key: string; row_hash: string }
+export async function reviewAiInstrument(ref: AiInstrumentRef, instrument: AiInstrument | null): Promise<void> {
+  await json(await apiFetch(`${baseUrl}/ai/narratives/reviews/${ref.source}/${encodeURIComponent(ref.natural_key)}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ row_hash: item.row_hash, instrument }),
+    body: JSON.stringify({ row_hash: ref.row_hash, instrument }),
   }))
+}
+export async function reviewAiNarrative(item: AiNarrativeCase, instrument: AiInstrument | null): Promise<void> {
+  return reviewAiInstrument(item, instrument)
+}
+export type AiUnidentifiedCase = { source: MviSource | 'ocorrencias'; natural_key: string; row_hash: string; occurrence: string; event_date: string; municipality: string; category: string; ai_instrument: AiInstrument | null; ai_read: boolean; model: string | null; narratives: string[] }
+export async function getAiUnidentifiedCases(page = 1, source = 'all'): Promise<AuditPage<AiUnidentifiedCase>> {
+  return json(await apiFetch(`${baseUrl}/ai/narratives/unidentified?page=${page}&source=${source}`))
 }
 export async function getAssistantStatus(): Promise<{ available: boolean; model: string | null }> {
   return json(await apiFetch(`${baseUrl}/assistant/status`))

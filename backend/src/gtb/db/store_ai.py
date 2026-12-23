@@ -204,6 +204,49 @@ class StoreAiMixin:
                            [source, natural_key, row_hash, instrument, reviewer, datetime.now(UTC)])
         return {"source": source, "natural_key": natural_key, "instrument": instrument}
 
+    def ai_unidentified_cases(self, page: int = 1, size: int = 10, source: str = "all") -> dict:
+        """Casos ainda contados como 'Não identificado' para o analista informar o meio à mão.
+
+        Reúne MVI e tentativas sem meio em coluna própria, sem conferência humana e que a
+        regra não resolveu, incluindo os que a IA leu e também não identificou e os que
+        nunca foram lidos (Ollama ausente). As divergências da IA ficam na outra fila, não
+        aqui. A decisão usa o mesmo override de ``review_narrative_instrument``.
+        """
+        if page < 1 or not 1 <= size <= 50 or source not in {"all", *AI_SOURCES}:
+            raise ValueError("Filtro de não identificados inválido")
+        scope = "" if source == "all" else "AND v.source = ?"
+        params = [source] if source != "all" else []
+        with self.lock, self._connect() as db:
+            rows = db.execute(f"""SELECT v.source, v.natural_key, v.row_hash, v.occurrence,
+                v.event_date, v.municipality, v.category, c.ai_instrument, c.model, v.raw_json
+                FROM record_versions v
+                LEFT JOIN narrative_instrument_overrides o ON o.source = v.source
+                 AND o.natural_key = v.natural_key AND o.row_hash = v.row_hash
+                LEFT JOIN ai_narrative_classifications c ON c.source = v.source
+                 AND c.natural_key = v.natural_key AND c.row_hash = v.row_hash
+                WHERE v.is_current AND v.eligible AND {MOTIVE_SCOPE_SQL}
+                  AND o.natural_key IS NULL
+                  AND (c.natural_key IS NULL OR c.ai_instrument = 'Não identificado') {scope}
+                ORDER BY v.event_date DESC, v.source, v.natural_key""", params).fetchall()
+            linked = linked_narratives(db, [row[3] for row in rows if row[0] == "mvi_cad"])
+        cases = []
+        for (src, natural_key, row_hash, occurrence, day, city, category, ai, model, raw) in rows:
+            fields = json.loads(raw)
+            if structured_instrument(fields):
+                continue
+            extra = linked.get(occurrence_number(occurrence)) if src == "mvi_cad" else None
+            if probable_instrument(fields, extra) != "Não identificado":
+                continue
+            cases.append({"source": src, "natural_key": natural_key, "row_hash": row_hash,
+                          "occurrence": occurrence, "event_date": str(day), "municipality": city,
+                          "category": category, "ai_instrument": ai, "ai_read": ai is not None,
+                          "model": model,
+                          "narratives": [value[:20000] for value in [
+                              *narrative_values(fields),
+                              *(narrative_values(extra) if extra else [])]]})
+        start = (page - 1) * size
+        return {"items": cases[start:start + size], "total": len(cases), "page": page, "size": size}
+
     # ------------------------------------------------- Motivação provável
 
     def ai_motive_candidates(self, model: str, prompt_version: str) -> list[dict]:
