@@ -16,8 +16,16 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 from gtb.cad.iml_check import WINDOW_DAYS, ImlPageDriver, assess
-from gtb.cad.live import MENU_SCRIPT, LiveFeed, menu_entries, safe_screen, seized_items
+from gtb.cad.live import (
+    MENU_SCRIPT,
+    LiveFeed,
+    menu_entries,
+    safe_screen,
+    seized_items,
+    split_date_time,
+)
 from gtb.db.store import MAX_UPLOAD_BYTES, Store
+from gtb.ingestion.adapters.normalize import pick
 from gtb.ingestion.adapters.tabular import read_rows
 from gtb.sync.cloud import protect
 
@@ -501,14 +509,18 @@ class CadImportManager:
         return True
 
     def _run_auto(self, page) -> bool:
-        """Entrada pelo dashboard: liga o tempo real e importa as bases do CAD sem lote de hoje."""
+        """Primeira entrada do dia pelo dashboard: liga o tempo real e importa as bases do CAD sem lote de hoje."""
         today = date.today()
         self.auto_day = today.isoformat()
         if not self.live.enabled:
             self.live.configure(True, self.live.interval_minutes, self.live.business_hours_only)
-        if self.live.due(datetime.now()) and not self._run_live(page):
-            return False
         plan = auto_update_plan(self.last_update_days(AUTO_SOURCES), today)
+        # Quando as ocorrências ainda não têm lote de hoje, a importação já traz o dia e alimenta o
+        # painel ao vivo na mesma leitura: uma consulta a menos ao CAD, mais rápido e sem carga extra.
+        # Só quando não vamos reimportar ocorrências é que a leitura ao vivo do intervalo é feita à parte.
+        seed_live = "ocorrencias" in plan["sources"]
+        if not seed_live and self.live.due(datetime.now()) and not self._run_live(page):
+            return False
         missing = (" Sem importação anterior de " + ", ".join(plan["missing"]) +
                    ": faça a primeira carga em Importações.") if plan["missing"] else ""
         if not plan["sources"]:
@@ -518,7 +530,7 @@ class CadImportManager:
         with self.lock:
             self.progress = 0
         self._set("filtering", "Atualizando automaticamente: " + ", ".join(plan["sources"]) + ".", progress=2)
-        keep = self._run_import(page, plan["start_date"], plan["end_date"], plan["sources"])
+        keep = self._run_import(page, plan["start_date"], plan["end_date"], plan["sources"], seed_live=seed_live)
         with self.lock:
             if self.phase == "complete":
                 self.message = ("Atualização automática concluída (" + plan["start_date"] + " a " +
@@ -526,20 +538,26 @@ class CadImportManager:
         return keep
 
     def _run_import(self, page, start_date: str, end_date: str,
-                    sources: list[str] | None = None) -> bool:
+                    sources: list[str] | None = None, seed_live: bool = False) -> bool:
         try:
             sources = sources or ["ocorrencias"]
             totals = {"row_count": 0, "inserted": 0, "updated": 0, "quarantined": 0,
                       "repeated": True, "sources": [], "empty": [], "failed": {}}
             for source in sources:
                 try:
-                    result = self._download_and_import(page, start_date, end_date, source)
+                    # Ocorrências reaproveita a leitura para o painel ao vivo, sem nova consulta ao CAD.
+                    result = self._download_and_import(page, start_date, end_date, source,
+                                                       seed_live and source == "ocorrencias")
                 except (PlaywrightError, ValueError, OSError, TimeoutError) as error:
                     if self._session_lost(page) or self.stop.is_set():
                         raise
                     # Uma base com problema não impede as seguintes: o motivo vai na mensagem final.
                     totals["failed"][source] = str(error)[:200]
                     continue
+                if source == "mvi_cad":
+                    # Casos novos de MVI CAD revisados nesta leitura, destacados na mensagem e no dashboard.
+                    totals["mvi_new"] = result["inserted"]
+                    totals["mvi_updated"] = result["updated"]
                 for key in ("row_count", "inserted", "updated", "quarantined"):
                     totals[key] += result[key]
                 totals["repeated"] = totals["repeated"] and result["repeated"]
@@ -561,6 +579,10 @@ class CadImportManager:
                 message += " Não concluída: " + "; ".join(
                     SOURCE_NAMES.get(source, source) + " (" + reason + ")" for source, reason in failed.items()) + "."
             if "mvi_cad" in totals["sources"]:
+                new_cases, changed = totals.get("mvi_new", 0), totals.get("mvi_updated", 0)
+                message += (" MVI CAD revisado: " + (
+                    f"{new_cases} caso(s) novo(s) no dashboard" if new_cases else "sem casos novos") +
+                    (f", {changed} atualizado(s)" if changed else "") + ".")
                 # Toda vítima nova de MVI ou tentativa é confirmada no IML logo após a importação;
                 # tentativas ainda sem óbito são rechecadas enquanto estiverem na janela de evolução.
                 window_start = (date.fromisoformat(end_date) - timedelta(days=WINDOW_DAYS["tentativa"])).isoformat()
@@ -1058,8 +1080,15 @@ class CadImportManager:
             raise ValueError(f"A grade de envolvidos não mostrou filtro de unidade reconhecível. {error} "
                              "A consulta foi interrompida para não baixar envolvidos de outras unidades.") from None
 
+    def _seed_live_from_rows(self, rows: list[dict]) -> None:
+        """Alimenta o painel ao vivo com as ocorrências de hoje já baixadas, sem nova consulta ao CAD."""
+        today = date.today().isoformat()
+        todays = [row for row in rows if split_date_time(pick(row, "date"))[0] == today]
+        self.live.begin(datetime.now())
+        self.live.update(todays, today, datetime.now())
+
     def _download_and_import(self, page, start_date: str, end_date: str,
-                             source: str = "ocorrencias") -> dict:
+                             source: str = "ocorrencias", seed_live: bool = False) -> dict:
         if source not in CAD_SOURCES:
             raise ValueError("Base do CAD inválida.")
         filename, content = self._download_xls(page, start_date, end_date, source)
@@ -1068,11 +1097,13 @@ class CadImportManager:
         if not content:
             raise ValueError("O XLS está vazio ou acima do limite de 64 MB.")
         try:
-            empty_file = not read_rows(filename, content)
+            rows = read_rows(filename, content)
         except Exception:  # noqa: BLE001 — arquivo ilegível: a importação abaixo explica o motivo.
-            empty_file = False
-        if empty_file:
+            rows = None
+        if rows is not None and not rows:
             return self._empty_result(source)
+        if seed_live and source == "ocorrencias" and rows:
+            self._seed_live_from_rows(rows)
         self._set("importing", "Validando e importando " + source + " no sistema 2.0.", progress=88)
         result = self.store.import_file(source, filename, content, "partial", require_accepted=True)
         if self.on_import:

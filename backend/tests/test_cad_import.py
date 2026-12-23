@@ -354,7 +354,7 @@ def test_cad_drugs_uses_available_search_button_and_imports_xls(tmp_path, monkey
 def test_cad_imports_both_selected_sources_in_order(tmp_path, monkeypatch):
     manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
     imported = []
-    def fake_import(_page, _first, _last, source):
+    def fake_import(_page, _first, _last, source, _seed_live=False):
         imported.append(source)
         return {"row_count": 2, "inserted": 1, "updated": 0, "quarantined": 1,
                 "repeated": False}
@@ -625,11 +625,12 @@ def test_cad_auto_job_turns_live_on_and_imports_stale_sources(tmp_path, monkeypa
         "mvi_cad": None})
     monkeypatch.setattr(manager, "_run_live", lambda _page: True)
     imports = []
-    monkeypatch.setattr(manager, "_run_import", lambda _page, start, end, sources: (
-        imports.append((start, end, sources)), manager._set("complete", "Importação do CAD concluída.", progress=100))[0] or True)
+    monkeypatch.setattr(manager, "_run_import", lambda _page, start, end, sources, seed_live=False: (
+        imports.append((start, end, sources, seed_live)), manager._set("complete", "Importação do CAD concluída.", progress=100))[0] or True)
     assert manager._run_job(object(), ("auto", ())) is True
     assert manager.live.enabled and manager.auto_day == date.today().isoformat()
-    assert imports == [((date.today() - timedelta(days=8)).isoformat(), date.today().isoformat(), ["ocorrencias"])]
+    # Ocorrências entram no plano: a importação as traz (seed_live) e a leitura ao vivo à parte é dispensada.
+    assert imports == [((date.today() - timedelta(days=8)).isoformat(), date.today().isoformat(), ["ocorrencias"], True)]
     message = manager.status()["message"]
     assert message.startswith("Atualização automática concluída") and "mvi_cad" in message
 
@@ -666,7 +667,7 @@ def test_cad_import_keeps_going_when_one_source_fails(tmp_path, monkeypatch):
         def is_closed(self):
             return False
 
-    def fake_import(_page, _first, _last, source):
+    def fake_import(_page, _first, _last, source, _seed_live=False):
         tried.append(source)
         if source == "armas":
             raise TimeoutError("O CAD não mostrou Colunas após a etapa anterior.")
@@ -754,3 +755,50 @@ def test_cad_auto_updates_mvi_right_after_occurrences():
     from gtb.cad.automation import AUTO_SOURCES
 
     assert AUTO_SOURCES[:2] == ("ocorrencias", "mvi_cad")
+
+
+def test_auto_ocorrencias_seeds_live_from_same_read(tmp_path, monkeypatch):
+    """Primeira leitura do dia: a importação de ocorrências alimenta o painel ao vivo sem nova consulta."""
+    from datetime import date, timedelta
+
+    from test_imports import cad, csv_bytes
+
+    from gtb.indicators.rules import key
+
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+    today = date.today().strftime("%d/%m/%Y")
+    yesterday = (date.today() - timedelta(days=1)).strftime("%d/%m/%Y")
+    content = csv_bytes([
+        cad(**{"Número da ocorrência": "HOJE-1", "Data da ocorrência": today}),
+        cad(**{"Número da ocorrência": "ONTEM-1", "Data da ocorrência": yesterday}),
+    ])
+    monkeypatch.setattr(manager, "_download_xls", lambda *_args, **_kwargs: ("ocorrencias.csv", content))
+    imported = []
+    monkeypatch.setattr(manager.store, "import_file", lambda *args, **_kwargs: imported.append(args[0]) or
+                        {"row_count": 2, "inserted": 2, "updated": 0, "quarantined": 0, "repeated": False})
+
+    # Sem seed_live o painel ao vivo não é tocado (comportamento das importações manuais).
+    manager._download_and_import(object(), "2026-01-01", date.today().isoformat(), "ocorrencias", False)
+    assert manager.live.day == ""
+
+    # Com seed_live só a ocorrência de hoje entra no painel, numa leitura única (sem consulta extra).
+    manager._download_and_import(object(), "2026-01-01", date.today().isoformat(), "ocorrencias", True)
+    assert manager.live.day == date.today().isoformat()
+    assert manager.live.polls == 1
+    assert set(manager.live.entries) == {key("HOJE-1")}
+    assert imported == ["ocorrencias", "ocorrencias"]
+
+
+def test_run_import_reports_new_mvi_cad_cases(tmp_path, monkeypatch):
+    manager = CadImportManager(Store(tmp_path / "gtb.duckdb"), tmp_path)
+
+    def fake_import(_page, _first, _last, source, _seed_live=False):
+        return {"row_count": 3, "inserted": 3, "updated": 1, "quarantined": 0, "repeated": False}
+
+    monkeypatch.setattr(manager, "_download_and_import", fake_import)
+    monkeypatch.setattr(manager, "_check_iml", lambda *_args: {})
+    monkeypatch.setattr(manager, "_iml_message", lambda _result: "IML conferido.")
+    assert manager._run_import(object(), "2026-01-01", "2026-01-31", ["mvi_cad"]) is True
+    message = manager.status()["message"]
+    assert "MVI CAD revisado: 3 caso(s) novo(s) no dashboard" in message
+    assert "1 atualizado(s)" in message

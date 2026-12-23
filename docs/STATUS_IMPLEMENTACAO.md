@@ -1,7 +1,17 @@
 # Andamento da implantação — 23/12/2026
 
-> **Resumo atual (0.1.183).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.184).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Primeira abertura do dia mais rápida e MVI CAD revisado — 0.1.184
+
+**Pedido.** Na primeira vez que ligar o sistema no dia, atualizar todos os indicadores do CAD e, principalmente, revisar e atualizar o MVI CAD — ver se houve casos novos e refleti-los no dashboard — mais rápido se possível.
+
+**Problema.** Na entrada automática do dia o GTB fazia uma leitura ao vivo das ocorrências de hoje (consulta hoje→hoje) e, logo depois, importava as ocorrências do período (que também inclui hoje). As ocorrências do dia eram baixadas **duas vezes** do CAD, deixando o arranque mais lento sem ganho.
+
+**Como ficou.** Quando as ocorrências entram no plano do dia (sem lote de hoje), a importação automática passa a **alimentar o painel ao vivo com as ocorrências de hoje a partir da mesma leitura** — uma consulta a menos ao CAD, sem carga extra e sem mexer no ritmo autorizado. A leitura ao vivo à parte só é feita quando não vamos reimportar as ocorrências. O MVI CAD continua logo após as ocorrências (base principal) e a mensagem de conclusão informa **quantos casos novos entraram no dashboard** e quantos foram atualizados, antes da checagem IML. NEAC segue manual e eSAJ segue por conta própria, conforme o escopo pedido.
+
+**Validação.** Testes com dados sintéticos: a importação de ocorrências com `seed_live` alimenta o painel ao vivo só com as ocorrências de hoje (as de ontem ficam de fora), numa leitura única, enquanto a importação manual não toca o painel; a mensagem do MVI CAD informa os casos novos e atualizados; o trabalho automático dispensa a leitura ao vivo à parte quando vai reimportar as ocorrências. Suíte do backend (CAD, tempo real e IML) e Ruff aprovados.
 
 ## Resolver os meios “Não identificado” à mão — 0.1.183
 
