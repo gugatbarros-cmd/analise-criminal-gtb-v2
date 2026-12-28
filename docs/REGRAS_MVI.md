@@ -15,3 +15,5 @@ O comparativo CAD × NEAC mostra totais independentes e possíveis pares pela co
 ## Confirmação manual na checagem de óbitos
 
 O administrador pode confirmar o óbito pelo relato e pelos dados do CAD, mesmo sem registro no NEAC. A tentativa confirmada entra no MVI CAD e exige referência de pelo menos 12 caracteres. A conferência de um MVI já contado é corroboração: confirmar ou descartar não altera a contagem.
+
+A decisão acompanha a vítima quando o CAD reimporta a linha com outros campos alterados. O descarte cede se o CAD passar a informar o óbito; o caso reaberto volta à regra original.

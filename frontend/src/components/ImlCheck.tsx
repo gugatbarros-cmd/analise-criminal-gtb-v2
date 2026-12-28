@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { cancelCadImport, getCadStatus, getImlCheck, logActivity, reviewMviCad, startImlCheck, submitCadToken, type ImlCheckItem, type ImlVerdict } from '../services/api'
+import { cancelCadImport, getCadStatus, getImlCheck, getSummary, logActivity, reviewMviCad, startImlCheck, submitCadToken, type ImlCheckItem, type ImlVerdict } from '../services/api'
 import { cadPeriodError } from '../services/cad-period'
 import { localToday, periodPresets, periodRange, type PeriodPreset } from '../services/import-helpers'
 import { evolutionNoteHtml, evolutionNoteText, evolvedCases } from '../services/evolution-note'
@@ -50,7 +50,10 @@ export function deathDate(item: ImlCheckItem): string {
   return value && value < item.event_date ? item.event_date : value
 }
 
-function Row({ item, onConfirm, busy }: { item: ImlCheckItem; onConfirm: (item: ImlCheckItem) => void; busy: boolean }) {
+/** Total do MVI CAD do ano da ocorrência, o mesmo número do cartão do dashboard. */
+export const countMessage = (year: number, total: number) => `Decisão salva. MVI CAD em ${year}: ${total} vítima${total === 1 ? '' : 's'}.`
+
+function Row({ item, onConfirm, onSaved, busy }: { item: ImlCheckItem; onConfirm: (item: ImlCheckItem) => void; onSaved: (item: ImlCheckItem) => void; busy: boolean }) {
   const [open, setOpen] = useState(false)
   const match = item.iml?.match
   return <Fragment><tr className={`iml-${tone[item.verdict]}`}>
@@ -74,7 +77,7 @@ function Row({ item, onConfirm, busy }: { item: ImlCheckItem; onConfirm: (item: 
       {item.verdict === 'tentativa_evoluiu' && !item.manual && <button type="button" disabled={busy || evidenceNote(item).length < 12} onClick={() => onConfirm(item)}>Confirmar como MVI</button>}
       <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Fechar conferência' : 'Conferir relato e dados'}</button></td>
   </tr>
-  {open && <tr className="iml-case-row"><td colSpan={5}><ImlCaseReview item={item} initialNote={evidenceNote(item)} initialDeathDate={deathDate(item)} /></td></tr>}
+  {open && <tr className="iml-case-row"><td colSpan={5}><ImlCaseReview item={item} initialNote={evidenceNote(item)} initialDeathDate={deathDate(item)} onSaved={onSaved} /></td></tr>}
   </Fragment>
 }
 
@@ -104,9 +107,16 @@ export function ImlCheck() {
     onSuccess: () => { setError(''); void status.refetch() }, onError: failure => setError(failure.message) })
   const verify = useMutation({ mutationFn: submitCadToken, onSuccess: () => void status.refetch(), onError: failure => setError(failure.message) })
   const cancel = useMutation({ mutationFn: cancelCadImport, onSuccess: () => void status.refetch() })
+  const [count, setCount] = useState('')
+  const saved = (item: ImlCheckItem) => {
+    const year = Number(item.event_date.slice(0, 4))
+    setError('')
+    setCount('')
+    void getSummary(year).then(summary => setCount(countMessage(year, summary.mvi_cad)), () => setCount('Decisão salva. Abra o dashboard para ver o total do MVI CAD.'))
+  }
   const confirm = useMutation({
     mutationFn: (item: ImlCheckItem) => reviewMviCad(item.natural_key, item.row_hash, 'confirmed', 'Homicídio doloso', evidenceNote(item), deathDate(item) || undefined),
-    onSuccess: () => { setError(''); void queryClient.invalidateQueries() }, onError: failure => setError(failure.message) })
+    onSuccess: (_result, item) => { void queryClient.invalidateQueries(); saved(item) }, onError: failure => setError(failure.message) })
   const busy = start.isPending || (!!status.data && !['idle', 'error', 'complete', 'cancelled', 'ready'].includes(status.data.phase))
   const data = report.data
   const items = (data?.items || []).filter(item => filter === 'todos' || item.verdict === filter)
@@ -158,9 +168,10 @@ export function ImlCheck() {
           <button type="button" key={name} className={`chip iml-${tone[name]}${filter === name ? ' selected' : ''}`} onClick={() => setFilter(name)}>{data.verdict_labels[name]} ({data.totals[name]})</button>)}
       </div>
       <EvolutionNote items={data.items} start={startDate} end={endDate} />
+      {count && <p className="success iml-count" role="status">{count}</p>}
       {items.length ? <div className="iml-table-wrap"><table className="iml-table">
         <thead><tr><th>Ocorrência</th><th>Vítima (MVI CAD)</th><th>IML (pesquisa integrada)</th><th>NEAC (oficial)</th><th>Conclusão</th></tr></thead>
-        <tbody>{items.map(item => <Row key={item.natural_key} item={item} busy={confirm.isPending} onConfirm={value => confirm.mutate(value)} />)}</tbody>
+        <tbody>{items.map(item => <Row key={item.natural_key} item={item} busy={confirm.isPending} onConfirm={value => confirm.mutate(value)} onSaved={saved} />)}</tbody>
       </table></div> : <p className="muted">Nenhuma vítima de MVI ou tentativa no MVI CAD para este filtro.</p>}
       {data.neac_only.length > 0 && <div className="iml-neac-only"><h3>No NEAC, sem correspondência no MVI CAD ({data.neac_only.length})</h3>
         <p className="muted">Óbitos oficiais do período sem vítima compatível no MVI CAD (nome, data e idade). Confira se a ocorrência foi registrada no CAD com outra natureza ou grafia.</p>

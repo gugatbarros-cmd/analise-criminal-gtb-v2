@@ -170,6 +170,8 @@ class StoreImportMixin:
                             CAST(eligible AS BOOLEAN), COALESCE(reason, ''),
                             CAST(json_extract(indicators_json, '$') AS VARCHAR[])
                             FROM changed_rows""", [source, stamp, batch_id])
+                        if source == 'mvi_cad':
+                            self._carry_mvi_reviews(db, self._mvi_reviews_to_carry(db))
                     for number, row, reason in rejected:
                         stored_row = project_mvi_fields(source, row) if source == 'mvi_cad' else row
                         db.execute("INSERT INTO quarantine VALUES (?, ?, ?, ?)",

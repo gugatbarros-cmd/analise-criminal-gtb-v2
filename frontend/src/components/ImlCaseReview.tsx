@@ -59,7 +59,7 @@ export function DecisionForm({ item, initialNote, initialDeathDate, busy, onDeci
 }
 
 /** Relato e dados da vítima com a decisão manual, mesmo sem registro no NEAC. Só no GTB local. */
-export function ImlCaseReview({ item, initialNote, initialDeathDate }: { item: ImlCheckItem; initialNote: string; initialDeathDate: string }) {
+export function ImlCaseReview({ item, initialNote, initialDeathDate, onSaved }: { item: ImlCheckItem; initialNote: string; initialDeathDate: string; onSaved: (item: ImlCheckItem) => void }) {
   const client = useQueryClient()
   const detail = useQuery({ queryKey: ['iml-case', item.natural_key, item.row_hash], queryFn: () => getImlCase(item.natural_key) })
   const decide = useMutation({
@@ -67,7 +67,7 @@ export function ImlCaseReview({ item, initialNote, initialDeathDate }: { item: I
       if (changesMvi(item)) await reviewMviCad(item.natural_key, item.row_hash, decision, decision === 'confirmed' ? category : undefined, note, deathDate || undefined)
       else await confirmMviWithoutNeac(item.natural_key, decision === 'pending' ? null : decision === 'confirmed' ? 'confirmado' : 'descartado', note, deathDate)
     },
-    onSuccess: () => { void client.invalidateQueries() },
+    onSuccess: () => { void client.invalidateQueries(); onSaved(item) },
   })
   return <div className="iml-case" role="group" aria-label={`Conferência de ${item.victim}`}>
     {detail.isPending && <p role="status">Carregando relato e dados…</p>}

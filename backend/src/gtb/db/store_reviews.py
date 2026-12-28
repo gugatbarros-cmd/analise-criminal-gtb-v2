@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import shutil
+import uuid
 from datetime import UTC, datetime
 from datetime import date as calendar_date
 
@@ -98,6 +100,68 @@ class StoreReviewMixin:
         return hashlib.sha256(json.dumps([rows, locations, instruments],
                                          ensure_ascii=False).encode()).hexdigest()
 
+    @staticmethod
+    def _mvi_reviews_to_carry(db) -> list[tuple]:
+        """Decisões humanas dadas a uma versão anterior da mesma vítima, ainda válidas para a atual."""
+        rows = db.execute("""SELECT v.natural_key, v.version, v.row_hash, v.raw_json, r.row_hash,
+                r.decision, r.category, old.raw_json
+            FROM record_versions v
+            JOIN (SELECT *, row_number() OVER (PARTITION BY natural_key
+                    ORDER BY reviewed_at DESC, row_hash) AS position FROM mvi_cad_reviews) r
+              ON r.natural_key = v.natural_key AND r.position = 1
+            JOIN record_versions old ON old.source = 'mvi_cad'
+              AND old.natural_key = r.natural_key AND old.row_hash = r.row_hash
+            WHERE v.source = 'mvi_cad' AND v.is_current AND NOT EXISTS (
+                SELECT 1 FROM mvi_cad_reviews c
+                WHERE c.natural_key = v.natural_key AND c.row_hash = v.row_hash)
+            QUALIFY row_number() OVER (PARTITION BY v.natural_key ORDER BY old.version DESC) = 1""").fetchall()
+        carried = []
+        for natural_key, version, row_hash, raw, old_hash, decision, category, old_raw in rows:
+            fields = json.loads(raw)
+            if not victim_role(pick(fields, 'role')):
+                continue
+            # O CAD passou a informar o óbito depois do descarte: o fato novo exige nova conferência.
+            if (decision == 'rejected' and normalize('mvi_cad', fields).eligible
+                    and not normalize('mvi_cad', json.loads(old_raw)).eligible):
+                continue
+            carried.append((natural_key, version, row_hash, old_hash, decision, category))
+        return carried
+
+    @staticmethod
+    def _carry_mvi_reviews(db, carried: list[tuple]) -> None:
+        """Mantém a decisão (e a contagem de MVI) quando o CAD altera outro campo da mesma vítima."""
+        for natural_key, version, row_hash, old_hash, decision, category in carried:
+            confirmed = decision == 'confirmed'
+            db.execute("""UPDATE record_versions SET eligible = ?, category = ?, reason = ?
+                WHERE source = 'mvi_cad' AND natural_key = ? AND version = ?""",
+                       [confirmed, category or '',
+                        'MVI confirmado por revisão humana do relato' if confirmed
+                        else 'MVI descartado por revisão humana do relato', natural_key, version])
+            db.execute("""INSERT INTO mvi_cad_reviews SELECT natural_key, ?, decision, category, reviewer,
+                reviewed_at FROM mvi_cad_reviews WHERE natural_key = ? AND row_hash = ?""",
+                       [row_hash, natural_key, old_hash])
+            db.execute("""INSERT INTO mvi_cad_review_evidence SELECT natural_key, ?, note, death_date
+                FROM mvi_cad_review_evidence WHERE natural_key = ? AND row_hash = ?""",
+                       [row_hash, natural_key, old_hash])
+
+    def _restore_lost_mvi_reviews(self) -> None:
+        """Na abertura, recupera decisões que reimportações de versões antigas do GTB desfizeram."""
+        with self._connect() as db:
+            carried = self._mvi_reviews_to_carry(db)
+        if not carried:
+            return
+        backup_dir = self.path.parent / 'backups'
+        backup_dir.mkdir(exist_ok=True)
+        shutil.copy2(self.path, backup_dir / f'before-mvi-reviews-{uuid.uuid4()}.duckdb')
+        with self._connect() as db:
+            db.execute('BEGIN TRANSACTION')
+            try:
+                self._carry_mvi_reviews(db, carried)
+                db.execute('COMMIT')
+            except Exception:
+                db.execute('ROLLBACK')
+                raise
+
     def review_mvi_cad(self, natural_key: str, row_hash: str, decision: str,
                        category: str | None, reviewer: str,
                        evidence_note: str | None = None,
@@ -143,10 +207,9 @@ class StoreReviewMixin:
                 db.execute("""UPDATE record_versions SET eligible = ?, category = ?, reason = ?
                     WHERE source = 'mvi_cad' AND natural_key = ? AND version = ?""",
                            [eligible, chosen, reason, natural_key, row[0]])
-                db.execute('DELETE FROM mvi_cad_reviews WHERE natural_key = ? AND row_hash = ?',
-                           [natural_key, row_hash])
-                db.execute('DELETE FROM mvi_cad_review_evidence WHERE natural_key = ? AND row_hash = ?',
-                           [natural_key, row_hash])
+                # Vale só a última decisão: a de versões anteriores não pode voltar numa reimportação.
+                db.execute('DELETE FROM mvi_cad_reviews WHERE natural_key = ?', [natural_key])
+                db.execute('DELETE FROM mvi_cad_review_evidence WHERE natural_key = ?', [natural_key])
                 if decision != 'pending':
                     db.execute('INSERT INTO mvi_cad_reviews VALUES (?, ?, ?, ?, ?, ?)',
                                [natural_key, row_hash, decision, chosen, reviewer, datetime.now(UTC)])

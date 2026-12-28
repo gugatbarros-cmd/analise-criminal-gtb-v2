@@ -42,6 +42,7 @@ class Store(StoreSchemaMixin, StoreReviewMixin, StoreImportMixin, StoreAnalysisM
             self._mvi_review_schema(db)
         self._upgrade_occurrences()
         self._upgrade_cad()
+        self._restore_lost_mvi_reviews()
         upgrade_neac(self)
         self._compress_legacy_xls()
         self._reduce_existing_mvi_cad()

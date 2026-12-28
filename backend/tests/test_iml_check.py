@@ -297,3 +297,53 @@ def test_case_detail_gathers_narratives_people_and_fields(tmp_path):
     assert ("NEAC", True) in [(row["source"], row["death_signal"]) for row in joana["narratives"]]
     with pytest.raises(ValueError, match="não encontrado"):
         store.iml_case_detail("inexistente")
+
+
+def test_reimport_keeps_manual_decision_and_count(tmp_path):
+    store = load(tmp_path)
+    changed = CAD_CSV.replace("Vítima socorrida.\n", "Vítima socorrida ao HGE.\n")
+
+    def pedro():
+        return next(item for item in store.iml_check_results("2026-01-01", "2026-01-31")["items"]
+                    if item["victim"] == "Pedro Fictício Souza")
+
+    def count():
+        return store.summary(2026)["mvi_cad"]
+
+    assert count() == 1
+    case = pedro()
+    store.review_mvi_cad(case["natural_key"], case["row_hash"], "confirmed", "Feminicídio", "admin",
+                         "Informação do hospital", "2026-01-09")
+    assert count() == 2
+    store.import_file("mvi_cad", "novo.csv", changed.encode())
+    current = pedro()
+    assert current["row_hash"] != case["row_hash"] and current["category"] == "Feminicídio"
+    assert current["manual"]["note"] == "Informação do hospital" and current["manual"]["death_date"] == "2026-01-09"
+    assert count() == 2
+
+    # Base antiga em que a reimportação já tinha desfeito a decisão: recuperada na abertura, com cópia.
+    with store._connect() as db:
+        db.execute("DELETE FROM mvi_cad_reviews WHERE row_hash = ?", [current["row_hash"]])
+        db.execute("DELETE FROM mvi_cad_review_evidence WHERE row_hash = ?", [current["row_hash"]])
+        db.execute("UPDATE record_versions SET eligible = false WHERE row_hash = ? AND source = 'mvi_cad'",
+                   [current["row_hash"]])
+    assert count() == 1
+    store = Store(tmp_path / "gtb.duckdb")
+    assert count() == 2 and pedro()["review"] == "confirmed"
+    assert len(list((tmp_path / "backups").glob("before-mvi-reviews-*"))) == 1
+
+    # Reaberto, não volta sozinho em nova importação nem na abertura.
+    store.review_mvi_cad(current["natural_key"], current["row_hash"], "pending", None, "admin")
+    store.import_file("mvi_cad", "outro.csv", changed.replace("ao HGE", "ao hospital").encode())
+    store = Store(tmp_path / "gtb.duckdb")
+    assert count() == 1 and pedro()["manual"] is None
+
+    # Descarte se mantém em mudança comum, mas cede quando o CAD passa a informar o óbito.
+    case = pedro()
+    store.review_mvi_cad(case["natural_key"], case["row_hash"], "rejected", None, "admin", "Vítima teve alta")
+    store.import_file("mvi_cad", "alta.csv", changed.replace("ao HGE", "e liberada").encode())
+    assert count() == 1 and pedro()["review"] == "rejected"
+    store.import_file("mvi_cad", "obito.csv", CAD_CSV.replace(
+        "Tentativa de homicídio;Pedro Fictício Souza;40;Vítima;N;Vítima socorrida.",
+        "Homicídio doloso;Pedro Fictício Souza;40;Vítima;S;Vítima morreu após disparos.").encode())
+    assert count() == 2 and pedro()["manual"] is None

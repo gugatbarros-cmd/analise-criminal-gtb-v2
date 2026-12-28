@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deathDate, evidenceNote } from './ImlCheck'
+import { countMessage, deathDate, evidenceNote } from './ImlCheck'
 import type { ImlCheckItem } from '../services/api'
 
 const item: ImlCheckItem = {
@@ -15,6 +15,9 @@ describe('confirmação de tentativa pela checagem IML', () => {
     const note = evidenceNote({ ...item, neac: { natural_key: 'n', occurrence: '', victim: 'Pessoa Fictícia', event_date: '2026-01-20', municipality: 'Igaci', category: 'Homicídio doloso', age: 25 } })
     expect(note).toBe('IML SYN1/2026: óbito em 05/01/2026 (Arma de Fogo); NEAC 20/01/2026 · Homicídio doloso · Igaci')
     expect(note.length).toBeGreaterThanOrEqual(12)
+  })
+  it('informa o novo total do MVI CAD', () => {
+    expect(countMessage(2026, 2)).toBe('Decisão salva. MVI CAD em 2026: 2 vítimas.')
   })
   it('não informa óbito anterior à ocorrência', () => {
     expect(deathDate(item)).toBe('2026-01-06')

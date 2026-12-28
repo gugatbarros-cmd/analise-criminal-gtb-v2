@@ -1,7 +1,17 @@
 # Andamento da implantação — 28/12/2026
 
-> **Resumo atual (0.1.186).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.187).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## MVI CAD atualizado e mantido depois da confirmação — 0.1.187
+
+**Pedido.** Depois de confirmar o óbito, atualizar o número no MVI CAD.
+
+**Problema.** A confirmação somava a vítima, mas ficava presa à versão exata da linha. Quando o CAD reimportava a mesma vítima com qualquer campo alterado (por exemplo, o relato), a decisão não acompanhava a versão nova e o número voltava ao valor anterior.
+
+**Como ficou.** A decisão, a classificação, a referência e a data do óbito acompanham a vítima nas importações seguintes. Decisões que já tinham sido desfeitas são recuperadas na abertura do GTB, com cópia de segurança antes. Caso reaberto não volta sozinho. O descarte também se mantém, mas cede se o CAD passar a informar o óbito. Ao decidir na Checagem de óbitos, a tela mostra o total do MVI CAD no ano da ocorrência. Confirmar um MVI já contado continua sem somar de novo.
+
+**Validação.** Defeito reproduzido com dados sintéticos (1 → 2 → 1) e corrigido (1 → 2 → 2); testes de recuperação na abertura, reabertura, descarte e óbito informado depois. Mensagem do total conferida no navegador com base sintética temporária.
 
 ## Conferir o relato e confirmar o óbito à mão na checagem — 0.1.186
 
