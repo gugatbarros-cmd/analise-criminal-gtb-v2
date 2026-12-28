@@ -182,7 +182,7 @@ class StoreReviewMixin:
         with self.lock, self._connect() as db:
             db.execute('BEGIN TRANSACTION')
             try:
-                row = db.execute("""SELECT version, row_hash, raw_json, nature, event_date
+                row = db.execute("""SELECT version, row_hash, raw_json, nature, event_date, eligible, batch_id
                     FROM record_versions
                     WHERE source = 'mvi_cad' AND natural_key = ? AND is_current""",
                                  [natural_key]).fetchone()
@@ -190,8 +190,15 @@ class StoreReviewMixin:
                     raise ValueError('Caso alterado após a leitura; atualize a lista')
                 fields = json.loads(row[2])
                 attempted = cad_attempted_mvi(row[3])
-                if not attempted and not cad_narrative_reviewable(fields):
-                    raise ValueError('Relato sem indício de MVI')
+                if row[6] == 'manual' and decision != 'confirmed':
+                    # Vítima incluída à mão: retirar da contagem apaga a inclusão, que não veio do CAD.
+                    for table in ('record_versions', 'mvi_cad_reviews', 'mvi_cad_review_evidence'):
+                        db.execute(f'DELETE FROM {table} WHERE natural_key = ?', [natural_key])
+                    db.execute('COMMIT')
+                    return {'natural_key': natural_key, 'decision': decision, 'eligible': False, 'category': ''}
+                if (decision == 'confirmed' and not row[5] and not attempted
+                        and not cad_narrative_reviewable(fields) and len(note) < 12):
+                    raise ValueError('Relato sem indício de MVI; informe a referência que confirma o óbito')
                 if not victim_role(pick(fields, 'role')):
                     raise ValueError('Registro não identifica a pessoa como vítima')
                 if decision == 'confirmed' and attempted and len(note) < 12:

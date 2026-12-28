@@ -17,3 +17,7 @@ O comparativo CAD × NEAC mostra totais independentes e possíveis pares pela co
 O administrador pode confirmar o óbito pelo relato e pelos dados do CAD, mesmo sem registro no NEAC. A tentativa confirmada entra no MVI CAD e exige referência de pelo menos 12 caracteres. A conferência de um MVI já contado é corroboração: confirmar ou descartar não altera a contagem.
 
 A decisão acompanha a vítima quando o CAD reimporta a linha com outros campos alterados. O descarte cede se o CAD passar a informar o óbito; o caso reaberto volta à regra original.
+
+## Conferência de homicídios
+
+A regra automática não mudou: conta a vítima identificada, com óbito informado e tipificação de MVI. O que fica fora aparece na Conferência de homicídios e só entra por decisão do administrador, com referência de pelo menos 12 caracteres. A vítima incluída à mão conta uma vez e é retirada quando o CAD traz a vítima da mesma ocorrência. Se a pessoa vier em duas linhas do arquivo, vale a que informa o óbito.

@@ -1,7 +1,17 @@
 # Andamento da implantação — 28/12/2026
 
-> **Resumo atual (0.1.187).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.188).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Conferência de homicídios: CAD × MVI CAD × NEAC — 0.1.188
+
+**Pedido.** Conferir tudo o que se relaciona a homicídio no MVI CAD, poder reconfirmar e ter um dispositivo de acompanhamento, porque o número do MVI CAD não condiz com os homicídios.
+
+**Problema.** O MVI CAD só conta a vítima com nome, óbito informado e tipificação de MVI. Ficavam fora, sem aviso, os homicídios com óbito em branco, vítima sem nome, pessoa ausente do arquivo ou tipificação divergente. Além disso, a importação comparava a linha nova completa com a ficha enxuta guardada e tratava a própria vítima como homônima, retendo a atualização; o óbito informado depois podia não entrar. Quando a pessoa vinha em duas linhas, valia a primeira, mesmo que só a segunda trouxesse o óbito.
+
+**Como ficou.** A nova tela **Conferência de homicídios** (menu Visão geral, só no GTB local e para administradores) lista cada ocorrência letal do ano, a situação e o motivo de não fechar, com relato, pessoas e NEAC. O analista pode reconfirmar, incluir, retirar, incluir à mão a vítima que o CAD não trouxe, descartar a ocorrência ou reabrir. A tela mostra como o total se forma e a comparação mês a mês, e um aviso aparece no dashboard e no MVI CAD enquanto houver pendência. A inclusão à mão sai sozinha quando o CAD passa a trazer a vítima, para não contar duas vezes. As duas falhas de importação foram corrigidas.
+
+**Validação.** Testes com dados sintéticos das situações, da contagem, da inclusão manual, da reabertura do GTB e das duas falhas de importação. Tela conferida no navegador com base sintética. Conciliação ensaiada em cópia temporária da base local, com o total igual ao do dashboard em 2025 e 2026.
 
 ## MVI CAD atualizado e mantido depois da confirmação — 0.1.187
 

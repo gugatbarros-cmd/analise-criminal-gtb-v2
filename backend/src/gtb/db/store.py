@@ -17,6 +17,7 @@ from gtb.db.store_common import (  # noqa: F401 - reexportados para compatibilid
     indicator_evidence,
     source_adapter_version,
 )
+from gtb.db.store_homicides import StoreHomicideMixin
 from gtb.db.store_iml import StoreImlMixin
 from gtb.db.store_imports import StoreImportMixin
 from gtb.db.store_links import StoreLinksMixin
@@ -29,7 +30,7 @@ from gtb.db.store_seized import StoreSeizedMixin
 
 class Store(StoreSchemaMixin, StoreReviewMixin, StoreImportMixin, StoreAnalysisMixin,
             StoreRecordsMixin, StorePlanningMixin, StoreAiMixin, StoreImlMixin, StoreSeizedMixin,
-            StoreLinksMixin):
+            StoreLinksMixin, StoreHomicideMixin):
     def __init__(self, path: Path):
         self.path = path
         self.lock = threading.RLock()
@@ -40,6 +41,7 @@ class Store(StoreSchemaMixin, StoreReviewMixin, StoreImportMixin, StoreAnalysisM
             self._ai_schema(db)
             self._iml_schema(db)
             self._mvi_review_schema(db)
+            self._homicide_schema(db)
         self._upgrade_occurrences()
         self._upgrade_cad()
         self._restore_lost_mvi_reviews()

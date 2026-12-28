@@ -49,6 +49,7 @@ import { CadTicker } from './components/CadTicker'
 import { CadLiveDetails } from './components/CadLiveDetails'
 import { CadLiveAlerts } from './components/CadLiveAlerts'
 import { ImlCheck } from './components/ImlCheck'
+import { HomicideNotice, Homicides } from './components/Homicides'
 import { FileImport, ImportOverview } from './components/FileImport'
 import './import.css'
 import { StorageStatus } from './components/StorageStatus'
@@ -407,6 +408,7 @@ function App() {
             demo={!!demo}
             cloud={isCloud}
           />
+          {!isCloud && !demo && auth.data?.role === 'admin' && <HomicideNotice year={Number(year) || new Date().getFullYear()} />}
           {canRead && (
             <DashboardAlerts
               onOpen={() => {
@@ -707,6 +709,9 @@ function App() {
             </section>
             <MviAnalysis source={activeSource} year={year ? Number(year) : undefined} municipality={municipality || undefined} />
             {activeSource === 'mvi_neac' && <MviForecastStudy municipality={municipality || undefined} />}
+            {activeSource === 'mvi_cad' && !isCloud && !demo && auth.data?.role === 'admin' && (
+              <HomicideNotice year={Number(year) || new Date().getFullYear()} />
+            )}
             {activeSource === 'mvi_cad' && !isCloud && !demo && auth.data?.role === 'admin' && <CadNarrativeReview />}
             {!isCloud && !demo ? (
               <NeacCadConfirmation year={year ? Number(year) : undefined} municipality={municipality || undefined} />
@@ -727,6 +732,18 @@ function App() {
                   Disponível somente no GTB local, para administradores: a checagem usa a sessão do CAD e dados pessoais que não saem deste
                   computador.
                 </p>
+              </section>
+            )}
+          </div>
+        </Page>
+        <Page show={page === 'homicidios'}>
+          <div id="homicidios">
+            {!isCloud && !demo && auth.data?.role === 'admin' ? (
+              <Homicides />
+            ) : (
+              <section className="panel">
+                <h2>Conferência de homicídios</h2>
+                <p className="muted">Disponível somente no GTB local, para administradores: usa nomes de vítimas do CAD e do NEAC.</p>
               </section>
             )}
           </div>

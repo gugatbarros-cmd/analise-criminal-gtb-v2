@@ -13,7 +13,7 @@ from gtb.indicators.mvi_narrative import (
     cad_narrative_death_signal,
     narrative_values,
 )
-from gtb.indicators.rules import key, plain, victim_role
+from gtb.indicators.rules import key, meaningful, plain, victim_role
 from gtb.ingestion.adapters.normalize import pick
 
 # Conclusões do cruzamento das três fontes, da mais à menos urgente para revisão.
@@ -63,7 +63,7 @@ class StoreImlMixin:
         seen, items = set(), []
         for natural_key, row_hash, occurrence, victim, day, city, nature, category, eligible, raw, decision in rows:
             fields = json.loads(raw)
-            if not victim or not victim_role(pick(fields, "role")):
+            if not meaningful(victim) or not victim_role(pick(fields, "role")):
                 continue
             # A tentativa confirmada pelo analista entra no MVI, mas segue como evolução nesta checagem.
             attempted = cad_attempted_mvi(nature or "")

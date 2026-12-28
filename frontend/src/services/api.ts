@@ -684,6 +684,23 @@ export type NeacCadItem = {
   candidates: NeacCadCandidate[]
 }
 export type MviNeacDecision = 'confirmado' | 'descartado'
+export type HomicideStatus = 'sem_vitima' | 'neac_fora' | 'conferir' | 'contado' | 'tentativa' | 'a_esclarecer' | 'descartado'
+export type HomicidePerson = { natural_key: string; row_hash: string; victim: string; role: string; is_victim: boolean; can_confirm: boolean; death: string; age: string; nature: string; category: string; counted: boolean; reason: string
+  manual: boolean; decision: 'confirmed' | 'rejected' | null; reviewer: string | null; reviewed_at: string | null; note: string; death_date: string | null }
+export type HomicideNeac = { victim: string; event_date: string; municipality: string; status: NeacCadStatus; label: string }
+export type HomicideCase = { occurrence: string; event_date: string; municipality: string; nature: string; cad_natures: string[]; status: HomicideStatus; label: string; homicide: boolean; counted: number; reconfirmed: number
+  reasons: string[]; people: HomicidePerson[]; unnamed: number; neac: HomicideNeac[]; narratives: string[]; dismissal: { note: string; reviewer: string; reviewed_at: string } | null }
+export type HomicideFollowup = { year: number; items: HomicideCase[]; statuses: Record<HomicideStatus, string>; pending_statuses: HomicideStatus[]; totals: Record<HomicideStatus, number>
+  pending: number; homicides: number; homicides_counted: number; mvi_cad: number; mvi_neac: number; outside_homicide: number; extra_victims: number; reconfirmed: number
+  months: { month: string; homicides: number; mvi_cad: number; mvi_neac: number; pending: number }[]; neac_unlinked: HomicideNeac[] }
+const postJson = async (path: string, body: unknown): Promise<void> => {
+  await json(await apiFetch(`${baseUrl}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
+}
+export async function getHomicideFollowup(year: number): Promise<HomicideFollowup> {
+  return json(await apiFetch(`${baseUrl}/cad/iml/homicides?year=${year}`))
+}
+export const addManualMvi = (body: { year: number; occurrence: string; victim: string; category: string; note: string; death_date: string | null }) => postJson('/cad/iml/homicides/victim', body)
+export const dismissHomicide = (body: { year: number; occurrence: string; note: string; undo?: boolean }) => postJson('/cad/iml/homicides/dismiss', body)
 export type CadWithoutNeac = { natural_key: string; occurrence: string; victim: string; event_date: string; municipality: string; nature: string; possible_neac: string; decision: MviNeacDecision | null; reviewer: string | null; reviewed_at: string | null }
 export type NeacCadConfirmation = {
   coverage_start: string | null; neac_total: number; checked: number; before_coverage: number

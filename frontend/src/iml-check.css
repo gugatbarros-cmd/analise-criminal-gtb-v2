@@ -35,3 +35,17 @@
 .iml-case-data dt { color: var(--legacy-muted, #657b90); font-size: .74rem; }
 .iml-case-data dd { margin: 0; overflow-wrap: anywhere; }
 .iml-check .success.iml-count { color: #23704a; position: sticky; bottom: 12px; z-index: 2; width: fit-content; margin: 10px 0; padding: 10px 14px; border: 1px solid #2f9e6b; border-radius: 8px; background: #e6f5ec; font-weight: 700; }
+
+/* Conferência de homicídios. */
+.homicide-case { margin: 12px 0; padding: 14px 16px; border: 1px solid var(--legacy-border, #d8e2ec); border-left: 4px solid #9db0c2; border-radius: 10px; }
+.homicide-case.iml-alert { border-left-color: #c0392b; }
+.homicide-case.iml-warn { border-left-color: var(--legacy-gold, #dda928); }
+.homicide-case.iml-ok { border-left-color: #2f9e6b; }
+.homicide-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+.homicide-head > div:first-child { flex: 1 1 420px; }
+.homicide-head > div:last-child { display: grid; gap: 8px; justify-items: end; align-content: start; }
+.homicide-head small, .homicide-people small { display: block; color: var(--legacy-muted, #657b90); }
+.homicide-head p { margin: 6px 0 0; font-size: .86rem; }
+.homicide-case .iml-case { margin-top: 12px; }
+.homicide-people { list-style: none; margin: 8px 0; padding: 0; }
+.homicide-people li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--legacy-border, #d8e2ec); }

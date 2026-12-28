@@ -54,6 +54,7 @@ class StoreImportMixin:
         prepared: list[tuple[int, dict[str, str], Record, str]] = []
         rejected: list[tuple[int, dict[str, str], str]] = []
         seen: dict[str, str] = {}
+        positions: dict[str, int] = {}
         for number, row in enumerate(rows, start=2):
             try:
                 record = normalize(source, row)
@@ -62,9 +63,17 @@ class StoreImportMixin:
                 previous = seen.get(record.natural_key)
                 if previous is not None:
                     if previous != row_hash:
-                        rejected.append((number, row, "Colisão de chave no arquivo"))
+                        position = positions[record.natural_key]
+                        # A mesma pessoa em duas linhas: vale a que a traz como vítima de MVI com óbito.
+                        if source == "mvi_cad" and record.eligible and not prepared[position][2].eligible:
+                            rejected.append((*prepared[position][:2], "Colisão de chave no arquivo"))
+                            prepared[position] = (number, row, record, row_hash)
+                            seen[record.natural_key] = row_hash
+                        else:
+                            rejected.append((number, row, "Colisão de chave no arquivo"))
                     continue
                 seen[record.natural_key] = row_hash
+                positions[record.natural_key] = len(prepared)
                 prepared.append((number, row, record, row_hash))
             except ValueError as error:
                 rejected.append((number, row, str(error)))
@@ -126,10 +135,14 @@ class StoreImportMixin:
                             unchanged += 1
                             continue
                         if current and source.startswith("mvi_") and not pick(row, "nic"):
-                            old = json.loads(current[2])
+                            # O CAD é guardado enxuto: compara os mesmos campos dos dois lados. Sem isso, a própria
+                            # vítima parecia homônima e a atualização (como o óbito) ficava retida.
+                            old, new = json.loads(current[2]), row
+                            if source == "mvi_cad":
+                                old, new = project_mvi_fields(source, old), project_mvi_fields(source, row)
                             conflict = any(
-                                pick(old, field) and pick(row, field)
-                                and plain(pick(old, field)) != plain(pick(row, field))
+                                pick(old, field) and pick(new, field)
+                                and plain(pick(old, field)) != plain(pick(new, field))
                                 for field in ("age", "sex", "address", "neighborhood")
                             )
                             if conflict:
@@ -172,6 +185,7 @@ class StoreImportMixin:
                             FROM changed_rows""", [source, stamp, batch_id])
                         if source == 'mvi_cad':
                             self._carry_mvi_reviews(db, self._mvi_reviews_to_carry(db))
+                            self._retire_manual_mvi(db)
                     for number, row, reason in rejected:
                         stored_row = project_mvi_fields(source, row) if source == 'mvi_cad' else row
                         db.execute("INSERT INTO quarantine VALUES (?, ?, ?, ?)",
@@ -181,7 +195,7 @@ class StoreImportMixin:
                             SELECT ?, ?, r.natural_key,
                                 'Ausente do arquivo completo; revisão necessária'
                             FROM record_versions r
-                            WHERE r.source = ? AND r.is_current
+                            WHERE r.source = ? AND r.is_current AND r.batch_id <> 'manual'
                                 AND NOT EXISTS (SELECT 1 FROM incoming_keys i
                                     WHERE i.natural_key = r.natural_key)""",
                                    [batch_id, source, source])

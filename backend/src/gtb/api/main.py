@@ -46,7 +46,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.187"
+APP_VERSION = "0.1.188"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -221,6 +221,22 @@ class MviCadReviewRequest(BaseModel):
     category: str | None = None
     evidence_note: str | None = None
     death_date: str | None = None
+
+
+class ManualMviRequest(BaseModel):
+    year: int
+    occurrence: str
+    victim: str = ""
+    category: str
+    note: str
+    death_date: str | None = None
+
+
+class HomicideDismissRequest(BaseModel):
+    year: int
+    occurrence: str
+    note: str = ""
+    undo: bool = False
 
 
 class ActivityRequest(BaseModel):
@@ -1229,6 +1245,33 @@ def cad_iml_case(natural_key: str) -> dict:
         return store.iml_case_detail(natural_key)
     except ValueError as error:
         raise HTTPException(404, str(error)) from error
+
+
+@app.get("/cad/iml/homicides", dependencies=ADMIN_ONLY)
+def homicide_followup(year: int = Query(ge=2000, le=2100)) -> dict:
+    """Homicídios do ano frente às vítimas contadas no MVI CAD. Contém nomes: só no GTB local."""
+    return store.homicide_followup(year)
+
+
+@app.post("/cad/iml/homicides/victim", dependencies=ADMIN_ONLY)
+def add_manual_mvi(body: ManualMviRequest, request: Request) -> dict:
+    try:
+        result = store.add_manual_mvi(body.year, body.occurrence, body.victim, body.category, body.note,
+                                      body.death_date, request.state.user["username"])
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    cloud_sync.start()
+    cloud_sync.wake.set()
+    return result
+
+
+@app.post("/cad/iml/homicides/dismiss", dependencies=ADMIN_ONLY)
+def dismiss_homicide(body: HomicideDismissRequest, request: Request) -> dict:
+    try:
+        return store.dismiss_homicide(body.year, body.occurrence, body.note,
+                                      request.state.user["username"], body.undo)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
 
 
 @app.post("/cad/token", dependencies=WRITERS_ONLY)
