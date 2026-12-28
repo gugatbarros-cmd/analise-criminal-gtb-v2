@@ -6,7 +6,13 @@ from datetime import UTC, date, datetime, timedelta
 import duckdb
 
 from gtb.cad.iml_check import STATUSES, WINDOW_DAYS, name_score, similar_name, to_int
-from gtb.indicators.mvi_narrative import cad_attempted_mvi
+from gtb.db.store_ai import linked_narratives, occurrence_number
+from gtb.indicators.mvi_narrative import (
+    NARRATIVE_HEADER,
+    cad_attempted_mvi,
+    cad_narrative_death_signal,
+    narrative_values,
+)
 from gtb.indicators.rules import key, plain, victim_role
 from gtb.ingestion.adapters.normalize import pick
 
@@ -17,11 +23,19 @@ VERDICTS = {
     "mvi_sem_iml": "MVI CAD sem óbito localizado no IML",
     "mvi_nao_confirmado": "MVI CAD sem confirmação no IML nem no NEAC",
     "ambiguo": "Identidade incerta — conferir mãe, CPF e laudo",
+    "confirmado_manual": "Óbito confirmado na conferência manual",
     "confirmado": "Confirmado no CAD, IML e NEAC",
     "confirmado_neac": "Confirmado no NEAC; IML pendente de checagem",
     "tentativa_sem_obito": "Tentativa sem óbito registrado",
     "pendente": "Aguardando checagem no IML",
 }
+# Conclusões que a confirmação manual resolve; as demais já têm óbito apontado pelo NEAC ou por evolução.
+MANUAL_RESOLVES = {"mvi_fora_neac", "mvi_sem_iml", "mvi_nao_confirmado", "ambiguo", "pendente",
+                   "tentativa_sem_obito"}
+CASE_HIGHLIGHTS = (("Envolvimento", "role"), ("Óbito informado no CAD", "death"), ("Sexo", "sex"),
+                   ("Endereço", "address"), ("Bairro", "neighborhood"),
+                   ("Tipificação no despacho", "dispatch"), ("Meio informado", "instrument"),
+                   ("Solução da ocorrência", "solution"))
 
 
 class StoreImlMixin:
@@ -40,16 +54,21 @@ class StoreImlMixin:
         first, last = date.fromisoformat(start_date), date.fromisoformat(end_date)
         with self.lock, self._connect() as db:
             self._iml_schema(db)
-            rows = db.execute("""SELECT natural_key, row_hash, occurrence, victim, event_date,
-                municipality, nature, category, eligible, raw_json FROM record_versions
-                WHERE source = 'mvi_cad' AND is_current AND event_date BETWEEN ? AND ?
-                ORDER BY event_date DESC, natural_key""", [first, last]).fetchall()
+            rows = db.execute("""SELECT v.natural_key, v.row_hash, v.occurrence, v.victim, v.event_date,
+                v.municipality, v.nature, v.category, v.eligible, v.raw_json, r.decision
+                FROM record_versions v LEFT JOIN mvi_cad_reviews r
+                  ON v.natural_key = r.natural_key AND v.row_hash = r.row_hash
+                WHERE v.source = 'mvi_cad' AND v.is_current AND v.event_date BETWEEN ? AND ?
+                ORDER BY v.event_date DESC, v.natural_key""", [first, last]).fetchall()
         seen, items = set(), []
-        for natural_key, row_hash, occurrence, victim, day, city, nature, category, eligible, raw in rows:
+        for natural_key, row_hash, occurrence, victim, day, city, nature, category, eligible, raw, decision in rows:
             fields = json.loads(raw)
             if not victim or not victim_role(pick(fields, "role")):
                 continue
-            kind = "mvi" if eligible else "tentativa" if cad_attempted_mvi(nature or "") else None
+            # A tentativa confirmada pelo analista entra no MVI, mas segue como evolução nesta checagem.
+            attempted = cad_attempted_mvi(nature or "")
+            kind = ("tentativa" if attempted and (not eligible or decision == "confirmed")
+                    else "mvi" if eligible else None)
             if not kind or (key(occurrence), key(victim)) in seen:
                 continue
             seen.add((key(occurrence), key(victim)))
@@ -166,6 +185,54 @@ class StoreImlMixin:
             return "confirmado" if neac else "mvi_fora_neac"
         return "mvi_sem_iml" if neac else "mvi_nao_confirmado"
 
+    def iml_case_detail(self, natural_key: str) -> dict:
+        """Relatos e dados de uma vítima para a conferência manual do óbito. Só no GTB local."""
+        with self.lock, self._connect() as db:
+            row = db.execute("""SELECT row_hash, occurrence, event_date, reason, raw_json
+                FROM record_versions WHERE source = 'mvi_cad' AND natural_key = ? AND is_current""",
+                             [natural_key]).fetchone()
+            if not row:
+                raise ValueError("Caso não encontrado; atualize a lista")
+            row_hash, occurrence, day, reason, raw = row
+            linked = linked_narratives(db, [occurrence]).get(occurrence_number(occurrence) or "", {})
+            others = db.execute("""SELECT victim, raw_json FROM record_versions WHERE source = 'mvi_cad'
+                AND is_current AND occurrence = ? AND year(event_date) = ? AND natural_key <> ?
+                ORDER BY natural_key LIMIT 30""", [occurrence, day.year, natural_key]).fetchall() if occurrence else []
+        fields = json.loads(raw)
+        candidate = next((item for item in self.iml_candidates(str(day), str(day))
+                          if item["natural_key"] == natural_key), None)
+        neac_fields = {}
+        if candidate:
+            neac = self.neac_match(candidate, self._neac_rows(
+                day - timedelta(days=2), day + timedelta(days=WINDOW_DAYS[candidate["kind"]])))
+            if neac:
+                with self.lock, self._connect() as db:
+                    found = db.execute("""SELECT raw_json FROM record_versions WHERE source = 'mvi_neac'
+                        AND natural_key = ? AND is_current""", [neac["natural_key"]]).fetchone()
+                neac_fields = json.loads(found[0]) if found else {}
+        narratives, seen = [], set()
+        for source, values in (("MVI CAD", narrative_values(fields)),
+                               ("Ocorrências do CAD (mesmo número)", narrative_values(linked)),
+                               ("NEAC", narrative_values(neac_fields))):
+            for text in values:
+                if key(text) in seen:
+                    continue
+                seen.add(key(text))
+                narratives.append({"source": source, "text": text[:20000],
+                                   "death_signal": cad_narrative_death_signal({"relato": text})})
+        people = []
+        for name, other in others:
+            other = json.loads(other)
+            people.append({"name": name or "", "role": pick(other, "role"), "age": to_int(pick(other, "age")),
+                           "death": pick(other, "death")})
+        return {"natural_key": natural_key, "row_hash": row_hash, "reason": reason or "",
+                "narratives": narratives, "people": people,
+                "highlights": [{"label": label, "value": value} for label, name in CASE_HIGHLIGHTS
+                               if (value := str(pick(fields, name) or "").strip())],
+                "fields": [{"label": column, "value": str(value).strip()[:500]}
+                           for column, value in fields.items()
+                           if str(value or "").strip() and not NARRATIVE_HEADER.search(plain(column))]}
+
     def iml_check_results(self, start_date: str, end_date: str) -> dict:
         """Cruza cada vítima do MVI CAD com a última checagem IML e com o NEAC."""
         candidates = self.iml_candidates(start_date, end_date)
@@ -175,8 +242,14 @@ class StoreImlMixin:
             checks = {(row[0], row[1]): row for row in db.execute("""SELECT natural_key, row_hash,
                 checked_at, checked_by, status, confidence, summary, match_json, entries_json,
                 iml_count, truncated FROM cad_iml_checks""").fetchall()}
-            reviews = {(row[0], row[1]): row[2] for row in db.execute(
-                "SELECT natural_key, row_hash, decision FROM mvi_cad_reviews").fetchall()}
+            reviews = {(row[0], row[1]): {"decision": row[2], "category": row[3], "reviewer": row[4],
+                                          "reviewed_at": str(row[5]), "note": row[6] or "",
+                                          "death_date": str(row[7]) if row[7] else None, "origin": "revisao"}
+                       for row in db.execute("""SELECT r.natural_key, r.row_hash, r.decision, r.category,
+                r.reviewer, r.reviewed_at, e.note, e.death_date FROM mvi_cad_reviews r
+                LEFT JOIN mvi_cad_review_evidence e
+                  ON r.natural_key = e.natural_key AND r.row_hash = e.row_hash""").fetchall()}
+        corroborations = self.mvi_neac_confirmations()
         items, matched_neac = [], set()
         for candidate in candidates:
             check = checks.get((candidate["natural_key"], candidate["row_hash"]))
@@ -185,8 +258,15 @@ class StoreImlMixin:
                 matched_neac.add(neac_row["natural_key"])
             status = check[4] if check else None
             verdict = self.iml_verdict(candidate["kind"], status, neac_row)
+            manual = reviews.get((candidate["natural_key"], candidate["row_hash"]))
+            corroborated = corroborations.get(candidate["natural_key"])
+            if candidate["kind"] == "mvi" and corroborated:
+                manual = {**corroborated, "category": candidate["category"], "origin": "corroboracao",
+                          "decision": "confirmed" if corroborated["decision"] == "confirmado" else "rejected"}
+            if manual and manual["decision"] == "confirmed" and verdict in MANUAL_RESOLVES:
+                verdict = "confirmado_manual"
             items.append({**candidate, "verdict": verdict, "verdict_label": VERDICTS[verdict],
-                          "review": reviews.get((candidate["natural_key"], candidate["row_hash"])),
+                          "review": manual["decision"] if manual else None, "manual": manual,
                           "neac": neac_row,
                           "iml": None if not check else {
                               "checked_at": str(check[2]), "checked_by": check[3], "status": status,

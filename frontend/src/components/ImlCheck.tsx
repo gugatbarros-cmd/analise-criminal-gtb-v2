@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { cancelCadImport, getCadStatus, getImlCheck, logActivity, reviewMviCad, startImlCheck, submitCadToken, type ImlCheckItem, type ImlVerdict } from '../services/api'
 import { cadPeriodError } from '../services/cad-period'
 import { localToday, periodPresets, periodRange, type PeriodPreset } from '../services/import-helpers'
 import { evolutionNoteHtml, evolutionNoteText, evolvedCases } from '../services/evolution-note'
 import { printReport } from '../services/report-document'
+import { ImlCaseReview } from './ImlCaseReview'
 import '../iml-check.css'
 
 function EvolutionNote({ items, start, end }: { items: ImlCheckItem[]; start: string; end: string }) {
@@ -25,13 +26,13 @@ function EvolutionNote({ items, start, end }: { items: ImlCheckItem[]; start: st
       <a className="button" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" onClick={() => logActivity('whatsapp_shared', detail)}>Enviar pelo WhatsApp</a>
       {copied && <span role="status">{copied}</span>}
     </div>
-    {cases.some(item => !item.confirmed) && <small className="muted">Casos pendentes aparecem como "pendente de confirmação" até você usar "Confirmar como MVI" na tabela abaixo.</small>}
+    {cases.some(item => !item.confirmed) && <small className="muted">Casos pendentes aparecem como "pendente de confirmação" até você confirmar o caso na tabela abaixo.</small>}
   </div>
 }
 
 const tone: Record<ImlVerdict, 'alert' | 'warn' | 'ok' | 'neutral'> = {
   tentativa_evoluiu: 'alert', mvi_fora_neac: 'warn', mvi_sem_iml: 'warn', mvi_nao_confirmado: 'alert', ambiguo: 'warn',
-  confirmado: 'ok', confirmado_neac: 'ok', tentativa_sem_obito: 'neutral', pendente: 'neutral',
+  confirmado_manual: 'ok', confirmado: 'ok', confirmado_neac: 'ok', tentativa_sem_obito: 'neutral', pendente: 'neutral',
 }
 const br = (value?: string | null) => value ? value.split('-').reverse().join('/') : '—'
 
@@ -50,8 +51,9 @@ export function deathDate(item: ImlCheckItem): string {
 }
 
 function Row({ item, onConfirm, busy }: { item: ImlCheckItem; onConfirm: (item: ImlCheckItem) => void; busy: boolean }) {
+  const [open, setOpen] = useState(false)
   const match = item.iml?.match
-  return <tr className={`iml-${tone[item.verdict]}`}>
+  return <Fragment><tr className={`iml-${tone[item.verdict]}`}>
     <td><strong>{br(item.event_date)}</strong><small>{item.occurrence || 's/ nº'}</small><small>{item.municipality}</small></td>
     <td><strong>{item.victim}</strong><small>{item.age != null ? `${item.age} anos` : 'idade não informada'}</small>
       <small>{item.kind === 'tentativa' ? 'Tentativa' : item.category || 'MVI'}</small></td>
@@ -67,10 +69,13 @@ function Row({ item, onConfirm, busy }: { item: ImlCheckItem; onConfirm: (item: 
       <small>{item.neac.municipality}{item.neac.same_city ? '' : ' (município diferente)'}{item.neac.fuzzy_name ? ` · grafia diferente no NEAC: ${item.neac.victim} (conferir)` : item.neac.exact_name ? '' : ' · nome semelhante'}</small></>
       : <span className="muted">Não consta</span>}</td>
     <td><span className={`iml-badge iml-${tone[item.verdict]}`}>{item.verdict_label}</span>
-      {item.kind === 'tentativa' && item.verdict === 'tentativa_evoluiu' && (item.review === 'confirmed'
-        ? <small className="success">Já confirmada no MVI</small>
-        : <button type="button" disabled={busy || evidenceNote(item).length < 12} onClick={() => onConfirm(item)}>Confirmar como MVI</button>)}</td>
+      {item.manual && <small className={item.manual.decision === 'confirmed' ? 'success' : undefined}>{item.manual.decision === 'rejected' ? 'Descartado na conferência'
+        : item.kind === 'tentativa' ? 'Já confirmada no MVI' : 'Conferido'} · {item.manual.reviewer}</small>}
+      {item.verdict === 'tentativa_evoluiu' && !item.manual && <button type="button" disabled={busy || evidenceNote(item).length < 12} onClick={() => onConfirm(item)}>Confirmar como MVI</button>}
+      <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Fechar conferência' : 'Conferir relato e dados'}</button></td>
   </tr>
+  {open && <tr className="iml-case-row"><td colSpan={5}><ImlCaseReview item={item} initialNote={evidenceNote(item)} initialDeathDate={deathDate(item)} /></td></tr>}
+  </Fragment>
 }
 
 export function ImlCheck() {
@@ -110,7 +115,7 @@ export function ImlCheck() {
     <div className="section-head"><div><p className="eyebrow">Cruzamento de fontes</p>
       <h2 id="iml-check-title">Checagem de óbitos: MVI CAD × IML × NEAC</h2></div>
       <span>Dados pessoais ficam só neste computador</span></div>
-    <p className="muted">Para cada vítima de MVI e de tentativa do MVI CAD, o GTB pesquisa o nome na Pesquisa de Pessoas Integrado do CAD, abre a aba Perícia Oficial (IML) e confere entrada de cadáver, data do óbito e idade. O resultado é cruzado com o NEAC (oficial). Tentativas que evoluíram para óbito aparecem primeiro. A checagem roda sozinha após cada importação do MVI CAD pelo CAD, e as tentativas sem óbito são rechecadas a cada 3 dias por até 180 dias. Nada muda no MVI sem a sua confirmação.</p>
+    <p className="muted">Para cada vítima de MVI e de tentativa do MVI CAD, o GTB pesquisa o nome na Pesquisa de Pessoas Integrado do CAD, abre a aba Perícia Oficial (IML) e confere entrada de cadáver, data do óbito e idade. O resultado é cruzado com o NEAC (oficial). Tentativas que evoluíram para óbito aparecem primeiro. A checagem roda sozinha após cada importação do MVI CAD pelo CAD, e as tentativas sem óbito são rechecadas a cada 3 dias por até 180 dias. Nada muda no MVI sem a sua confirmação. Em “Conferir relato e dados” você lê o relato e confirma o óbito à mão, mesmo que o caso ainda não esteja no NEAC.</p>
     <div className="iml-controls">
       <div className="cad-presets">{periodPresets.map(item => <button type="button" key={item.id} className={preset === item.id ? 'chip selected' : 'chip'} aria-pressed={preset === item.id}
         onClick={() => { const range = periodRange(item.id, localToday()); setPreset(item.id); setStartDate(range.start); setEndDate(range.end) }}>{item.label}</button>)}</div>

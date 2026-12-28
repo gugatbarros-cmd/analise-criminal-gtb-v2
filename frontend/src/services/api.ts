@@ -172,10 +172,17 @@ export async function startCadImport(cpf: string, password: string, startDate: s
 export type ImlEntry = { cod_obito?: string; tipo_morte?: string; tipo_entrada?: string; nome?: string; cpf?: string; rg?: string; mae?: string; pai?: string;
   data_entrada?: string; hora_entrada?: string; data_obito?: string; hora_obito?: string; idade?: number | ''; bo_pm?: string; bo_pc?: string;
   exact_name?: boolean; age_match?: boolean | null; days_after?: number | null; death?: boolean; notes?: string[] }
-export type ImlVerdict = 'tentativa_evoluiu' | 'mvi_fora_neac' | 'mvi_sem_iml' | 'mvi_nao_confirmado' | 'ambiguo' | 'confirmado' | 'confirmado_neac' | 'tentativa_sem_obito' | 'pendente'
+export type ImlVerdict = 'tentativa_evoluiu' | 'mvi_fora_neac' | 'mvi_sem_iml' | 'mvi_nao_confirmado' | 'ambiguo' | 'confirmado_manual' | 'confirmado' | 'confirmado_neac' | 'tentativa_sem_obito' | 'pendente'
 export type NeacMatch = { natural_key: string; occurrence: string; victim: string; event_date: string; municipality: string; category: string; age: number | null; exact_name?: boolean; same_city?: boolean; fuzzy_name?: boolean; days_after?: number }
+/** `revisao`: decisão que altera o MVI (tentativas e relatos); `corroboracao`: conferência de um MVI já contado. */
+export type ImlManualReview = { decision: 'confirmed' | 'rejected'; category: string | null; note: string; death_date: string | null; reviewer: string; reviewed_at: string; origin: 'revisao' | 'corroboracao' }
+export type ImlCaseDetail = { natural_key: string; row_hash: string; reason: string; narratives: { source: string; text: string; death_signal: boolean }[]
+  people: { name: string; role: string; age: number | null; death: string }[]; highlights: { label: string; value: string }[]; fields: { label: string; value: string }[] }
+export async function getImlCase(naturalKey: string): Promise<ImlCaseDetail> {
+  return json(await apiFetch(`${baseUrl}/cad/iml/case?natural_key=${encodeURIComponent(naturalKey)}`))
+}
 export type ImlCheckItem = { natural_key: string; row_hash: string; occurrence: string; victim: string; event_date: string; municipality: string; nature: string; category: string;
-  kind: 'mvi' | 'tentativa'; age: number | null; verdict: ImlVerdict; verdict_label: string; review: string | null; neac: NeacMatch | null
+  kind: 'mvi' | 'tentativa'; age: number | null; verdict: ImlVerdict; verdict_label: string; review: string | null; manual?: ImlManualReview | null; neac: NeacMatch | null
   iml: null | { checked_at: string; checked_by: string; status: string; confidence: string; summary: string; match: ImlEntry | null; entries: ImlEntry[]; count: number | null; truncated: boolean } }
 export type ImlCheckReport = { items: ImlCheckItem[]; neac_only: NeacMatch[]; totals: Record<ImlVerdict, number>; checked: number; total: number; verdict_labels: Record<ImlVerdict, string> }
 export async function getImlCheck(startDate: string, endDate: string): Promise<ImlCheckReport> {
@@ -690,9 +697,9 @@ export async function getNeacCadConfirmation(year?: number, municipality?: strin
   if (municipality) params.set('municipality', municipality)
   return json(await apiFetch(`${baseUrl}/indicators/mvi/neac-cad?${params}`))
 }
-export async function confirmMviWithoutNeac(cadNaturalKey: string, decision: MviNeacDecision | null, note = ''): Promise<void> {
+export async function confirmMviWithoutNeac(cadNaturalKey: string, decision: MviNeacDecision | null, note = '', deathDate?: string): Promise<void> {
   await json(await apiFetch(`${baseUrl}/indicators/mvi/neac-cad/confirm/${encodeURIComponent(cadNaturalKey)}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ decision, note }),
+    body: JSON.stringify({ decision, note, death_date: deathDate || null }),
   }))
 }

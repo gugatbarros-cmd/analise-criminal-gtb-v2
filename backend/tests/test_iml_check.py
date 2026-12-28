@@ -232,3 +232,68 @@ def test_neac_accepts_typos_only_in_same_city_and_age_and_feeds_iml_search(tmp_p
     candidate = mvi(victim="Taís Fictícia da Sdilva", age=37, alt_names=["Taís Fictícia da Silva"])
     result = assess(candidate, [entry(nome="TAÍS FICTÍCIA DA SILVA", idade=37)])
     assert result["status"] == "obito_confirmado"
+
+
+def test_manual_confirmation_without_neac(tmp_path):
+    store = load(tmp_path)
+    store.import_file("mvi_cad", "extra.csv", (CAD_CSV.splitlines()[0] + "\nCAD-SYN-105;08/01/2026;09:00;Igaci;"
+                      "Homicídio doloso;Bruno Sintético Alves;28;Vítima;S;Vítima morreu após disparos.\n").encode())
+    period = ("2026-01-01", "2026-01-31")
+
+    def by_name():
+        return {item["victim"]: item for item in store.iml_check_results(*period)["items"]}
+
+    def total():
+        with store._connect() as db:
+            return db.execute("""SELECT count(*) FROM record_versions WHERE source = 'mvi_cad'
+                AND is_current AND eligible""").fetchone()[0]
+
+    before = total()
+    # MVI já contado: a conferência muda a conclusão, não a contagem.
+    bruno = by_name()["Bruno Sintético Alves"]
+    assert bruno["verdict"] == "pendente" and bruno["neac"] is None
+    with pytest.raises(ValueError, match="anterior"):
+        store.confirm_mvi_without_neac(bruno["natural_key"], "confirmado", "", "admin", "2026-01-01")
+    store.confirm_mvi_without_neac(bruno["natural_key"], "confirmado", "Relato do CAD", "admin", "2026-01-08")
+    bruno = by_name()["Bruno Sintético Alves"]
+    assert bruno["verdict"] == "confirmado_manual"
+    assert bruno["manual"]["origin"] == "corroboracao" and bruno["manual"]["death_date"] == "2026-01-08"
+    assert total() == before
+    store.confirm_mvi_without_neac(bruno["natural_key"], "descartado", "", "admin")
+    bruno = by_name()["Bruno Sintético Alves"]
+    assert (bruno["verdict"], bruno["review"]) == ("pendente", "rejected")
+
+    # Tentativa sem NEAC nem IML: entra no MVI, segue como evolução e pode ser reaberta.
+    pedro = by_name()["Pedro Fictício Souza"]
+    store.review_mvi_cad(pedro["natural_key"], pedro["row_hash"], "confirmed", "Homicídio doloso", "admin",
+                         "Informação do hospital", "2026-01-09")
+    pedro = by_name()["Pedro Fictício Souza"]
+    assert (pedro["kind"], pedro["verdict"], pedro["review"]) == ("tentativa", "confirmado_manual", "confirmed")
+    assert pedro["manual"]["note"] == "Informação do hospital"
+    assert total() == before + 1
+    # Com NEAC, a tentativa confirmada continua na relação das que evoluíram.
+    joana = by_name()["Joana Ribeiro Lima"]
+    store.review_mvi_cad(joana["natural_key"], joana["row_hash"], "confirmed", "Homicídio doloso", "admin",
+                         "NEAC 20/01/2026 sintético")
+    assert by_name()["Joana Ribeiro Lima"]["verdict"] == "tentativa_evoluiu"
+    store.review_mvi_cad(pedro["natural_key"], pedro["row_hash"], "pending", None, "admin")
+    assert by_name()["Pedro Fictício Souza"]["manual"] is None
+    assert total() == before + 1
+
+
+def test_case_detail_gathers_narratives_people_and_fields(tmp_path):
+    store = load(tmp_path)
+    store.import_file("ocorrencias", "ocorrencias.csv", (
+        "Número da ocorrência;Data da ocorrência;Cidade ocorrência;Natureza;Relato\n"
+        "CAD-SYN-103;07/01/2026;Igaci;Tentativa de homicídio;Relato sintético da ocorrência vinculada.\n").encode())
+    keys = {item["victim"]: item["natural_key"] for item in store.iml_candidates("2026-01-01", "2026-01-31")}
+    pedro = store.iml_case_detail(keys["Pedro Fictício Souza"])
+    assert pedro["narratives"][0] == {"source": "MVI CAD", "text": "Vítima socorrida.", "death_signal": False}
+    assert [(person["name"], person["role"]) for person in pedro["people"]] == [("Autor Fictício", "Autor")]
+    assert {"label": "Envolvimento", "value": "Vítima"} in pedro["highlights"]
+    assert not any("Complemento" in field["label"] for field in pedro["fields"])
+    assert "Relato sintético da ocorrência vinculada." in [row["text"] for row in pedro["narratives"]]
+    joana = store.iml_case_detail(keys["Joana Ribeiro Lima"])
+    assert ("NEAC", True) in [(row["source"], row["death_signal"]) for row in joana["narratives"]]
+    with pytest.raises(ValueError, match="não encontrado"):
+        store.iml_case_detail("inexistente")

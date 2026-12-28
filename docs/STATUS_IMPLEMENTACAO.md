@@ -1,7 +1,17 @@
-# Andamento da implantação — 23/12/2026
+# Andamento da implantação — 28/12/2026
 
-> **Resumo atual (0.1.185).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.186).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Conferir o relato e confirmar o óbito à mão na checagem — 0.1.186
+
+**Pedido.** Na checagem de óbitos, conferir o relato e os dados pertinentes e poder confirmar manualmente, mesmo que o caso ainda não esteja relacionado ao NEAC.
+
+**Problema.** A checagem mostrava só a conclusão do IML e do NEAC. O relato ficava em outra tela, e o botão de confirmar só aparecia para a tentativa cujo óbito o IML ou o NEAC já tinha apontado. Além disso, a tentativa confirmada passava a ser tratada como MVI comum e sumia da nota de evolução.
+
+**Como ficou.** Cada vítima tem o botão **Conferir relato e dados**, que abre o relato do MVI CAD, o da ocorrência de mesmo número e o do NEAC (quando existem), os dados principais, as outras pessoas da ocorrência e todos os campos da linha do CAD. Ali o analista informa a referência e a data do óbito e **confirma**, **descarta** ou **reabre**. A **tentativa** confirmada entra na contagem do MVI CAD e exige referência com pelo menos 12 caracteres. O **MVI já contado** recebe só a conferência (a mesma da tela “MVI do NEAC procuradas no CAD”), sem mudar a contagem. O caso confirmado à mão passa a “Óbito confirmado na conferência manual”; no MVI já contado, quando o IML e o NEAC trouxerem a vítima, a conclusão muda sozinha. A tentativa confirmada permanece na nota de evolução, que cita a conferência manual sem reproduzir a referência digitada; a descartada sai da nota. Tudo é restrito a administradores no GTB local.
+
+**Validação.** Testes com dados sintéticos: confirmação sem NEAC de MVI e de tentativa, efeito na contagem, descarte, reabertura, data inválida, relatos das três fontes, nota de evolução e formulário. Tela conferida no navegador com base sintética temporária.
 
 ## Confirmar à mão os MVI CAD sem par no NEAC — 0.1.185
 

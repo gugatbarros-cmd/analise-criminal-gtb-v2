@@ -389,30 +389,43 @@ class StoreAnalysisMixin:
         db.execute("""CREATE TABLE IF NOT EXISTS mvi_neac_confirmations (
             cad_natural_key VARCHAR PRIMARY KEY, decision VARCHAR NOT NULL, note VARCHAR NOT NULL,
             reviewer VARCHAR NOT NULL, reviewed_at TIMESTAMP NOT NULL)""")
+        db.execute("ALTER TABLE mvi_neac_confirmations ADD COLUMN IF NOT EXISTS death_date DATE")
 
     def mvi_neac_confirmations(self) -> dict[str, dict]:
         """Decisões do analista sobre os MVI CAD sem par no NEAC, por chave do caso no CAD."""
         with self.lock, self._connect() as db:
-            rows = db.execute("""SELECT cad_natural_key, decision, note, reviewer, reviewed_at
+            rows = db.execute("""SELECT cad_natural_key, decision, note, reviewer, reviewed_at, death_date
                 FROM mvi_neac_confirmations""").fetchall()
         return {natural_key: {"decision": decision, "note": note, "reviewer": reviewer,
-                              "reviewed_at": str(reviewed_at)}
-                for natural_key, decision, note, reviewer, reviewed_at in rows}
+                              "reviewed_at": str(reviewed_at),
+                              "death_date": str(death_date) if death_date else None}
+                for natural_key, decision, note, reviewer, reviewed_at, death_date in rows}
 
     def confirm_mvi_without_neac(self, cad_natural_key: str, decision: str | None, note: str,
-                                 reviewer: str) -> dict:
+                                 reviewer: str, death_date: str | None = None) -> dict:
         """Grava a conferência de um MVI CAD sem par no NEAC; ``None`` reabre o caso (volta a pendente)."""
         if decision is not None and decision not in {"confirmado", "descartado"}:
             raise ValueError("Decisão de confirmação inválida")
+        note = " ".join((note or "").split())
+        if len(note) > 1000:
+            raise ValueError("Referência da confirmação acima de 1.000 caracteres")
+        try:
+            died = calendar_date.fromisoformat(death_date) if death_date else None
+        except ValueError as error:
+            raise ValueError("Data do óbito inválida") from error
         with self.lock, self._connect() as db:
-            current = db.execute("""SELECT 1 FROM record_versions WHERE source = 'mvi_cad'
+            current = db.execute("""SELECT event_date FROM record_versions WHERE source = 'mvi_cad'
                 AND natural_key = ? AND is_current AND eligible""", [cad_natural_key]).fetchone()
             if not current:
                 raise ValueError("Caso de MVI CAD não encontrado ou fora da regra; atualize a lista")
+            if died and died < current[0]:
+                raise ValueError("Data do óbito anterior à data da ocorrência")
             db.execute("DELETE FROM mvi_neac_confirmations WHERE cad_natural_key = ?", [cad_natural_key])
             if decision is not None:
-                db.execute("INSERT INTO mvi_neac_confirmations VALUES (?, ?, ?, ?, ?)",
-                           [cad_natural_key, decision, (note or "")[:300], reviewer, datetime.now(UTC)])
+                db.execute("""INSERT INTO mvi_neac_confirmations
+                    (cad_natural_key, decision, note, reviewer, reviewed_at, death_date)
+                    VALUES (?, ?, ?, ?, ?, ?)""",
+                           [cad_natural_key, decision, note, reviewer, datetime.now(UTC), died])
         return {"cad_natural_key": cad_natural_key, "decision": decision}
 
     def neac_cad_confirmation(self, year: int | None = None,

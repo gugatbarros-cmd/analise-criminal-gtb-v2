@@ -46,7 +46,7 @@ from gtb.ops.lan import (
 from gtb.security.local_auth import AuthManager
 from gtb.sync.cloud import CloudSync
 
-APP_VERSION = "0.1.185"
+APP_VERSION = "0.1.186"
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = Path(os.environ.get("GTB_DATA_DIR", PROJECT_ROOT / "data"))
 store = Store(DATA_DIR / "gtb.duckdb")
@@ -255,6 +255,7 @@ class MotiveReviewRequest(BaseModel):
 class MviNeacConfirmRequest(BaseModel):
     decision: str | None = None
     note: str = ""
+    death_date: str | None = None
 
 
 class AssistantInterpretRequest(BaseModel):
@@ -1221,6 +1222,15 @@ def cad_iml_results(start_date: str, end_date: str) -> dict:
         raise HTTPException(422, str(error)) from error
 
 
+@app.get("/cad/iml/case", dependencies=ADMIN_ONLY)
+def cad_iml_case(natural_key: str) -> dict:
+    """Relato e dados de uma vítima para confirmar o óbito à mão. Contém dados pessoais: só local."""
+    try:
+        return store.iml_case_detail(natural_key)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+
+
 @app.post("/cad/token", dependencies=WRITERS_ONLY)
 def cad_token(body: CadTokenRequest) -> dict:
     try:
@@ -1526,7 +1536,7 @@ def confirm_mvi_without_neac(cad_natural_key: str, body: MviNeacConfirmRequest, 
     """Confere um MVI CAD sem par no NEAC (corroboração humana; não muda a contagem). Só no GTB local."""
     try:
         return store.confirm_mvi_without_neac(cad_natural_key, body.decision, body.note,
-                                              request.state.user["username"])
+                                              request.state.user["username"], body.death_date)
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
 

@@ -31,3 +31,19 @@ describe('nota de evolução de tentativas', () => {
     expect(html).not.toContain('<Arma')
   })
 })
+
+describe('nota com conferência manual', () => {
+  const options = { start: '2026-01-01', end: '2026-01-31', issued: '2026-02-01', hideNames: true }
+  const manual = { decision: 'confirmed' as const, category: 'Homicídio doloso', note: 'Hospital informou Joana', death_date: '2026-01-09', reviewer: 'admin', reviewed_at: '', origin: 'revisao' as const }
+  it('inclui a tentativa confirmada à mão sem expor a referência digitada', () => {
+    const cases = evolvedCases({ items: [{ ...base, verdict: 'confirmado_manual', review: 'confirmed', manual, neac: null, iml: null }] })
+    const text = evolutionNoteText(cases, options)
+    expect(text).toContain('Óbito: 09/01/2026 (3 dia(s) após o fato) — conferência manual do analista')
+    expect(text).toContain('incluída após confirmação')
+    expect(text).not.toContain('Hospital')
+    expect(evolutionNoteText(evolvedCases({ items: [base] }), options)).not.toContain('manual')
+  })
+  it('deixa fora a tentativa descartada na conferência', () => {
+    expect(evolvedCases({ items: [{ ...base, review: 'rejected' }] })).toHaveLength(0)
+  })
+})

@@ -28,3 +28,9 @@
 .iml-note h3 { margin: 0; }
 .iml-note-text { white-space: pre-wrap; font: .82rem/1.5 Consolas, 'Courier New', monospace; background: #fff; border: 1px solid var(--legacy-border, #d8e2ec); border-radius: 8px; padding: 12px; max-height: 360px; overflow: auto; }
 .iml-note .import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+/* Conferência manual: relato, dados da linha e decisão. */
+.iml-case { padding: 12px 14px; border: 1px solid var(--legacy-border, #d8e2ec); border-radius: 10px; background: #f8fbfd; }
+.iml-case-data { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px 16px; margin: 10px 0; }
+.iml-case-data dt { color: var(--legacy-muted, #657b90); font-size: .74rem; }
+.iml-case-data dd { margin: 0; overflow-wrap: anywhere; }
