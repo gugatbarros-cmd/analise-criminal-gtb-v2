@@ -23,6 +23,7 @@ from gtb.indicators.rules import (
     warrant_outcome,
 )
 from gtb.indicators.teams import canonical_team, team_field, team_identity
+from gtb.indicators.vehicles import vehicle_labels
 from gtb.ingestion.adapters.neac_model import is_neac_model, model_date
 
 SOURCES = ("mvi_cad", "mvi_neac", "ocorrencias", "armas", "drogas", "guarnicoes")
@@ -218,6 +219,7 @@ def normalize(source: str, row: dict[str, str]) -> Record:
             warrant = warrant_outcome(row)
             if warrant:
                 labels.append(f"Mandado:{warrant['status']}")
+            labels.extend(vehicle_labels(row))
             domestic_status = domestic_triage(row)["status"]
             if domestic_status == "recognized":
                 labels.append("Doméstica")

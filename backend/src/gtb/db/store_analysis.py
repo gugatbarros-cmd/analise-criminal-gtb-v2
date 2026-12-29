@@ -21,6 +21,7 @@ from gtb.indicators.rules import (
     warrant_outcome,
 )
 from gtb.indicators.teams import team_complexity, team_field, team_group, team_officers
+from gtb.indicators.vehicles import VEHICLE_COUNTED, VEHICLE_STATUSES, vehicle_outcome_json
 from gtb.ingestion.adapters.normalize import SOURCES, declared_instrument, pick
 from gtb.rural_location import occurrence_number
 
@@ -134,6 +135,10 @@ class StoreAnalysisMixin:
                               if source == "ocorrencias" and "Visitas" in indicators),
                 "sossego": sum(total for source, _category, indicators, *_rest, total in rows
                                 if source == "ocorrencias" and "Sossego" in indicators),
+                "veiculos": sum(total for source, _category, indicators, *_rest, total in rows
+                                if source == "ocorrencias" and "Veiculos" in indicators),
+                "veiculos_recuperados": sum(total for source, _category, indicators, *_rest, total in rows
+                                            if source == "ocorrencias" and "Veiculo:recuperado" in indicators),
                 "domestica": sum(total for source, _category, indicators, *_rest, total in rows
                                  if source == "ocorrencias" and "Doméstica" in indicators)}
 
@@ -149,12 +154,62 @@ class StoreAnalysisMixin:
 
     def operational_analysis(self, kind: str, year: int | None = None,
                              municipality: str | None = None) -> dict:
-        if kind not in {"Mandados", "Visitas", "Sossego"}:
+        if kind not in {"Mandados", "Visitas", "Sossego", "Veiculos"}:
             raise ValueError("Ação operacional desconhecida")
         result = self._occurrence_analysis(kind, year, municipality)
         if kind == "Mandados":
             result.update(self._warrant_outcomes(year, municipality))
+        if kind == "Veiculos":
+            result.update(self._vehicle_outcomes(year, municipality))
         return result
+
+    def _vehicle_outcomes(self, year: int | None, municipality: str | None) -> dict:
+        """Desfecho dos veículos citados nos relatos; só recuperados e apreendidos entram no total."""
+        clauses = ["source = 'ocorrencias'", "is_current", "eligible",
+                   "len(list_filter(indicators, x -> starts_with(x, 'Veiculo:'))) > 0"]
+        params: list[object] = []
+        if year:
+            clauses.append("year = ?")
+            params.append(year)
+        if municipality:
+            clauses.append("lower(municipality) = lower(?)")
+            params.append("Tanque d'Arca" if key(municipality) == "tanquedarca" else municipality)
+        with self.lock, self._connect() as db:
+            rows = db.execute(f"""SELECT year, month(event_date), raw_json FROM record_versions
+                WHERE {' AND '.join(clauses)}""", params).fetchall()
+        statuses = {status: 0 for status in VEHICLE_STATUSES}
+        vehicles = {status: 0 for status in VEHICLE_COUNTED}
+        reasons: dict[str, int] = {}
+        types: dict[str, int] = {}
+        months: dict[str, dict[str, int]] = {}
+        for row_year, month, raw in rows:
+            outcome = vehicle_outcome_json(raw)
+            if not outcome:
+                continue
+            status, quantity = outcome["status"], outcome["quantity"]
+            statuses[status] += 1
+            if status not in VEHICLE_COUNTED:
+                continue
+            vehicles[status] += quantity
+            types[outcome["type"]] = types.get(outcome["type"], 0) + quantity
+            if status == "apreendido":
+                reasons[outcome["kind"]] = reasons.get(outcome["kind"], 0) + quantity
+            entry = months.setdefault(f"{row_year:04d}-{month:02d}", {"recuperado": 0, "apreendido": 0})
+            entry[status] += quantity
+
+        def ranked(values: dict[str, int]) -> list[dict]:
+            return [{"name": name, "total": total}
+                    for name, total in sorted(values.items(), key=lambda item: (-item[1], item[0]))]
+
+        return {
+            "outcomes": [{"status": status, "label": label, "total": statuses[status]}
+                         for status, label in VEHICLE_STATUSES.items()],
+            "vehicles": {"recovered": vehicles["recuperado"], "seized": vehicles["apreendido"],
+                         "total": sum(vehicles.values())},
+            "seizure_reasons": ranked(reasons), "vehicle_types": ranked(types),
+            "vehicle_monthly": [{"period": period, "recovered": value["recuperado"], "seized": value["apreendido"]}
+                                for period, value in sorted(months.items())],
+        }
 
     def _warrant_outcomes(self, year: int | None, municipality: str | None) -> dict:
         """Desfecho de todos os mandados citados: cumpridos, não cumpridos, pendentes e descartados."""

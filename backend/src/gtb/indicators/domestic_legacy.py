@@ -4,9 +4,26 @@ import unicodedata
 from functools import lru_cache
 
 
+class _DropCombining(dict):
+    """Tabela para str.translate que retira os acentos soltos, preenchida conforme o uso."""
+
+    def __missing__(self, code: int) -> int | None:
+        self[code] = None if unicodedata.combining(chr(code)) else code
+        return self[code]
+
+
+DROP_COMBINING = _DropCombining()
+
+
+@lru_cache(maxsize=4096)
+def _cached_plain(text: str) -> str:
+    if not text.isascii():
+        text = unicodedata.normalize("NFD", text).translate(DROP_COMBINING)
+    return re.sub(r"\s+", " ", text.lower()).strip()
+
+
 def _plain(value: object) -> str:
-    text = unicodedata.normalize("NFD", str(value or ""))
-    return re.sub(r"\s+", " ", "".join(c for c in text if not unicodedata.combining(c)).lower()).strip()
+    return _cached_plain(str(value or ""))
 
 
 SCOPE = r"violencia\s+(?:domestica|familiar|contra\s+(?:a\s+)?mulher)|maria\s+da\s+penha|lei\s*11[.\s]*340|feminicidio"

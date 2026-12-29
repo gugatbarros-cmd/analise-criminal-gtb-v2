@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 
 GOAL_INDICATORS = ("ocorrencias", "mvi-cad", "mvi-neac", "cvp", "tentativas", "tco", "domestica",
-                   "mandados", "visitas", "sossego", "armas", "drogas")
+                   "mandados", "veiculos", "visitas", "sossego", "armas", "drogas")
 FOLLOWUP_STATUSES = ("pendente", "oficio_enviado", "restituido", "destinado", "nao_aplicavel")
 
 

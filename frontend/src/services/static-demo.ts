@@ -270,7 +270,7 @@ export async function demoFetch(input: string, init?: RequestInit, provided?: Sn
     ['month', 'start_date', 'end_date', 'team_name', 'officer_registration', 'nature_filter']
       .some(name => url.searchParams.has(name))
       ? teamsAnalysis(filteredTeams(data, url.searchParams)) : view.teams)
-  const operation = path.match(/^\/indicators\/operations\/(Mandados|Visitas|Sossego)\/analysis$/)
+  const operation = path.match(/^\/indicators\/operations\/(Mandados|Visitas|Sossego|Veiculos)\/analysis$/)
   if (operation) return response(view.operations[operation[1]])
   const mvi = path.match(/^\/indicators\/mvi\/(mvi_cad|mvi_neac)\/analysis$/)
   if (mvi) return response(view.mvi[mvi[1]])

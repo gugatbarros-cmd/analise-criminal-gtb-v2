@@ -24,7 +24,7 @@ export async function getComparisonDataset(): Promise<import('./comparison-model
 }
 
 export type Source = 'mvi_cad' | 'mvi_neac' | 'ocorrencias' | 'armas' | 'drogas' | 'guarnicoes'
-export type Summary = LegacySummaryFields & { mvi_cad: number; mvi_neac: number; cvp: number; tentativas: number; tco: number; mandados: number; visitas: number; sossego: number; domestica: number; by_source: Record<Source, number>; monthly: Record<string, Partial<Record<Source, number>>>; categories: Partial<Record<Source, Record<string, number>>>; quarantined_rows: number; last_imported_at?: Partial<Record<Source, string | null>>; period_end?: string | null }
+export type Summary = LegacySummaryFields & { mvi_cad: number; mvi_neac: number; cvp: number; tentativas: number; tco: number; mandados: number; veiculos?: number; veiculos_recuperados?: number; visitas: number; sossego: number; domestica: number; by_source: Record<Source, number>; monthly: Record<string, Partial<Record<Source, number>>>; categories: Partial<Record<Source, Record<string, number>>>; quarantined_rows: number; last_imported_at?: Partial<Record<Source, string | null>>; period_end?: string | null }
 export type Batch = { id: string; source: Source; filename: string; imported_at: string; row_count: number; inserted: number; updated: number; unchanged: number; quarantined: number; differences: number; status: string }
 export type BatchPage = AuditPage<Batch>
 export type RestorePoint = { id: string; source: Source; created_at: string; label: string; kind: 'batch' | 'safety' }
@@ -43,12 +43,15 @@ export type ConsolidatedRecord = Pick<RecordItem, 'natural_key' | 'event_date' |
 export type ConsolidatedPage = { total: number; page: number; size: number; items: ConsolidatedRecord[] }
 export type MunicipalityOverview = { municipality: string; total: number; ocorrencias: number; mvi_cad: number; mvi_neac: number; armas: number; drogas: number; guarnicoes: number }
 export type TcoAnalysis = { total: number; monthly: { period: string; total: number }[]; municipalities: { name: string; total: number }[]; natures: { name: string; total: number }[] }
-export type OperationalKind = 'Mandados' | 'Visitas' | 'Sossego'
+export type OperationalKind = 'Mandados' | 'Visitas' | 'Sossego' | 'Veiculos'
 export type WarrantOutcome = { status: string; label: string; total: number }
 export type OperationalAnalysis = TcoAnalysis & {
   instruments?: { name: string; total: number }[]
   outcomes?: WarrantOutcome[]; kinds?: { name: string; total: number; attempts: number }[]
   attempts?: number; success_rate?: number | null
+  vehicles?: { recovered: number; seized: number; total: number }
+  seizure_reasons?: { name: string; total: number }[]; vehicle_types?: { name: string; total: number }[]
+  vehicle_monthly?: { period: string; recovered: number; seized: number }[]
 }
 export type DomesticAnalysis = TcoAnalysis & { reviews: { pending: number; excluded: number; outside: number } }
 export type ArmsAnalysis = { total: number; seized: number; restricted: number; records: number; available_types: string[]; available_situations: string[]; monthly: { period: string; total: number }[]; municipalities: { name: string; total: number }[]; types: { name: string; total: number }[]; calibers: { name: string; total: number }[]; situations: { name: string; total: number }[] }

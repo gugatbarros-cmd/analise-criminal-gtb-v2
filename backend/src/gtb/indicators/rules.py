@@ -5,13 +5,20 @@ import unicodedata
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 
+from gtb.indicators.domestic_legacy import DROP_COMBINING
 from gtb.indicators.domestic_legacy import classify as classify_domestic_legacy
 
 
-def plain(value: object) -> str:
-    text = unicodedata.normalize("NFKD", str(value or ""))
-    text = "".join(char for char in text if not unicodedata.combining(char))
+@lru_cache(maxsize=8192)
+def _cached_plain(text: str) -> str:
+    if not text.isascii():
+        text = unicodedata.normalize("NFKD", text).translate(DROP_COMBINING)
     return re.sub(r"\s+", " ", text.lower()).strip()
+
+
+def plain(value: object) -> str:
+    # A mesma linha passa por várias regras: o cache evita normalizar o mesmo relato muitas vezes.
+    return _cached_plain(str(value or ""))
 
 
 @lru_cache(maxsize=16384)

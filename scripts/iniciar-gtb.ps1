@@ -104,7 +104,7 @@ try {
 
     # A primeira abertura de uma atualização pode revisar os dados derivados.
     # O processo continua supervisionado enquanto preserva as bases originais.
-    $deadline = (Get-Date).AddSeconds(120)
+    $deadline = (Get-Date).AddSeconds(300)
     $ready = $false
     while ((Get-Date) -lt $deadline) {
       if (Test-GtbHealth -TimeoutSec 3) { $ready = $true; break }
@@ -122,9 +122,9 @@ try {
     }
     if (-not $ready) {
       if (Test-GtbListening) {
-        Write-GtbLog 'O GTB está aberto, mas não respondeu em 120 segundos; interface reaberta'
+        Write-GtbLog 'O GTB está aberto, mas não respondeu em 300 segundos; interface reaberta'
       } else {
-        throw "O sistema não respondeu em 120 segundos. Consulte o registro: $log"
+        throw "O sistema não respondeu em 300 segundos. Consulte o registro: $log"
       }
     }
   }

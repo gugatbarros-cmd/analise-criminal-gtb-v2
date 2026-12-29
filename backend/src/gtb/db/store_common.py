@@ -3,10 +3,11 @@
 import json
 
 from gtb.indicators.rules import domestic_triage, operational_action, warrant_outcome
+from gtb.indicators.vehicles import vehicle_evidence
 from gtb.ingestion.adapters.neac_model import NEAC_ADAPTER_VERSION
 
 MAX_UPLOAD_BYTES = 64 * 1024 * 1024
-ADAPTER_VERSION = "0.1.19"
+ADAPTER_VERSION = "0.1.20"
 CAD_ADAPTER_VERSION = "0.1.93-cad2"
 
 
@@ -18,6 +19,8 @@ def source_adapter_version(source: str) -> str:
 def indicator_evidence(raw_json: str, source: str, indicator: str | None) -> str:
     if source != "ocorrencias" or not indicator:
         return ""
+    if indicator == "Veiculos" or indicator.startswith("Veiculo:"):
+        return vehicle_evidence(raw_json)
     row = json.loads(raw_json)
     if indicator in {"Mandados", "Visitas", "Sossego"}:
         return operational_action(row, indicator)[1]

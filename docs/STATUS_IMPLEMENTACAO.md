@@ -1,7 +1,17 @@
-# Andamento da implantação — 28/12/2026
+# Andamento da implantação — 29/12/2026
 
-> **Resumo atual (0.1.188).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
+> **Resumo atual (0.1.189).** Implementação funcional: 100% concluída no escopo validado. Validação operacional: 90% concluída; os 10% restantes dependem da conferência das bases com os totais oficiais, da operação em paralelo com o legado, do ensaio em duas máquinas, de uma execução completa da importação CAD na sessão oficial, da leitura completa do acompanhamento do eSAJ, do primeiro download real das folhas de incineração e dos termos de restituição pelo Chrome e do acesso ao módulo eSAJ a partir de outro computador da rede. A entrada no eSAJ com o certificado digital (token no pendrive) foi validada na sessão oficial do TJAL em 16/12/2026. As entradas abaixo seguem da versão mais recente para a mais antiga.
 
+
+## Veículos apreendidos e recuperados pelo relato — 0.1.189
+
+**Pedido.** Criar um indicador de veículos apreendidos e recuperados, analisando principalmente os relatos, para ter um número aproximado.
+
+**Problema.** O CAD não tem campo próprio para o veículo apreendido, e a tipificação cobre só parte dos casos. A palavra "apreendido" ou "recolhido" também engana: muitas vezes é o escapamento que fica e a motocicleta que é liberada, ou o veículo não é recolhido por falta de guincho.
+
+**Como ficou.** A nova tela **Veículos apreendidos e recuperados** (menu Análises criminais) e o cartão no dashboard leem o relato frase a frase. Cada ocorrência recebe um desfecho: recuperado, apreendido, não ficou apreendido ou a conferir; só os dois primeiros entram no total. A tela mostra evolução mensal, motivo da apreensão, tipo de veículo, municípios e a relação com o trecho do relato. O indicador também entra nos relatórios, comparativos e metas. O trecho do relato não vai para a cópia online. A regra está em `docs/REGRAS_VEICULOS.md`. Na primeira abertura, o GTB reclassifica as ocorrências já importadas, com cópia de segurança antes. A leitura dos textos ficou mais rápida, com o mesmo resultado, e o inicializador passou a esperar até 300 segundos.
+
+**Validação.** Testes com relatos sintéticos dos quatro desfechos, das exclusões, da quantidade, da análise e da cópia online sem o trecho. Regra ajustada por amostragem numa cópia temporária da base local. Falta comparar o total com um número oficial de veículos.
 
 ## Conferência de homicídios: CAD × MVI CAD × NEAC — 0.1.188
 

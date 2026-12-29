@@ -21,6 +21,7 @@ const calculation: Record<string, string> = {
   tentativas: 'Ocorrências classificadas como homicídio tentado.',
   tco: 'Ocorrências com TCO elaborado pela PM.',
   mandados: 'Ocorrências com cumprimento de mandado reconhecido.',
+  veiculos: 'Ocorrências com veículo apreendido ou recuperado, reconhecidas pelo relato (número aproximado).',
   visitas: 'Ocorrências com visita orientativa ou preventiva reconhecida.',
   sossego: 'Ocorrências de perturbação do sossego reconhecidas.',
   domestica: 'Ocorrências de violência doméstica reconhecidas.',
@@ -37,6 +38,7 @@ const action: Record<string, string> = {
   drogas: 'Revisar cobertura e qualidade do registro de apreensões.',
   tco: 'Revisar cobertura e capacidade de elaboração de TCO.',
   mandados: 'Revisar planejamento e cumprimento dos mandados em aberto.',
+  veiculos: 'Conferir os casos sem desfecho claro e priorizar as áreas com mais roubo e furto de veículos.',
   visitas: 'Reforçar agenda de visitas preventivas nas áreas prioritárias.',
 }
 

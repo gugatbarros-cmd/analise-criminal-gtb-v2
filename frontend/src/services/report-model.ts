@@ -26,6 +26,7 @@ export const reportCatalog = [
   { id: 'tentativas', title: 'Tentativas de homicídio', icon: 'attempt', description: 'Ocorrências, meios empregados e perfis de tempo e território.', legacy: 'attemptPdfButton' },
   { id: 'tco', title: 'Relatório individual de TCO', icon: 'clipboard', description: 'Cinco partes: comparação, evolução mensal, municípios, naturezas e perfil municipal.', legacy: 'tcoPdfButton' },
   { id: 'mandados', title: 'Cumprimento de mandados', icon: 'warrant', description: 'Ações reconhecidas, distribuição mensal e relação auditável.', legacy: 'warrantsPdfButton' },
+  { id: 'veiculos', title: 'Veículos apreendidos e recuperados', icon: 'vehicle', description: 'Ocorrências reconhecidas pelo relato, evolução mensal, municípios e relação auditável.', legacy: '' },
   { id: 'visitas', title: 'Visitas orientativas', icon: 'visit', description: 'Modalidades preventivas, municípios e relação auditável.', legacy: 'visitsPdfButton' },
   { id: 'sossego', title: 'Perturbação do sossego', icon: 'sound', description: 'Comparação temporal, horários, cidades, bairros e naturezas.', legacy: 'disturbancePdfButton' },
   { id: 'armas', title: 'Apreensões de armas', icon: 'arms', description: 'Unidades, tipos, calibres, marcas, situações e relação dos itens.', legacy: 'armsPdfButton' },
@@ -47,7 +48,7 @@ export function filterReportRows(rows: ReportRow[], scope: ReportScope): ReportR
     && (!scope.nature || fold(row.nature) === fold(scope.nature)) && (!scope.category || fold(row.category) === fold(scope.category))
     && (!scope.situation || fold(row.situation) === fold(scope.situation)) && (!scope.team || fold(row.team) === fold(scope.team)))
 }
-const indicators: Record<string, string> = { cvp: 'CVP', tentativas: 'Tentativa de homicídio', tco: 'TCO', mandados: 'Mandados', visitas: 'Visitas', sossego: 'Sossego', domestica: 'Doméstica' }
+const indicators: Record<string, string> = { cvp: 'CVP', tentativas: 'Tentativa de homicídio', tco: 'TCO', mandados: 'Mandados', veiculos: 'Veiculos', visitas: 'Visitas', sossego: 'Sossego', domestica: 'Doméstica' }
 export function selectReportRows(rows: ReportRow[], id: ReportId): ReportRow[] {
   if (id.startsWith('mvi-')) return rows.filter(row => row.eligible && row.source === id.replace('-', '_'))
   if (['armas', 'drogas', 'guarnicoes'].includes(id)) return rows.filter(row => row.eligible && row.source === id)

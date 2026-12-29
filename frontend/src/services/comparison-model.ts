@@ -12,10 +12,10 @@ export type ComparisonRange = { start: string; end: string }
 export type ComparisonValue = { value: number | null; records: number; weighted: number }
 export const comparisonLabels: Record<string, string> = {
   ocorrencias: 'Ocorrências', 'mvi-cad': 'MVI CAD', 'mvi-neac': 'MVI NEAC', cvp: 'CVP',
-  tentativas: 'Tentativas de homicídio', tco: 'TCO', mandados: 'Mandados', visitas: 'Visitas',
+  tentativas: 'Tentativas de homicídio', tco: 'TCO', mandados: 'Mandados', veiculos: 'Veículos apreendidos e recuperados', visitas: 'Visitas',
   sossego: 'Sossego', domestica: 'Violência doméstica', armas: 'Armas apreendidas', drogas: 'Drogas', guarnicoes: 'Guarnições',
 }
-const indicatorNames: Record<string, string> = { cvp: 'CVP', tentativas: 'Tentativa de homicídio', tco: 'TCO', mandados: 'Mandados', visitas: 'Visitas', sossego: 'Sossego', domestica: 'Doméstica' }
+const indicatorNames: Record<string, string> = { cvp: 'CVP', tentativas: 'Tentativa de homicídio', tco: 'TCO', mandados: 'Mandados', veiculos: 'Veiculos', visitas: 'Visitas', sossego: 'Sossego', domestica: 'Doméstica' }
 const cities = new Set(bpmCities.map(fold))
 export function comparisonSource(id: string): Source {
   return id.startsWith('mvi-') ? id.replace('-', '_') as Source : ['armas', 'drogas', 'guarnicoes'].includes(id) ? id as Source : 'ocorrencias'

@@ -10,6 +10,7 @@ const drawings = {
   robbery: <><path className="icon-wash" d="m8 3 4 2 4-2-2 5c5 3 7 6 6 10-1 4-15 4-16 0-1-4 1-7 6-10Z"/><path d="m8 3 4 2 4-2-2 5c5 3 7 6 6 10-1 4-15 4-16 0-1-4 1-7 6-10ZM9 8h6m-1 5h-3a1.5 1.5 0 0 0 0 3h2a1.5 1.5 0 0 1 0 3h-3m2-7v8"/></>,
   attempt: <><path className="icon-wash" d="M20.5 5.5a5 5 0 0 0-7-1L12 6l-1.5-1.5a5 5 0 0 0-7 7L12 21l8.5-9.5a5 5 0 0 0 0-6Z"/><path d="M20.5 5.5a5 5 0 0 0-7-1L12 6l-1.5-1.5a5 5 0 0 0-7 7L12 21l8.5-9.5a5 5 0 0 0 0-6ZM3 12h5l2-3 3 6 2-3h6"/></>,
   domestic: <><path className="icon-wash" d="m12 2 9 4v6c0 5-5 8-9 10-4-2-9-5-9-10V6Z"/><path d="m12 2 9 4v6c0 5-5 8-9 10-4-2-9-5-9-10V6Zm-6 9 6-5 6 5M8 10v7h8v-7m-5 7v-4h2v4"/></>,
+  vehicle: <><path className="icon-wash" d="M3 12h18v6H3Z"/><path d="M3 18v-6l2-6h14l2 6v6H3Zm0-6h18M6 18v2m12-2v2M7 15h1m8 0h1"/></>,
   warrant: <><path className="icon-wash" d="m13 3 7 7-4 4-7-7Z"/><path d="m13 3 7 7-4 4-7-7Zm-3 7L3 17l4 4 7-7M11 2l10 10M13 20h8v2h-8"/></>,
   visit: <><path className="icon-wash" d="m2 10 8-7 8 7v10H4V10Z"/><path d="m2 10 8-7 8 7M4 9v11h7M8 20v-6h4m4 7v-1a4 4 0 0 1 8 0v1"/><circle cx="20" cy="13" r="2.5"/></>,
   clipboard: <><path className="icon-wash" d="M5 5h14v17H5Z"/><rect x="5" y="5" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="5" rx="1.5"/><path d="m8 14 3 3 5-6"/></>,
@@ -33,13 +34,13 @@ export type IconName = keyof typeof drawings
 
 const tones: Partial<Record<IconName, string>> = {
   skull: 'rose', drugs: 'green', weight: 'green', arms: 'slate', robbery: 'amber',
-  attempt: 'orange', domestic: 'violet', warrant: 'amber', visit: 'teal',
+  attempt: 'orange', domestic: 'violet', warrant: 'amber', vehicle: 'blue', visit: 'teal',
   sound: 'orange', team: 'teal', sparkles: 'violet', access: 'violet',
 }
 const indicatorIcons: Record<string, IconName> = {
   'mvi-cad': 'skull', 'mvi-neac': 'skull', ocorrencias: 'siren', drogas: 'drugs',
   armas: 'arms', cvp: 'robbery', tentativas: 'attempt', domestica: 'domestic',
-  mandados: 'warrant', visitas: 'visit', tco: 'clipboard', sossego: 'sound',
+  mandados: 'warrant', veiculos: 'vehicle', visitas: 'visit', tco: 'clipboard', sossego: 'sound',
   guarnicoes: 'team', municipios: 'map', 'tabela-geral': 'table',
   'assistente-local': 'sparkles', importacoes: 'upload', perfil: 'user',
   usuarios: 'access', 'online-sync': 'sync', armazenamento: 'database', relatorios: 'report',

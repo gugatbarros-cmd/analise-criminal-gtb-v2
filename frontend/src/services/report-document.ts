@@ -139,7 +139,7 @@ function moduleContent(data: ReportDataset, id: ReportId, scope: ReportScope, op
 }
 function executiveContent(data: ReportDataset, scope: ReportScope): string {
   const rows = filterReportRows(data.rows, scope)
-  const ids: ReportId[] = ['geral', 'mvi-cad', 'mvi-neac', 'cvp', 'tentativas', 'tco', 'mandados', 'visitas', 'sossego', 'domestica', 'armas', 'drogas']
+  const ids: ReportId[] = ['geral', 'mvi-cad', 'mvi-neac', 'cvp', 'tentativas', 'tco', 'mandados', 'veiculos', 'visitas', 'sossego', 'domestica', 'armas', 'drogas']
   return kpis(ids.map(id => [reportCatalog.find(item => item.id === id)!.title, selectReportRows(rows, id).length]))
     + '<p>Armas e drogas neste quadro indicam registros das bases próprias. Unidades e pesos constam nos relatórios específicos. Fontes sem importação são identificadas na memória das bases.</p>'
     + ids.map(id => `<div class="comparison-block"><h3>${escapeHtml(reportCatalog.find(item => item.id === id)!.title)}</h3>${comparison(data, id, scope)}${peopleContent(selectReportRows(rows, id))}</div>`).join('')
@@ -162,7 +162,7 @@ export function buildReportDocument(data: ReportDataset, id: ReportId, scope: Re
   let content = ''
   if (['consolidado', 'institucional'].includes(id)) {
     content = page('Visão executiva', executiveContent(data, scope))
-    const modules: ReportId[] = ['geral', 'mvi-cad', 'mvi-neac', 'tentativas', 'domestica', 'mandados', 'visitas', 'tco', 'cvp', 'armas', 'drogas', 'sossego', 'guarnicoes']
+    const modules: ReportId[] = ['geral', 'mvi-cad', 'mvi-neac', 'tentativas', 'domestica', 'mandados', 'veiculos', 'visitas', 'tco', 'cvp', 'armas', 'drogas', 'sossego', 'guarnicoes']
     content += modules.map(module => page(reportCatalog.find(item => item.id === module)!.title, moduleContent(data, module, scope, options))).join('')
   } else if (id === 'conferencia-mvi') content = page('Conferência independente CAD × NEAC', '<p>Correspondência conservadora por nome completo, data e município. Possíveis pares exigem revisão humana; casos ambíguos não recebem vínculo automático. Os totais das fontes não são somados.</p>' + table(['Situação para revisão', 'Data NEAC', 'Município', 'Vítima NEAC', 'Ocorrência NEAC', 'Ocorrência CAD'], mviConferences(filterReportRows(data.rows, scope)).map(item => [item.status, item.neac.date, item.neac.city, item.neac.victim, item.neac.occurrence, item.cad?.occurrence || ''])))
   else if (id === 'tco') content = tcoPages(data, scope)
@@ -204,7 +204,7 @@ export function reportCsv(data: ReportDataset, id: ReportId, scope: ReportScope)
 export function summaryCsv(data: ReportDataset, scope: ReportScope): string {
   const rows = filterReportRows(data.rows, scope), general = selectReportRows(rows, 'geral')
   const contents: unknown[][] = [['Grupo', 'Descrição', 'Quantidade', 'Unidade']]
-  for (const id of ['geral', 'mvi-cad', 'mvi-neac', 'cvp', 'tentativas', 'tco', 'mandados', 'visitas', 'sossego', 'domestica'] as ReportId[]) {
+  for (const id of ['geral', 'mvi-cad', 'mvi-neac', 'cvp', 'tentativas', 'tco', 'mandados', 'veiculos', 'visitas', 'sossego', 'domestica'] as ReportId[]) {
     contents.push(['Indicador', reportCatalog.find(item => item.id === id)!.title, selectReportRows(rows, id).length, id.startsWith('mvi-') ? 'vítimas' : 'ocorrências'])
   }
   const arms = selectReportRows(rows, 'armas'), drugs = selectReportRows(rows, 'drogas')

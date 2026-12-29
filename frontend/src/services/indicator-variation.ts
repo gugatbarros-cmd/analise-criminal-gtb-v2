@@ -3,7 +3,7 @@ import { indicatorFacts, previousYearDay, rangeTotal, sourceFacts, variation, ty
 
 export type IndicatorVariation = { text: string; tone: 'good' | 'bad' | 'neutral' }
 
-const favorableIncrease = new Set(['armas', 'drogas', 'mandados', 'visitas', 'tco'])
+const favorableIncrease = new Set(['armas', 'drogas', 'mandados', 'veiculos', 'visitas', 'tco'])
 const unavailable: IndicatorVariation = { text: 'Sem período comparável', tone: 'neutral' }
 
 export function indicatorVariation(target: string, label: string, summary: Summary | undefined,

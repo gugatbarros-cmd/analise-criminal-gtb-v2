@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from gtb.comparisons import comparison_dataset
 from gtb.db.store import Store
 from gtb.indicators.rules import WARRANT_STATUSES
+from gtb.indicators.vehicles import EVIDENCE_MARK, VEHICLE_STATUSES
 from gtb.ingestion.adapters.mvi_fields import project_mvi_fields
 from gtb.ingestion.adapters.normalize import SOURCES
 from gtb.insights import insights_dataset
@@ -62,7 +63,7 @@ def build_snapshot(store: Store, version: str) -> dict:
                     'drugs': store.drugs_analysis(year, city),
                     'teams': store.teams_analysis(year, city),
                     'operations': {kind: store.operational_analysis(kind, year, city)
-                                   for kind in ('Mandados', 'Visitas', 'Sossego')},
+                                   for kind in ('Mandados', 'Visitas', 'Sossego', 'Veiculos')},
                     'mvi': {source: store.mvi_analysis(source, year, city)
                             for source in ('mvi_cad', 'mvi_neac')},
                     'mvi_comparison': store.mvi_comparison(year, city),
@@ -70,13 +71,15 @@ def build_snapshot(store: Store, version: str) -> dict:
         evidence = {}
         for indicator in ('Mandados', 'Visitas', 'Sossego', 'Doméstica',
                           *(f'Mandado:{status}' for status in WARRANT_STATUSES),
+                          'Veiculos', *(f'Veiculo:{status}' for status in VEHICLE_STATUSES),
                           'Doméstica:pending', 'Doméstica:excluded', 'Doméstica:outside'):
             first = store.records('ocorrencias', size=100, indicator=indicator)
             items = first['items']
             for page in range(2, (first['total'] + 99) // 100 + 1):
                 items.extend(store.records('ocorrencias', page=page, size=100, indicator=indicator)['items'])
             for item in items:
-                evidence[f"{indicator}|{item['natural_key']}"] = item['action_evidence']
+                # O trecho do relato (que pode citar nomes) fica só no GTB local.
+                evidence[f"{indicator}|{item['natural_key']}"] = item['action_evidence'].split(EVIDENCE_MARK)[0]
         details = {'mvi_cad': {}, 'mvi_neac': {}}
         # Uma consulta para todas as versões evita milhares de conexões por lote.
         with store._connect() as db:

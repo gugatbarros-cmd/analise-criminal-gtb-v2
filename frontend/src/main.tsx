@@ -19,6 +19,7 @@ import { CadNarrativeReview } from './components/CadNarrativeReview'
 import { LocationReview } from './components/LocationReview'
 import { VersionUpdateIndicator } from './components/VersionUpdateIndicator'
 import { OperationalAnalysis } from './components/OperationalAnalysis'
+import { VehicleAnalysis } from './components/VehicleAnalysis'
 import { DomesticAnalysis } from './components/DomesticAnalysis'
 import type { SpecializedReportRequest } from './components/SpecializedReport'
 import { LoginScreen } from './components/LoginScreen'
@@ -582,6 +583,15 @@ function App() {
                   <strong>{summary.data?.mandados ?? '—'}</strong>
                   <small>Cumprimentos reconhecidos</small>
                 </IndicatorCard>
+                <IndicatorCard target="veiculos" label="Veículos">
+                  <span>Veículos</span>
+                  <strong>{summary.data?.veiculos ?? '—'}</strong>
+                  <small>
+                    {summary.data?.veiculos === undefined
+                      ? 'Apreendidos e recuperados'
+                      : `${summary.data.veiculos_recuperados ?? 0} recuperados · ${summary.data.veiculos - (summary.data.veiculos_recuperados ?? 0)} apreendidos`}
+                  </small>
+                </IndicatorCard>
                 <IndicatorCard target="visitas" label="Visitas">
                   <span>Visitas</span>
                   <strong>{summary.data?.visitas ?? '—'}</strong>
@@ -870,6 +880,17 @@ function App() {
               lastImportedAt={summary.data?.last_imported_at}
             />
             <OperationalAnalysis kind="Mandados" year={year ? Number(year) : undefined} municipality={municipality || undefined} />
+          </IndicatorSection>
+        </Page>
+        <Page show={page === 'veiculos'}>
+          <IndicatorSection year={year ? Number(year) : undefined} municipality={municipality || undefined} id="veiculos">
+            <IndicatorComparisons
+              id="veiculos"
+              year={year ? Number(year) : undefined}
+              municipality={municipality || undefined}
+              lastImportedAt={summary.data?.last_imported_at}
+            />
+            <VehicleAnalysis year={year ? Number(year) : undefined} municipality={municipality || undefined} />
           </IndicatorSection>
         </Page>
         <Page show={page === 'visitas'}>

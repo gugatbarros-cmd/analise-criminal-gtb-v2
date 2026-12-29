@@ -26,6 +26,7 @@ export const insightIndicators = [
   { id: 'ocorrencias', label: 'Ocorrências', crime: false },
   { id: 'sossego', label: 'Perturbação do sossego', crime: true },
   { id: 'mandados', label: 'Mandados cumpridos', crime: false },
+  { id: 'veiculos', label: 'Veículos apreendidos e recuperados', crime: false },
   { id: 'visitas', label: 'Visitas orientativas', crime: false },
   { id: 'armas', label: 'Armas apreendidas', crime: false },
   { id: 'drogas', label: 'Apreensões de drogas', crime: false },
@@ -34,7 +35,7 @@ export type IndicatorId = typeof insightIndicators[number]['id']
 export const indicatorLabel = (id: string) => insightIndicators.find(item => item.id === id)?.label || id
 export const crimeIndicators = insightIndicators.filter(item => item.crime).map(item => item.id) as IndicatorId[]
 
-const indicatorNames: Record<string, string> = { cvp: 'CVP', tentativas: 'Tentativa de homicídio', tco: 'TCO', mandados: 'Mandados', visitas: 'Visitas', sossego: 'Sossego', domestica: 'Doméstica' }
+const indicatorNames: Record<string, string> = { cvp: 'CVP', tentativas: 'Tentativa de homicídio', tco: 'TCO', mandados: 'Mandados', veiculos: 'Veiculos', visitas: 'Visitas', sossego: 'Sossego', domestica: 'Doméstica' }
 const bpm = new Set(bpmCities.map(fold))
 export const weekdayNames = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado']
 export const monthNames = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
@@ -396,6 +397,7 @@ export function bulletinWhatsapp(bulletin: Bulletin, issued = new Date()): strin
 const cityAliases = bpmCities.map(city => ({ city, key: fold(city) }))
 const indicatorWords: [RegExp, IndicatorId][] = [
   // A ordem importa: a primeira expressão que casar define o indicador.
+  [/(veiculo|moto|carro|automove).*(recuper|apreen|recolhid)|(recuper|apreen|recolhid).*(veiculo|moto|carro|automove)/, 'veiculos'],
   [/tentativa/, 'tentativas'], [/neac/, 'mvi-neac'],
   [/mvi|homicid|morte|assassin|latrocin|feminicid|\bmatar|mataram|\bmortos?\b|executad/, 'mvi-cad'],
   [/cvp|roubo|furto|patrimon|assalt|arromb|saidinha/, 'cvp'],
@@ -491,6 +493,7 @@ export const aiIndicatorHints: Record<IndicatorId, string> = {
   domestica: 'Violência doméstica: violência contra a mulher, Maria da Penha',
   tco: 'TCO: termos circunstanciados', ocorrencias: 'Ocorrências: total de ocorrências atendidas',
   sossego: 'Perturbação do sossego: som alto, barulho', mandados: 'Mandados cumpridos, prisões por mandado',
+  veiculos: 'Veículos apreendidos, recolhidos ou recuperados de roubo e furto',
   visitas: 'Visitas orientativas, visitas comunitárias', armas: 'Armas apreendidas', drogas: 'Apreensões de drogas: maconha, cocaína, crack',
 }
 

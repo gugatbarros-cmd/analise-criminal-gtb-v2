@@ -23,6 +23,7 @@ const menuGroups: MenuGroup[] = [
     { label: 'Tentativas de homicídio', target: 'tentativas' },
     { label: 'Violência doméstica', target: 'domestica' },
     { label: 'Cumprimento de mandados', target: 'mandados' },
+    { label: 'Veículos apreendidos e recuperados', target: 'veiculos' },
     { label: 'Visitas orientativas', target: 'visitas' },
     { label: 'Avaliação TCO', target: 'tco' },
     { label: 'Perturbação do sossego', target: 'sossego' },
